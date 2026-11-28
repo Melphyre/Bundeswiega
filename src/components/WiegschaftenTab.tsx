@@ -474,9 +474,16 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
         throw new Error(json.error || 'Aktion fehlgeschlagen');
       }
       playButtonSound();
+      if (action === 'promote_vize') {
+        setStatusFeedback('🛡️ Mitglied zum Vize-Kapitän befördert.');
+      } else if (action === 'demote_member') {
+        setStatusFeedback('⬇️ Vize-Kapitän-Rolle entzogen.');
+      } else {
+        setStatusFeedback('👋 Mitglied aus der Wiegschaft entfernt.');
+      }
       await fetchGuildData();
     } catch (err: any) {
-      alert(`Fehler: ${err?.message || 'Aktion fehlgeschlagen'}`);
+      setStatusFeedback(`❌ ${err?.message || 'Aktion fehlgeschlagen'}`);
     } finally {
       setActionLoading(null);
     }
@@ -916,7 +923,7 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                     <span>{data.guild.logo_url || '🏰'}</span>
                   )}
 
-                  {canManage && (
+                  {isCaptain && (
                     <label className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-bold cursor-pointer transition-opacity">
                       {directWappenLoading ? <i className="fas fa-spinner animate-spin"></i> : <i className="fas fa-camera"></i>}
                       <input type="file" accept="image/*" className="hidden" onChange={handleDirectWappenUpload} disabled={directWappenLoading} />
@@ -1264,36 +1271,51 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                     <div className="flex items-center space-x-2 flex-shrink-0">
                       <PlayerLevelBadge level={m.level || 1} />
 
-                      {/* Verwaltungsknöpfe für Kapitän */}
-                      {isCaptain && m.user_id !== userId && (
-                        <div className="flex items-center space-x-1 pl-2 border-l border-gray-500/20">
-                          {m.role === 'member' && (
-                            <button
-                              onClick={() => handleManageMember(m.user_id, 'promote_vize')}
-                              title="Zum Vize-Kapitän befördern"
-                              className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 text-xs cursor-pointer"
-                            >
-                              👑
-                            </button>
-                          )}
-                          {m.role === 'vize_captain' && (
-                            <button
-                              onClick={() => handleManageMember(m.user_id, 'demote_member')}
-                              title="Zum Mitglied degradieren"
-                              className="p-1.5 rounded-lg bg-gray-500/10 text-gray-500 hover:bg-gray-500/20 text-xs cursor-pointer"
-                            >
-                              ⬇️
-                            </button>
-                          )}
-                          <button
-                            onClick={() => handleManageMember(m.user_id, 'kick')}
-                            title="Aus Wiegschaft entfernen"
-                            className="p-1.5 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs cursor-pointer"
-                          >
-                            <i className="fas fa-user-minus"></i>
-                          </button>
-                        </div>
-                      )}
+                      {/* Verwaltungsknöpfe für Kapitän & Vize-Kapitän */}
+                      {(() => {
+                        const isSelf = m.user_id === userId;
+                        const canPromote = isCaptain && !isSelf && m.role === 'member';
+                        const canDemote = isCaptain && !isSelf && m.role === 'vize_captain';
+                        const canKick = !isSelf && (isCaptain || (isVize && m.role === 'member'));
+                        if (!canPromote && !canDemote && !canKick) return null;
+
+                        const isMemberActionBusy = actionLoading?.startsWith(`member_${m.user_id}_`) ?? false;
+
+                        return (
+                          <div className="flex items-center space-x-1 pl-2 border-l border-gray-500/20">
+                            {canPromote && (
+                              <button
+                                onClick={() => handleManageMember(m.user_id, 'promote_vize')}
+                                disabled={isMemberActionBusy}
+                                title="Zum Vize-Kapitän befördern"
+                                className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 text-xs cursor-pointer disabled:opacity-50"
+                              >
+                                👑
+                              </button>
+                            )}
+                            {canDemote && (
+                              <button
+                                onClick={() => handleManageMember(m.user_id, 'demote_member')}
+                                disabled={isMemberActionBusy}
+                                title="Zum Mitglied degradieren"
+                                className="p-1.5 rounded-lg bg-gray-500/10 text-gray-500 hover:bg-gray-500/20 text-xs cursor-pointer disabled:opacity-50"
+                              >
+                                ⬇️
+                              </button>
+                            )}
+                            {canKick && (
+                              <button
+                                onClick={() => handleManageMember(m.user_id, 'kick')}
+                                disabled={isMemberActionBusy}
+                                title="Aus Wiegschaft entfernen"
+                                className="p-1.5 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs cursor-pointer disabled:opacity-50"
+                              >
+                                <i className="fas fa-user-minus"></i>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

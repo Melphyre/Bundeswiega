@@ -2937,18 +2937,19 @@ export async function handleGuildInvite(req: VercelRequest, res: VercelResponse)
 
     // Falls ein Username übergeben wurde (wie beim Einladen im WiegschaftenTab)
     if (username) {
-      // Berechtigungsprüfung wenn von einem Kapitän/Vize eingeladen wird
-      if (userId) {
-        const { data: caller } = await supabaseAdmin
-          .from('guild_members')
-          .select('role')
-          .eq('guild_id', guildId)
-          .eq('user_id', userId)
-          .maybeSingle();
+      // Berechtigungsprüfung: Nur Kapitän oder Vize-Kapitän der Ziel-Wiegschaft darf einladen
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'Nicht angemeldet: userId erforderlich.' });
+      }
+      const { data: caller } = await supabaseAdmin
+        .from('guild_members')
+        .select('role')
+        .eq('guild_id', guildId)
+        .eq('user_id', userId)
+        .maybeSingle();
 
-        if (caller && caller.role !== 'captain' && caller.role !== 'vize_captain') {
-          return res.status(200).json({ success: false, error: 'Nur Kapitäne und Vize-Kapitäne dürfen Einladungen versenden.' });
-        }
+      if (!caller || (caller.role !== 'captain' && caller.role !== 'vize_captain')) {
+        return res.status(403).json({ success: false, error: 'Nur Kapitäne und Vize-Kapitäne dürfen Einladungen versenden.' });
       }
 
       const { data: targetProfile, error: profileErr } = await supabaseAdmin
@@ -3196,6 +3197,9 @@ async function handleManageMember(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'promote_vize') {
+      if (caller.role !== 'captain') {
+        return res.status(403).json({ success: false, error: 'Nur der Kapitän kann Mitglieder zum Vize-Kapitän ernennen.' });
+      }
       const { error: promoErr } = await supabaseAdmin
         .from('guild_members')
         .update({ role: 'vize_captain' })
@@ -3207,6 +3211,9 @@ async function handleManageMember(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'demote_member') {
+      if (caller.role !== 'captain') {
+        return res.status(403).json({ success: false, error: 'Nur der Kapitän kann Vize-Kapitäne degradieren.' });
+      }
       const { error: demoErr } = await supabaseAdmin
         .from('guild_members')
         .update({ role: 'member' })

@@ -180,6 +180,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [userTitles, setUserTitles] = useState<string[]>([]);
   const [loadingQuests, setLoadingQuests] = useState(false);
   const [showStatsChartModal, setShowStatsChartModal] = useState(false);
+  const [isDesignExpanded, setIsDesignExpanded] = useState(false);
 
   const loadQuestProgress = useCallback(async () => {
     if (!effectiveUserId) return;
@@ -239,6 +240,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   useEffect(() => {
     if (showProfileModal && effectiveUserId) {
       loadQuestProgress();
+    } else if (!showProfileModal) {
+      setIsDesignExpanded(false);
     }
   }, [showProfileModal, effectiveUserId, loadQuestProgress]);
 
@@ -1645,14 +1648,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   const showNameGlow = levelInfo.level >= 3;
 
                   return (
-                    <div className={`p-4 md:p-5 rounded-2xl border ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-gray-50 border-gray-200'} space-y-4`}>
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center space-x-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-sm">
+                    <div className={`p-4 md:p-5 rounded-2xl border ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-gray-50 border-gray-200'} ${isDesignExpanded ? 'space-y-4' : ''}`}>
+                      <button
+                        type="button"
+                        onClick={() => setIsDesignExpanded(prev => !prev)}
+                        className="w-full flex items-center justify-between flex-wrap gap-2 text-left cursor-pointer group focus:outline-none"
+                        title={isDesignExpanded ? 'Designs & Kosmetik einklappen' : 'Designs & Kosmetik aufklappen'}
+                      >
+                        <div className="flex items-center space-x-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-sm shrink-0">
                             <i className="fas fa-palette"></i>
                           </div>
-                          <div>
-                            <div className="flex items-center space-x-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                               <h4 className="font-black text-sm uppercase tracking-wide">
                                 Designs & Kosmetik
                               </h4>
@@ -1665,9 +1673,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             </p>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="space-y-4">
+                        <span
+                          className={`text-xs font-bold px-2.5 py-1 rounded-lg transition-colors shrink-0 ${
+                            darkMode
+                              ? 'bg-purple-500/15 text-purple-300 group-hover:bg-purple-500/25'
+                              : 'bg-purple-100 text-purple-700 group-hover:bg-purple-200'
+                          }`}
+                        >
+                          {isDesignExpanded ? 'Einklappen ▲' : 'Aufklappen ▼'}
+                        </span>
+                      </button>
+
+                      {isDesignExpanded && (
+                      <div className={`space-y-4 pt-4 border-t animate-in fade-in duration-200 ${darkMode ? 'border-slate-700/60' : 'border-gray-200'}`}>
                         {/* Kategorie 1: Namenshintergrund (ab Level 2 sichtbar) - Entkoppeltes Farb- & Animationssystem */}
                         {showNameBgs && (
                           <div className="space-y-2 p-3.5 rounded-xl border border-teal-500/20 bg-teal-500/5">
@@ -1938,6 +1957,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           )}
                         </div>
                       </div>
+                      )}
                     </div>
                   );
                 })()}

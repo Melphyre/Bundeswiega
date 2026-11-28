@@ -22,6 +22,7 @@ export const QuestList: React.FC<QuestListProps> = ({
   loading = false,
   darkMode = true
 }) => {
+  const [isQuestsExpanded, setIsQuestsExpanded] = useState(false);
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
 
   const progressMap = new Map<string, QuestProgress>(
@@ -43,17 +44,24 @@ export const QuestList: React.FC<QuestListProps> = ({
 
   return (
     <div
-      className={`rounded-2xl p-4 sm:p-5 border transition-colors shadow-lg space-y-5 ${
+      className={`rounded-2xl p-4 sm:p-5 border transition-colors shadow-lg ${
+        isQuestsExpanded ? 'space-y-5 ' : ''
+      }${
         darkMode
           ? 'bg-[#121c2d] border-slate-700/60 text-white'
           : 'bg-white border-slate-200 text-slate-800'
       }`}
     >
-      {/* Header mit Gesamtfortschritt */}
-      <div
-        className={`flex items-center justify-between flex-wrap gap-2 pb-3 border-b ${
-          darkMode ? 'border-slate-700/60' : 'border-slate-200'
+      {/* Einklappbarer Header mit Gesamtfortschritt */}
+      <button
+        type="button"
+        onClick={() => setIsQuestsExpanded(prev => !prev)}
+        className={`w-full flex items-center justify-between flex-wrap gap-2 text-left cursor-pointer group focus:outline-none ${
+          isQuestsExpanded
+            ? `pb-3 border-b ${darkMode ? 'border-slate-700/60' : 'border-slate-200'}`
+            : ''
         }`}
+        title={isQuestsExpanded ? 'Quests einklappen' : 'Quests aufklappen'}
       >
         <div>
           <h3
@@ -84,9 +92,20 @@ export const QuestList: React.FC<QuestListProps> = ({
           >
             {completedQuests.length} / {visibleQuests.length} erledigt
           </span>
+          <span
+            className={`text-xs font-bold px-2.5 py-1 rounded-lg transition-colors shrink-0 ${
+              darkMode
+                ? 'bg-amber-500/15 text-amber-300 group-hover:bg-amber-500/25'
+                : 'bg-amber-100 text-amber-800 group-hover:bg-amber-200'
+            }`}
+          >
+            {isQuestsExpanded ? 'Einklappen ▲' : 'Aufklappen ▼'}
+          </span>
         </div>
-      </div>
+      </button>
 
+      {isQuestsExpanded && (
+      <div className="space-y-5 animate-in fade-in duration-200">
       {/* ─── BEREICH 1: AKTIVE QUESTS (NACH LEVEL SORTIERT) ─── */}
       <div className="space-y-5">
         {activeQuests.length === 0 ? (
@@ -328,6 +347,8 @@ export const QuestList: React.FC<QuestListProps> = ({
           </div>
         )}
       </div>
+      </div>
+      )}
     </div>
   );
 };

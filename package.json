@@ -12,6 +12,7 @@
   "dependencies": {
     "@google/genai": "^1.43.0",
     "@supabase/supabase-js": "^2.49.1",
+    "@types/web-push": "^3.6.4",
     "@vercel/blob": "^2.4.1",
     "express": "^5.2.1",
     "html5-qrcode": "^2.3.8",
@@ -19,6 +20,7 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
+    "web-push": "^4.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

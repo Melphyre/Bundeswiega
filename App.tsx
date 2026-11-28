@@ -86,6 +86,8 @@ import {
   fetchFriendsActiveGames,
   ActiveGame
 } from './src/services/activeGamesService';
+import { syncExistingPushSubscription } from './src/services/pushService';
+import { PushNotificationPanel } from './src/components/PushNotificationPanel';
 
 import { WorldOfWiegenInfoModal } from './src/components/WorldOfWiegenInfoModal';
 import { WorldOfWiegenQuestlogModal } from './src/components/WorldOfWiegenQuestlogModal';
@@ -1803,8 +1805,53 @@ const App: React.FC = () => {
   activeGameIdRef.current = activeGameId;
 
   const [showLiveGamesModal, setShowLiveGamesModal] = useState(false);
+  const [showPushModal, setShowPushModal] = useState(false);
   const [spectatingGame, setSpectatingGame] = useState<ActiveGame | null>(null);
   const [activeFriendsGamesCount, setActiveFriendsGamesCount] = useState<number>(0);
+
+  // Bestehendes Geräte-Push-Abo automatisch mit eingeloggtem Account (user_id) verknüpfen
+  useEffect(() => {
+    if (authLoading) return;
+    if (supabaseUser?.id) {
+      syncExistingPushSubscription(supabaseUser.id);
+    }
+  }, [authLoading, supabaseUser?.id]);
+
+  // Deep-Link beim Klick auf eine Web-Push-Benachrichtigung öffnen
+  useEffect(() => {
+    if (authLoading) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const pushTarget = params.get('push');
+      if (!pushTarget) return;
+
+      if (pushTarget === 'live' && isSignedIn) {
+        setShowLiveGamesModal(true);
+      } else if (pushTarget === 'friends' && isSignedIn) {
+        setProfileTab('freunde');
+        setShowProfileModal(true);
+      } else if (pushTarget === 'guild' && isSignedIn) {
+        setProfileTab('wiegschaften');
+        setShowProfileModal(true);
+      } else if (pushTarget === 'tournament') {
+        const tName = params.get('tournament');
+        fetchTournamentsList();
+        if (tName) {
+          openTournamentDetail(tName);
+        } else {
+          setShowTournamentOverview(true);
+        }
+      }
+
+      params.delete('push');
+      params.delete('tournament');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    } catch {
+      // ignore URL parse errors
+    }
+  }, [authLoading, isSignedIn]);
 
   // Zähler der aktiven Spiele von Freunden aktualisieren & 30-Minuten-Löschung ausführen
   useEffect(() => {
@@ -3351,9 +3398,13 @@ const App: React.FC = () => {
     setParticipantsSaveError(null);
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (supabaseSession?.access_token) {
+        headers['Authorization'] = `Bearer ${supabaseSession.access_token}`;
+      }
       const saveRes = await fetch('/api/tournament/save', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           action: 'updateParticipantsAndTables',
           name: currentTournamentName,
@@ -6125,6 +6176,17 @@ const App: React.FC = () => {
                 </button>
               </div>
             )
+          )}
+          {gameState === GameState.START && (
+            <button
+              type="button"
+              onClick={() => setShowPushModal(true)}
+              className="p-2 rounded-full border border-gray-700/30 cursor-pointer hover:bg-teal-500/10 text-[#238183] transition-colors"
+              title="Push-Benachrichtigungen verwalten"
+              aria-label="Push-Benachrichtigungen verwalten"
+            >
+              <i className="fas fa-bell"></i>
+            </button>
           )}
           <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-full border border-gray-700/30 cursor-pointer">
             <i className={`fas ${darkMode ? 'fa-sun text-yellow-400' : 'fa-moon text-indigo-600'}`}></i>
@@ -13598,6 +13660,26 @@ const App: React.FC = () => {
         onClose={() => setShowAdminWorldOfWiegen(false)}
         darkMode={darkMode}
       />
+
+      {/* 🔔 PUSH-BENACHRICHTIGUNGEN MODAL (für Gäste & eingeloggte Nutzer) */}
+      {showPushModal && (
+        <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
+          <div className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
+            <PushNotificationPanel
+              userId={supabaseUser?.id || null}
+              darkMode={darkMode}
+              compact={true}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPushModal(false)}
+              className={`w-full py-3 rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer ${darkMode ? 'bg-slate-800 hover:bg-slate-700 text-gray-200' : 'bg-gray-100 hover:bg-gray-200 text-gray-800'}`}
+            >
+              Schließen
+            </button>
+          </div>
+        </div>
+      )}
 
     </div>
   );

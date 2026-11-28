@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../../supabaseClient';
+import { triggerGameStartPush } from './pushService';
 
 export interface ActiveGame {
   id: string;
@@ -132,6 +133,14 @@ export async function createActiveGame(params: {
     if (error) {
       console.warn('createActiveGame error:', error.message);
       return null;
+    }
+
+    if (data?.id) {
+      triggerGameStartPush({
+        hostUserId: params.hostUserId,
+        gameMode: params.gameMode,
+        gameId: data.id
+      });
     }
 
     return data?.id || null;

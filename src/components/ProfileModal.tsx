@@ -50,6 +50,7 @@ import {
 } from '../services/friendService';
 import WiegschaftenTab from './WiegschaftenTab';
 import { StatsHistoryChartModal } from './StatsHistoryChartModal';
+import { PushNotificationPanel } from './PushNotificationPanel';
 
 interface ProfileModalProps {
   showProfileModal: boolean;
@@ -2755,6 +2756,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                   {pwMessage && <p className={`text-xs font-bold ${pwMessage.startsWith('✅') ? 'text-emerald-500' : 'text-red-500'}`}>{pwMessage}</p>}
                 </div>
+
+                {/* Push-Benachrichtigungen */}
+                <PushNotificationPanel userId={effectiveUserId || null} darkMode={darkMode} />
 
                 {/* Datenschutz */}
                 <div className={`p-4 md:p-5 rounded-2xl border ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-gray-50 border-gray-200'} space-y-4`}>

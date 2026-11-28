@@ -1,6 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
+import * as webpushModule from 'web-push';
 import { calculateGuildLevelAndXP, getGuildCosmetics } from '../src/utils/guildLevel.js';
+
+const webpush: typeof webpushModule = (webpushModule as any).default || webpushModule;
 
 // ─── UTILS: LEVEL SYSTEM (1:1 Angleichung an Frontend levelSystem.ts) ───
 export function calculateLevelFromXp(totalXp: number = 0): { level: number; title: string } {
@@ -222,6 +225,127 @@ try {
   }
 } catch (e) {
   console.error("Failed to initialize Supabase client:", e);
+}
+
+// ─── WEB PUSH (VAPID & DISPATCH) ───
+let vapidConfigured = false;
+function getVapidPublicKeyFromEnv(): string {
+  return (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '').trim();
+}
+
+function ensureVapidConfigured(): boolean {
+  const pub = getVapidPublicKeyFromEnv();
+  const priv = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = (process.env.VAPID_SUBJECT || 'mailto:admin@bundeswiega.de').trim();
+  if (!pub || !priv) {
+    return false;
+  }
+  if (!vapidConfigured) {
+    try {
+      webpush.setVapidDetails(subject, pub, priv);
+      vapidConfigured = true;
+    } catch (err) {
+      console.error('VAPID configuration error:', err);
+      return false;
+    }
+  }
+  return true;
+}
+
+async function getAuthenticatedUserId(req: VercelRequest): Promise<string | null> {
+  try {
+    if (!supabaseAdmin) return null;
+    const authHeader = (req.headers?.authorization || req.headers?.Authorization || '') as string;
+    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+      return null;
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token) return null;
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (error || !data?.user?.id) return null;
+    return data.user.id;
+  } catch {
+    return null;
+  }
+}
+
+export interface WebPushPayload {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  icon?: string;
+  badge?: string;
+}
+
+export async function sendPushToUsers(
+  supabaseClient: any,
+  userIds: string[],
+  payload: WebPushPayload
+): Promise<{ sent: number; failed: number }> {
+  if (!supabaseClient || !Array.isArray(userIds) || userIds.length === 0) {
+    return { sent: 0, failed: 0 };
+  }
+  if (!ensureVapidConfigured()) {
+    return { sent: 0, failed: 0 };
+  }
+
+  const uniqueUserIds = Array.from(new Set(userIds.filter((id) => typeof id === 'string' && id.trim().length > 0)));
+  if (uniqueUserIds.length === 0) {
+    return { sent: 0, failed: 0 };
+  }
+
+  try {
+    const { data: subs, error } = await supabaseClient
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .in('user_id', uniqueUserIds);
+
+    if (error || !subs || subs.length === 0) {
+      return { sent: 0, failed: 0 };
+    }
+
+    const message = JSON.stringify({
+      title: payload.title || '1. Bundeswiega',
+      body: payload.body || '',
+      url: payload.url || '/',
+      tag: payload.tag,
+      icon: payload.icon || '/icons/icon-192x192.png',
+      badge: payload.badge || '/icons/icon-72x72.png'
+    });
+
+    let sent = 0;
+    let failed = 0;
+
+    await Promise.all(
+      subs.map(async (sub: any) => {
+        if (!sub?.endpoint || !sub?.p256dh || !sub?.auth) return;
+        const pushSubscription = {
+          endpoint: sub.endpoint,
+          keys: {
+            p256dh: sub.p256dh,
+            auth: sub.auth
+          }
+        };
+        try {
+          await webpush.sendNotification(pushSubscription, message);
+          sent += 1;
+        } catch (err: any) {
+          failed += 1;
+          if (err?.statusCode === 404 || err?.statusCode === 410) {
+            await supabaseClient.from('push_subscriptions').delete().eq('id', sub.id);
+          } else {
+            console.warn('Web push send error:', err?.statusCode || err?.message || err);
+          }
+        }
+      })
+    );
+
+    return { sent, failed };
+  } catch (err) {
+    console.warn('sendPushToUsers exception:', err);
+    return { sent: 0, failed: 0 };
+  }
 }
 
 // ─── HELPER FUNCTIONS ───
@@ -2250,7 +2374,37 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
         .maybeSingle();
 
       const existingConfig = existing?.config || {};
-      const updatedTables = payload.tables || existingConfig.tables || [];
+      const existingTables = Array.isArray(existingConfig.tables) ? existingConfig.tables : [];
+      const updatedTables = payload.tables || existingTables;
+
+      const previousPlayerNames = new Set<string>();
+      existingTables.forEach((t: any) => {
+        if (Array.isArray(t?.players)) {
+          t.players.forEach((p: any) => {
+            if (typeof p === 'string' && p.trim()) {
+              previousPlayerNames.add(p.trim().toLowerCase());
+            }
+          });
+        }
+      });
+
+      const newlyAddedPlayerNames: string[] = [];
+      const seenAdded = new Set<string>();
+      if (Array.isArray(updatedTables)) {
+        updatedTables.forEach((t: any) => {
+          if (Array.isArray(t?.players)) {
+            t.players.forEach((p: any) => {
+              if (typeof p === 'string' && p.trim()) {
+                const lower = p.trim().toLowerCase();
+                if (!previousPlayerNames.has(lower) && !seenAdded.has(lower)) {
+                  seenAdded.add(lower);
+                  newlyAddedPlayerNames.push(p.trim());
+                }
+              }
+            });
+          }
+        });
+      }
 
       const mergedConfig = {
         ...existingConfig,
@@ -2263,6 +2417,32 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
         .eq('name', name);
 
       if (error) throw error;
+
+      // Trigger 4: Push-Benachrichtigung an neu hinzugefügte Turnier-Teilnehmer
+      if (newlyAddedPlayerNames.length > 0) {
+        try {
+          const { data: allProfiles } = await supabaseAdmin
+            .from('profiles')
+            .select('id, username');
+          const addedLower = new Set(newlyAddedPlayerNames.map(n => n.toLowerCase()));
+          const actorUserId = await getAuthenticatedUserId(req);
+          const targetUserIds = (allProfiles || [])
+            .filter((prof: any) => prof?.id && prof?.username && addedLower.has(String(prof.username).trim().toLowerCase()) && prof.id !== actorUserId)
+            .map((prof: any) => String(prof.id));
+
+          if (targetUserIds.length > 0) {
+            await sendPushToUsers(supabaseAdmin, targetUserIds, {
+              title: 'Turnier-Einladung',
+              body: `Du wurdest zum Turnier "${name}" hinzugefügt`,
+              url: `/?push=tournament&tournament=${encodeURIComponent(name)}`,
+              tag: `tournament-add-${name}`
+            });
+          }
+        } catch (pushErr) {
+          console.warn('Tournament push dispatch warning:', pushErr);
+        }
+      }
+
       return res.status(200).json({ success: true });
     }
 
@@ -2993,19 +3173,57 @@ export async function handleGuildInvite(req: VercelRequest, res: VercelResponse)
       return res.status(200).json({ success: false, error: 'Es liegt bereits eine offene Einladung/Anfrage vor.' });
     }
 
+    const effectiveType = type || (username ? 'invite' : 'request');
+
     const { data, error } = await supabaseAdmin
       .from('guild_invites')
       .insert([{
         guild_id: guildId,
         user_id: targetUserId,
         status: status || 'pending',
-        type: type || (username ? 'invite' : 'request')
+        type: effectiveType
       }])
       .select()
       .single();
 
     if (error) {
       return res.status(200).json({ success: false, error: error.message });
+    }
+
+    // Trigger 3: Push-Benachrichtigung bei neuer Wiegeschaft-Einladung / -Anfrage
+    try {
+      const { data: guildRow } = await supabaseAdmin
+        .from('guilds')
+        .select('name')
+        .eq('id', guildId)
+        .maybeSingle();
+      const guildName = guildRow?.name || 'einer Wiegschaft';
+
+      if (effectiveType === 'invite') {
+        await sendPushToUsers(supabaseAdmin, [String(targetUserId)], {
+          title: 'Neue Wiegeschaft-Anfrage',
+          body: `Einladung zur Wiegschaft "${guildName}"`,
+          url: '/?push=guild',
+          tag: `guild-invite-${guildId}`
+        });
+      } else {
+        const { data: leaders } = await supabaseAdmin
+          .from('guild_members')
+          .select('user_id')
+          .eq('guild_id', guildId)
+          .in('role', ['captain', 'vize_captain']);
+        const leaderIds = (leaders || []).map((l: any) => String(l.user_id)).filter(Boolean);
+        if (leaderIds.length > 0) {
+          await sendPushToUsers(supabaseAdmin, leaderIds, {
+            title: 'Neue Wiegeschaft-Anfrage',
+            body: `Neue Beitrittsanfrage für die Wiegschaft "${guildName}"`,
+            url: '/?push=guild',
+            tag: `guild-request-${guildId}`
+          });
+        }
+      }
+    } catch (pushErr) {
+      console.warn('Guild invite push warning:', pushErr);
     }
 
     return res.status(200).json({
@@ -3703,6 +3921,276 @@ async function handleSyncAchievements(req: VercelRequest, res: VercelResponse) {
   }
 }
 
+// ─── 17. WEB PUSH NOTIFICATION HANDLERS ───
+function isValidPushEndpoint(endpoint: unknown): endpoint is string {
+  if (typeof endpoint !== 'string' || endpoint.length < 12 || endpoint.length > 2048) {
+    return false;
+  }
+  try {
+    const parsed = new URL(endpoint);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function handlePushSubscribe(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    if (!supabaseAdmin) {
+      return res.status(500).json({ success: false, error: 'Datenbank nicht verfügbar' });
+    }
+
+    const body = parseBody(req);
+    const { userId, endpoint, p256dh, auth } = body;
+
+    if (!isValidPushEndpoint(endpoint) || typeof p256dh !== 'string' || !p256dh.trim() || typeof auth !== 'string' || !auth.trim()) {
+      return res.status(400).json({ success: false, error: 'Ungültige Push-Subscription-Daten (endpoint, p256dh, auth erforderlich).' });
+    }
+
+    let resolvedUserId: string | null = null;
+    if (userId !== null && userId !== undefined && String(userId).trim() !== '') {
+      const verifiedUid = await getAuthenticatedUserId(req);
+      if (!verifiedUid) {
+        return res.status(401).json({ success: false, error: 'Authentifizierung erforderlich, um das Push-Abo mit einem Account zu verknüpfen.' });
+      }
+      resolvedUserId = verifiedUid;
+    }
+
+    const payload = {
+      user_id: resolvedUserId,
+      endpoint: endpoint.trim(),
+      p256dh: p256dh.trim(),
+      auth: auth.trim(),
+      updated_at: new Date().toISOString()
+    };
+
+    const { error } = await supabaseAdmin
+      .from('push_subscriptions')
+      .upsert(payload, { onConflict: 'endpoint' });
+
+    if (error) {
+      return res.status(500).json({ success: false, error: error.message || 'Fehler beim Speichern des Push-Abos.' });
+    }
+
+    return res.status(200).json({ success: true, user_id: resolvedUserId });
+  } catch (err: any) {
+    console.error('handlePushSubscribe error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Serverfehler' });
+  }
+}
+
+async function handlePushUnsubscribe(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    if (!supabaseAdmin) {
+      return res.status(500).json({ success: false, error: 'Datenbank nicht verfügbar' });
+    }
+
+    const body = parseBody(req);
+    const { endpoint } = body;
+
+    if (!isValidPushEndpoint(endpoint)) {
+      return res.status(400).json({ success: false, error: 'Ungültiger Push-Endpoint.' });
+    }
+
+    const { error } = await supabaseAdmin
+      .from('push_subscriptions')
+      .delete()
+      .eq('endpoint', endpoint.trim());
+
+    if (error) {
+      return res.status(500).json({ success: false, error: error.message || 'Fehler beim Entfernen des Push-Abos.' });
+    }
+
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    console.error('handlePushUnsubscribe error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Serverfehler' });
+  }
+}
+
+async function handlePushTest(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    if (!supabaseAdmin) {
+      return res.status(500).json({ success: false, error: 'Datenbank nicht verfügbar' });
+    }
+    if (!ensureVapidConfigured()) {
+      return res.status(503).json({ success: false, error: 'VAPID-Schlüssel sind auf dem Server noch nicht konfiguriert.' });
+    }
+
+    const body = parseBody(req);
+    const { endpoint } = body;
+    const verifiedUid = await getAuthenticatedUserId(req);
+
+    if (verifiedUid) {
+      const result = await sendPushToUsers(supabaseAdmin, [verifiedUid], {
+        title: '1. Bundeswiega',
+        body: 'Push-Benachrichtigungen funktionieren auf diesem Gerät!',
+        url: '/',
+        tag: 'push-test'
+      });
+      if (result.sent === 0) {
+        return res.status(404).json({ success: false, error: 'Keine aktive Push-Subscription für diesen Account gefunden.' });
+      }
+      return res.status(200).json({ success: true, ...result });
+    }
+
+    if (!isValidPushEndpoint(endpoint)) {
+      return res.status(400).json({ success: false, error: 'Endpoint oder Login erforderlich.' });
+    }
+
+    const { data: sub } = await supabaseAdmin
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .eq('endpoint', endpoint.trim())
+      .is('user_id', null)
+      .maybeSingle();
+
+    if (!sub) {
+      return res.status(404).json({ success: false, error: 'Keine aktive Gast-Subscription für diesen Endpoint gefunden.' });
+    }
+
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        JSON.stringify({
+          title: '1. Bundeswiega',
+          body: 'Push-Benachrichtigungen funktionieren auf diesem Gerät!',
+          url: '/',
+          tag: 'push-test',
+          icon: '/icons/icon-192x192.png',
+          badge: '/icons/icon-72x72.png'
+        })
+      );
+      return res.status(200).json({ success: true, sent: 1, failed: 0 });
+    } catch (err: any) {
+      if (err?.statusCode === 404 || err?.statusCode === 410) {
+        await supabaseAdmin.from('push_subscriptions').delete().eq('id', sub.id);
+      }
+      return res.status(500).json({ success: false, error: err?.message || 'Test-Push fehlgeschlagen.' });
+    }
+  } catch (err: any) {
+    console.error('handlePushTest error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Serverfehler' });
+  }
+}
+
+async function handlePushNotifyGameStart(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    if (!supabaseAdmin) return res.status(200).json({ success: false, sent: 0 });
+
+    const body = parseBody(req);
+    const verifiedUid = await getAuthenticatedUserId(req);
+    if (!verifiedUid) {
+      return res.status(401).json({ success: false, error: 'Nicht autorisiert.' });
+    }
+    const hostUserId = verifiedUid;
+    const gameMode = typeof body.gameMode === 'string' ? body.gameMode.trim() : 'Spiel';
+    const gameId = typeof body.gameId === 'string' ? body.gameId.trim() : '';
+
+    // Sicherheitsprüfung: Nur senden, wenn tatsächlich ein aktives Spiel dieses Hosts existiert
+    if (gameId) {
+      const { data: activeGame } = await supabaseAdmin
+        .from('active_games')
+        .select('id, host_user_id')
+        .eq('id', gameId)
+        .eq('host_user_id', hostUserId)
+        .maybeSingle();
+      if (!activeGame) {
+        return res.status(403).json({ success: false, error: 'Aktives Spiel konnte nicht verifiziert werden.' });
+      }
+    }
+
+    const [{ data: hostProfile }, { data: friendships }] = await Promise.all([
+      supabaseAdmin.from('profiles').select('username').eq('id', hostUserId).maybeSingle(),
+      supabaseAdmin
+        .from('friendships')
+        .select('requester_id, receiver_id')
+        .eq('status', 'accepted')
+        .or(`requester_id.eq.${hostUserId},receiver_id.eq.${hostUserId}`)
+    ]);
+
+    const friendIds = Array.from(
+      new Set(
+        (friendships || [])
+          .map((f: any) => (f.requester_id === hostUserId ? f.receiver_id : f.requester_id))
+          .filter((id: any) => typeof id === 'string' && id && id !== hostUserId)
+      )
+    ) as string[];
+
+    if (friendIds.length === 0) {
+      return res.status(200).json({ success: true, sent: 0, failed: 0 });
+    }
+
+    const hostName = hostProfile?.username || 'Ein Freund';
+    const result = await sendPushToUsers(supabaseAdmin, friendIds, {
+      title: 'Neues Spiel gestartet',
+      body: `${hostName} hat ein ${gameMode || 'Spiel'} gestartet`,
+      url: '/?push=live',
+      tag: `game-start-${gameId || hostUserId}`
+    });
+
+    return res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    console.warn('handlePushNotifyGameStart warning:', err);
+    return res.status(200).json({ success: false, sent: 0 });
+  }
+}
+
+async function handlePushNotifyFriendRequest(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    if (!supabaseAdmin) return res.status(200).json({ success: false, sent: 0 });
+
+    const body = parseBody(req);
+    const verifiedUid = await getAuthenticatedUserId(req);
+    if (!verifiedUid) {
+      return res.status(401).json({ success: false, error: 'Nicht autorisiert.' });
+    }
+    const requesterId = verifiedUid;
+    const receiverId = typeof body.receiverId === 'string' ? body.receiverId.trim() : '';
+
+    if (!receiverId || requesterId === receiverId) {
+      return res.status(400).json({ success: false, error: 'Ungültige Anfrage-Daten.' });
+    }
+
+    // Verifiziere in DB, dass wirklich eine ausstehende Freundschaftsanfrage existiert
+    const { data: friendship } = await supabaseAdmin
+      .from('friendships')
+      .select('id')
+      .eq('requester_id', requesterId)
+      .eq('receiver_id', receiverId)
+      .eq('status', 'pending')
+      .maybeSingle();
+
+    if (!friendship) {
+      return res.status(404).json({ success: false, error: 'Freundschaftsanfrage nicht gefunden.' });
+    }
+
+    const { data: requesterProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('username')
+      .eq('id', requesterId)
+      .maybeSingle();
+
+    const requesterName = requesterProfile?.username || 'Ein Spieler';
+    const result = await sendPushToUsers(supabaseAdmin, [receiverId], {
+      title: 'Neue Freundschaftsanfrage',
+      body: `${requesterName} möchte mit dir befreundet sein`,
+      url: '/?push=friends',
+      tag: `friend-req-${requesterId}`
+    });
+
+    return res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    console.warn('handlePushNotifyFriendRequest warning:', err);
+    return res.status(200).json({ success: false, sent: 0 });
+  }
+}
+
 // ─── MAIN ROUTER ───
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json');
@@ -3818,6 +4306,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (pathname === '/repair-database') {
       return await handleRepairDatabase(req, res);
+    }
+
+    // 6. Web Push Notifications
+    if (pathname === '/push/vapid-public-key') {
+      const publicKey = getVapidPublicKeyFromEnv();
+      if (!publicKey) {
+        return res.status(503).json({ success: false, error: 'VAPID_PUBLIC_KEY ist auf dem Server nicht konfiguriert.' });
+      }
+      return res.status(200).json({ success: true, publicKey });
+    }
+    if (pathname === '/push/subscribe') {
+      return await handlePushSubscribe(req, res);
+    }
+    if (pathname === '/push/unsubscribe') {
+      return await handlePushUnsubscribe(req, res);
+    }
+    if (pathname === '/push/test') {
+      return await handlePushTest(req, res);
+    }
+    if (pathname === '/push/notify-game-start') {
+      return await handlePushNotifyGameStart(req, res);
+    }
+    if (pathname === '/push/notify-friend-request') {
+      return await handlePushNotifyFriendRequest(req, res);
     }
 
     return res.status(404).json({ error: `Route ${rawUrl} nicht gefunden.`, data: [] });

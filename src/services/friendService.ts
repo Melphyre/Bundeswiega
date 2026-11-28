@@ -1,5 +1,6 @@
 import { supabase, getAvatarUrl } from '../supabaseClient';
 import { Friend, PendingFriendRequest } from '../../types';
+import { triggerFriendRequestPush } from './pushService';
 
 export interface FetchFriendsResult {
   friends: Friend[];
@@ -278,6 +279,11 @@ export async function sendFriendRequest(
       }
       throw insertErr;
     }
+
+    triggerFriendRequestPush({
+      requesterId: cleanUserId,
+      receiverId: targetProfile.id
+    });
 
     return {
       success: true,

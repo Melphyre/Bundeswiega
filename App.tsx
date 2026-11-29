@@ -77,6 +77,13 @@ import { LiveGamesModal } from './src/components/LiveGamesModal';
 import { SpectatorView } from './src/components/SpectatorView';
 import { LiveSpectatorPresence } from './src/components/LiveSpectatorPresence';
 import {
+  useLiveEmojiReactions,
+  LiveEmojiOverlay,
+  InGameEmojiToggle,
+  getStoredEmojisEnabled,
+  setStoredEmojisEnabled
+} from './src/components/LiveEmojiReactions';
+import {
   createActiveGame,
   updateActiveGame,
   finishActiveGame,
@@ -1809,6 +1816,23 @@ const App: React.FC = () => {
   const [spectatingGame, setSpectatingGame] = useState<ActiveGame | null>(null);
   const [activeFriendsGamesCount, setActiveFriendsGamesCount] = useState<number>(0);
 
+  // In-Game Live-Emoji-Reaktionen (Standard: aktiv, lokal im localStorage gespeichert)
+  const [emojisEnabled, setEmojisEnabled] = useState<boolean>(() => getStoredEmojisEnabled());
+  const toggleEmojisEnabled = () => {
+    setEmojisEnabled((prev) => {
+      const next = !prev;
+      setStoredEmojisEnabled(next);
+      return next;
+    });
+  };
+  const {
+    reactions: inGameEmojiReactions,
+    removeReaction: removeInGameEmojiReaction
+  } = useLiveEmojiReactions({
+    gameId: !spectatingGame && gameState !== GameState.START ? activeGameId : null,
+    emojisEnabled
+  });
+
   // Bestehendes Geräte-Push-Abo automatisch mit eingeloggtem Account (user_id) verknüpfen
   useEffect(() => {
     if (authLoading) return;
@@ -2067,6 +2091,7 @@ const App: React.FC = () => {
 
   const [activeStandardSubTab, setActiveStandardSubTab] = useState<'all' | 'highest_schnaepse' | 'best_avg' | 'best_total'>('all');
   const [standardspielSizeTab, setStandardspielSizeTab] = useState<'500ml' | '0,33L'>('500ml');
+  const [standardMinGamesFilter, setStandardMinGamesFilter] = useState<'all' | '3plus'>('3plus');
   const [speedwiegenSizeTab, setSpeedwiegenSizeTab] = useState<'500ml' | '0,33L'>('500ml');
   const [selectedPlayerForDetails, setSelectedPlayerForDetails] = useState<string | null>(null);
   const [playerDetailsInitialSubTab, setPlayerDetailsInitialSubTab] = useState<'overview' | 'history' | 'achievements'>('overview');
@@ -3526,7 +3551,50 @@ const App: React.FC = () => {
       setTournamentTableSaveState('success');
       setTournamentTableSaveMessage('Tischergebnisse erfolgreich im Turnier gespeichert!');
 
+      const isFinalTable = targetTableId === 'table_final' || targetTableId === 'Final';
+      const todayDateStr = new Date().toLocaleDateString('de-DE');
+      let tourneyAchObjs: Achievement[] = [];
+
+      if (isFinalTable) {
+        try {
+          const tGetRes = await fetch(
+            `/api/tournament/get?name=${encodeURIComponent(activeTournamentTable.tournamentName)}`
+          );
+          if (tGetRes.ok) {
+            const tourneyData = await tGetRes.json();
+            const earnedTourneyAchs = checkTournamentAchievements(tourneyData);
+            if (earnedTourneyAchs.length > 0) {
+              tourneyAchObjs = earnedTourneyAchs.map(e => {
+                const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(a => a.id === e.id);
+                return {
+                  id: e.id,
+                  title: def ? def.title : e.id,
+                  description: def ? def.description : '',
+                  icon: def ? def.icon : '🏆',
+                  rarity: def ? def.rarity : 'common',
+                  earnedBy: e.earnedBy
+                };
+              });
+              setEarnedAchievements(prev => {
+                const existingIds = new Set(prev.map(a => a.id));
+                const fresh = tourneyAchObjs.filter(a => !existingIds.has(a.id));
+                return fresh.length > 0 ? [...prev, ...fresh] : prev;
+              });
+              setNewlyEarnedAchievements(prev => {
+                const existingIds = new Set(prev.map(a => a.id));
+                const fresh = tourneyAchObjs.filter(a => !existingIds.has(a.id));
+                return fresh.length > 0 ? [...prev, ...fresh] : prev;
+              });
+              setShowAchievements(true);
+            }
+          }
+        } catch (tourneyAchErr) {
+          console.warn('Fehler beim Auswerten der Turnier-Achievements:', tourneyAchErr);
+        }
+      }
+
       const newlySavedUserIds = new Set<string>(accountResultsSaved);
+      const persistedTourneyPlayerNames = new Set<string>();
 
       // Speichere Spieler-Einzelergebnisse in der Datenbank
       for (const p of playerResults) {
@@ -3540,11 +3608,17 @@ const App: React.FC = () => {
           if (resolvedUserId && newlySavedUserIds.has(resolvedUserId)) {
             continue;
           }
-          const isFinalTable = targetTableId === 'table_final' || targetTableId === 'Final';
           const isPlayerDisqualified = Boolean(p.isDisqualified || origPlayer?.isDisqualified);
 
-          const playerAchievements = earnedAchievements
-            .filter(a => a.earnedBy?.includes(p.name))
+          const combinedAchievementsForPlayer = [...earnedAchievements, ...tourneyAchObjs];
+          const seenAchIds = new Set<string>();
+          const playerAchievements = combinedAchievementsForPlayer
+            .filter(a => {
+              if (seenAchIds.has(a.id)) return false;
+              const matches = a.earnedBy?.some(eb => eb.trim().toLowerCase() === normName);
+              if (matches) seenAchIds.add(a.id);
+              return Boolean(matches);
+            })
             .map(a => ({
               id: a.id,
               title: a.title,
@@ -3563,7 +3637,7 @@ const App: React.FC = () => {
               userId: resolvedUserId || null,
               gameResult: {
                 game_mode: 'Turnierspiel',
-                date: new Date().toLocaleDateString('de-DE'),
+                date: todayDateStr,
                 avg: p.avg,
                 schnaepse: p.schnaepse,
                 total: p.total,
@@ -3583,6 +3657,7 @@ const App: React.FC = () => {
           });
 
           if (res.ok) {
+            persistedTourneyPlayerNames.add(normName);
             if (resolvedUserId) {
               newlySavedUserIds.add(resolvedUserId);
               setAccountResultsSaved(prev => (prev.includes(resolvedUserId) ? prev : [...prev, resolvedUserId]));
@@ -3615,6 +3690,25 @@ const App: React.FC = () => {
           }
         } catch (e) {
           console.warn('Fehler beim Speichern des Turnierspieler-Ergebnisses:', e);
+        }
+      }
+
+      // Persistiere Turnier-Achievements auch für Nicht-Finalisten (z.B. Final-Favorit, Schnaps-König, Nah dran)
+      if (isFinalTable && tourneyAchObjs.length > 0) {
+        try {
+          await fetch('/api/tournament/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'saveTournamentAchievements',
+              name: activeTournamentTable.tournamentName,
+              date: todayDateStr,
+              achievements: tourneyAchObjs,
+              skipPlayerNames: Array.from(persistedTourneyPlayerNames)
+            })
+          });
+        } catch (achPersistErr) {
+          console.warn('Fehler beim Speichern übriger Turnier-Achievements:', achPersistErr);
         }
       }
 
@@ -5266,7 +5360,7 @@ const App: React.FC = () => {
       updatedTeams,
       players,
       updatedRounds,
-      triggers.length > 0,
+      false,
       earnedAchievements
     );
 
@@ -5715,7 +5809,7 @@ const App: React.FC = () => {
               })
             });
 
-            if (tRes.ok && activeTournamentTableId === 'table_final') {
+            if (tRes.ok && (activeTournamentTableId === 'table_final' || activeTournamentTableId === 'Final')) {
               const tGetRes = await fetch(`/api/tournament/get?name=${encodeURIComponent(selectedTournamentName)}`);
               if (tGetRes.ok) {
                 const tourneyData = await tGetRes.json();
@@ -5735,6 +5829,16 @@ const App: React.FC = () => {
                   setEarnedAchievements(prev => [...prev, ...tourneyAchObjs]);
                   setNewlyEarnedAchievements(tourneyAchObjs);
                   setShowAchievements(true);
+                  await fetch('/api/tournament/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      action: 'saveTournamentAchievements',
+                      name: selectedTournamentName,
+                      date: today,
+                      achievements: tourneyAchObjs
+                    })
+                  });
                 }
               }
             }
@@ -6111,6 +6215,14 @@ const App: React.FC = () => {
               isHost={true}
               darkMode={darkMode}
               className="mr-1"
+            />
+          )}
+          {/* In-Game Toggle zum lokalen Stummschalten der Live-Emojis */}
+          {gameState !== GameState.START && (
+            <InGameEmojiToggle
+              enabled={emojisEnabled}
+              onToggle={toggleEmojisEnabled}
+              darkMode={darkMode}
             />
           )}
           {gameState === GameState.START && (
@@ -8498,6 +8610,7 @@ const App: React.FC = () => {
                 {(newlyEarnedAchievements.length > 0 ? newlyEarnedAchievements : earnedAchievements).map((ach) => {
                   const rarityBadge = {
                     common: "bg-gray-500/20 text-gray-400 border-gray-500/30",
+                    uncommon: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
                     rare: "bg-blue-500/20 text-blue-400 border-blue-500/30",
                     epic: "bg-purple-500/20 text-purple-400 border-purple-500/30",
                     legendary: "bg-amber-500/20 text-amber-400 border-amber-500/30"
@@ -8694,7 +8807,7 @@ const App: React.FC = () => {
                 {activeRecordsTab === 'Spiele' && (
                   <div
                     id="records-games-subtabs-container"
-                    className="flex flex-row items-center justify-between gap-2 mb-5 p-2 sm:p-2.5 rounded-2xl bg-black/5 dark:bg-white/5 border border-gray-500/10 flex-wrap sm:flex-nowrap"
+                    className="flex flex-row items-center justify-between gap-2 mb-5 p-2 sm:p-2.5 rounded-2xl bg-black/5 dark:bg-white/5 border border-gray-500/10 flex-wrap lg:flex-nowrap"
                   >
                     <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar scroll-smooth pb-0.5 sm:pb-0">
                       {([
@@ -8734,72 +8847,137 @@ const App: React.FC = () => {
 
                     {/* Schieberegler an der rechten Seite wenn Standard oder Speedwiegen aktiv */}
                     {(recordsGamesSubTab === 'Standardspiel' || recordsGamesSubTab === 'Speedwiegen') && (
-                      <div
-                        id="records-volume-toggle-container"
-                        className="flex items-center self-start sm:self-auto gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-xs shrink-0"
-                      >
-                        <button
-                          type="button"
-                          id="records-volume-btn-500ml"
-                          onClick={() => {
-                            playGlobalClickSound();
-                            if (recordsGamesSubTab === 'Standardspiel') setStandardspielSizeTab('500ml');
-                            else setSpeedwiegenSizeTab('500ml');
-                          }}
-                          className={`text-xs font-bold transition-all cursor-pointer ${
-                            (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '500ml'
-                              ? 'text-[#238183] font-black'
-                              : 'opacity-60 hover:opacity-100'
-                          }`}
-                        >
-                          500ml
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                        {recordsGamesSubTab === 'Standardspiel' && (
+                          <div
+                            id="records-min-games-toggle-container"
+                            className="flex items-center gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-xs shrink-0"
+                          >
+                            <button
+                              type="button"
+                              id="records-min-games-btn-all"
+                              onClick={() => {
+                                playGlobalClickSound();
+                                setStandardMinGamesFilter('all');
+                              }}
+                              className={`text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                                standardMinGamesFilter === 'all'
+                                  ? 'text-[#238183] font-black'
+                                  : 'opacity-60 hover:opacity-100'
+                              }`}
+                            >
+                              Alle
+                            </button>
 
-                        {/* Schieberegler Switch: Inaktiv (links) = 500ml, Aktiv (rechts) = 0,33L */}
-                        <button
-                          type="button"
-                          id="records-volume-switch"
-                          role="switch"
-                          aria-checked={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'}
-                          aria-label="Flaschengröße umschalten zwischen 500ml und 0,33L"
-                          onClick={() => {
-                            playGlobalClickSound();
-                            if (recordsGamesSubTab === 'Standardspiel') {
-                              setStandardspielSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
-                            } else {
-                              setSpeedwiegenSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
-                            }
-                          }}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer focus:outline-none shrink-0 ${
-                            (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'
-                              ? 'bg-[#238183]'
-                              : (darkMode ? 'bg-slate-700' : 'bg-gray-300')
-                          }`}
-                          title={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L' ? 'Aktiv: 0,33L (Klicken für 500ml)' : 'Inaktiv: 500ml (Klicken für 0,33L)'}
+                            <button
+                              type="button"
+                              id="records-min-games-switch"
+                              role="switch"
+                              aria-checked={standardMinGamesFilter === '3plus'}
+                              aria-label="Mindestanzahl Spiele für Ranglisten umschalten zwischen Alle und 3+ Spiele"
+                              onClick={() => {
+                                playGlobalClickSound();
+                                setStandardMinGamesFilter(prev => prev === '3plus' ? 'all' : '3plus');
+                              }}
+                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer focus:outline-none shrink-0 ${
+                                standardMinGamesFilter === '3plus'
+                                  ? 'bg-[#238183]'
+                                  : (darkMode ? 'bg-slate-700' : 'bg-gray-300')
+                              }`}
+                              title={standardMinGamesFilter === '3plus' ? 'Aktiv: Nur Spieler mit 3+ Spielen (Klicken für Alle)' : 'Inaktiv: Alle Spieler (Klicken für 3+ Spiele)'}
+                            >
+                              <span
+                                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ease-in-out ${
+                                  standardMinGamesFilter === '3plus' ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              id="records-min-games-btn-3plus"
+                              onClick={() => {
+                                playGlobalClickSound();
+                                setStandardMinGamesFilter('3plus');
+                              }}
+                              className={`text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                                standardMinGamesFilter === '3plus'
+                                  ? 'text-[#238183] font-black'
+                                  : 'opacity-60 hover:opacity-100'
+                              }`}
+                            >
+                              3+ Spiele
+                            </button>
+                          </div>
+                        )}
+
+                        <div
+                          id="records-volume-toggle-container"
+                          className="flex items-center gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-xs shrink-0"
                         >
-                          <span
-                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ease-in-out ${
-                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L' ? 'translate-x-6' : 'translate-x-1'
+                          <button
+                            type="button"
+                            id="records-volume-btn-500ml"
+                            onClick={() => {
+                              playGlobalClickSound();
+                              if (recordsGamesSubTab === 'Standardspiel') setStandardspielSizeTab('500ml');
+                              else setSpeedwiegenSizeTab('500ml');
+                            }}
+                            className={`text-xs font-bold transition-all cursor-pointer ${
+                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '500ml'
+                                ? 'text-[#238183] font-black'
+                                : 'opacity-60 hover:opacity-100'
                             }`}
-                          />
-                        </button>
+                          >
+                            500ml
+                          </button>
 
-                        <button
-                          type="button"
-                          id="records-volume-btn-033l"
-                          onClick={() => {
-                            playGlobalClickSound();
-                            if (recordsGamesSubTab === 'Standardspiel') setStandardspielSizeTab('0,33L');
-                            else setSpeedwiegenSizeTab('0,33L');
-                          }}
-                          className={`text-xs font-bold transition-all cursor-pointer ${
-                            (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'
-                              ? 'text-[#238183] font-black'
-                              : 'opacity-60 hover:opacity-100'
-                          }`}
-                        >
-                          0,33L
-                        </button>
+                          {/* Schieberegler Switch: Inaktiv (links) = 500ml, Aktiv (rechts) = 0,33L */}
+                          <button
+                            type="button"
+                            id="records-volume-switch"
+                            role="switch"
+                            aria-checked={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'}
+                            aria-label="Flaschengröße umschalten zwischen 500ml und 0,33L"
+                            onClick={() => {
+                              playGlobalClickSound();
+                              if (recordsGamesSubTab === 'Standardspiel') {
+                                setStandardspielSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
+                              } else {
+                                setSpeedwiegenSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
+                              }
+                            }}
+                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer focus:outline-none shrink-0 ${
+                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'
+                                ? 'bg-[#238183]'
+                                : (darkMode ? 'bg-slate-700' : 'bg-gray-300')
+                            }`}
+                            title={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L' ? 'Aktiv: 0,33L (Klicken für 500ml)' : 'Inaktiv: 500ml (Klicken für 0,33L)'}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ease-in-out ${
+                                (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L' ? 'translate-x-6' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+
+                          <button
+                            type="button"
+                            id="records-volume-btn-033l"
+                            onClick={() => {
+                              playGlobalClickSound();
+                              if (recordsGamesSubTab === 'Standardspiel') setStandardspielSizeTab('0,33L');
+                              else setSpeedwiegenSizeTab('0,33L');
+                            }}
+                            className={`text-xs font-bold transition-all cursor-pointer ${
+                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'
+                                ? 'text-[#238183] font-black'
+                                : 'opacity-60 hover:opacity-100'
+                            }`}
+                          >
+                            0,33L
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -9053,6 +9231,7 @@ const App: React.FC = () => {
                               const isExpanded = !!expandedAchIds[ach.id];
                               const rarityBadge = {
                                 common: "bg-gray-500/20 text-gray-400 border-gray-500/30",
+                                uncommon: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
                                 rare: "bg-blue-500/20 text-blue-400 border-blue-500/30",
                                 epic: "bg-purple-500/20 text-purple-400 border-purple-500/30",
                                 legendary: "bg-amber-500/20 text-amber-400 border-amber-500/30"
@@ -9389,6 +9568,12 @@ const App: React.FC = () => {
                     });
 
                     const playerStatsList = Object.values(playerStatsMap);
+                    const minGamesThreshold = standardMinGamesFilter === '3plus' ? 3 : 1;
+                    const rankingPlayerStatsList = playerStatsList.filter(p => p.gamesPlayed >= minGamesThreshold);
+                    const rankingFilteredGames = filtered.filter(item => {
+                      const stat = playerStatsMap[item.playerName];
+                      return stat ? stat.gamesPlayed >= minGamesThreshold : false;
+                    });
 
                     return (
                       <div className="space-y-6 max-h-[55vh] overflow-y-auto pr-2">
@@ -9822,7 +10007,7 @@ const App: React.FC = () => {
                             })()}
 
                                                 {activeStandardSubTab === 'highest_schnaepse' && (() => {
-                          const sortedByAvgSchnaepse = [...playerStatsList].sort((a,b) => {
+                          const sortedByAvgSchnaepse = [...rankingPlayerStatsList].sort((a,b) => {
                             if (b.avgSchnaepsePerGame !== a.avgSchnaepsePerGame) {
                               return schnaepseSortDir === 'desc'
                                 ? b.avgSchnaepsePerGame - a.avgSchnaepsePerGame
@@ -9837,7 +10022,7 @@ const App: React.FC = () => {
                               ? a.careerAverage - b.careerAverage
                               : b.careerAverage - a.careerAverage;
                           });
-                          const sortedBySingleSchnaepse = [...filtered].sort((a,b) =>
+                          const sortedBySingleSchnaepse = [...rankingFilteredGames].sort((a,b) =>
                             schnaepseSortDir === 'desc' ? b.schnaepse - a.schnaepse : a.schnaepse - b.schnaepse
                           );
                           
@@ -9981,7 +10166,20 @@ const App: React.FC = () => {
                                 </div>
 
                                 <div className="space-y-2">
-                                  {schnaepseSortMode === 'gesamt' ? (
+                                  {(schnaepseSortMode === 'gesamt' ? sortedByAvgSchnaepse : sortedBySingleSchnaepse).length === 0 ? (
+                                    <div className="text-center py-8 px-4 opacity-70 text-xs space-y-2">
+                                      <p className="font-bold">Noch keine Spieler mit mindestens 3 Spielen in dieser Kategorie.</p>
+                                      {standardMinGamesFilter === '3plus' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => { playGlobalClickSound(); setStandardMinGamesFilter('all'); }}
+                                          className="px-3 py-1.5 rounded-xl bg-[#238183] text-white font-black text-[11px] cursor-pointer hover:opacity-90 transition-opacity"
+                                        >
+                                          Auf „Alle“ umschalten
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : schnaepseSortMode === 'gesamt' ? (
                                     sortedByAvgSchnaepse.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`schnaepse-gesamt-${p.name}-${idx}`}
@@ -10044,10 +10242,10 @@ const App: React.FC = () => {
                         })()}
 
                         {activeStandardSubTab === 'best_avg' && (() => {
-                          const sortedByCareerAverage = [...playerStatsList].sort((a,b) =>
+                          const sortedByCareerAverage = [...rankingPlayerStatsList].sort((a,b) =>
                             avgSortDir === 'asc' ? a.careerAverage - b.careerAverage : b.careerAverage - a.careerAverage
                           );
-                          const sortedBySingleAverage = [...filtered].sort((a,b) =>
+                          const sortedBySingleAverage = [...rankingFilteredGames].sort((a,b) =>
                             avgSortDir === 'asc' ? a.avg - b.avg : b.avg - a.avg
                           );
                           
@@ -10191,7 +10389,20 @@ const App: React.FC = () => {
                                 </div>
 
                                 <div className="space-y-2">
-                                  {avgSortMode === 'gesamt' ? (
+                                  {(avgSortMode === 'gesamt' ? sortedByCareerAverage : sortedBySingleAverage).length === 0 ? (
+                                    <div className="text-center py-8 px-4 opacity-70 text-xs space-y-2">
+                                      <p className="font-bold">Noch keine Spieler mit mindestens 3 Spielen in dieser Kategorie.</p>
+                                      {standardMinGamesFilter === '3plus' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => { playGlobalClickSound(); setStandardMinGamesFilter('all'); }}
+                                          className="px-3 py-1.5 rounded-xl bg-[#238183] text-white font-black text-[11px] cursor-pointer hover:opacity-90 transition-opacity"
+                                        >
+                                          Auf „Alle“ umschalten
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : avgSortMode === 'gesamt' ? (
                                     sortedByCareerAverage.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`avg-gesamt-${p.name}-${idx}`}
@@ -10254,10 +10465,10 @@ const App: React.FC = () => {
                         })()}
 
                         {activeStandardSubTab === 'best_total' && (() => {
-                          const sortedBySingleTotal = [...filtered].sort((a,b) =>
+                          const sortedBySingleTotal = [...rankingFilteredGames].sort((a,b) =>
                             totalSortDir === 'asc' ? (a.avg + a.schnaepse) - (b.avg + b.schnaepse) : (b.avg + b.schnaepse) - (a.avg + a.schnaepse)
                           );
-                          const sortedByCareerAverageTotal = [...playerStatsList].sort((a,b) => {
+                          const sortedByCareerAverageTotal = [...rankingPlayerStatsList].sort((a,b) => {
                             const aTotalAvg = a.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / a.gamesPlayed;
                             const bTotalAvg = b.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / b.gamesPlayed;
                             return totalSortDir === 'asc' ? aTotalAvg - bTotalAvg : bTotalAvg - aTotalAvg;
@@ -10406,7 +10617,20 @@ const App: React.FC = () => {
                                 </div>
 
                                 <div className="space-y-2">
-                                  {totalSortMode === 'gesamt' ? (
+                                  {(totalSortMode === 'gesamt' ? sortedByCareerAverageTotal : sortedBySingleTotal).length === 0 ? (
+                                    <div className="text-center py-8 px-4 opacity-70 text-xs space-y-2">
+                                      <p className="font-bold">Noch keine Spieler mit mindestens 3 Spielen in dieser Kategorie.</p>
+                                      {standardMinGamesFilter === '3plus' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => { playGlobalClickSound(); setStandardMinGamesFilter('all'); }}
+                                          className="px-3 py-1.5 rounded-xl bg-[#238183] text-white font-black text-[11px] cursor-pointer hover:opacity-90 transition-opacity"
+                                        >
+                                          Auf „Alle“ umschalten
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : totalSortMode === 'gesamt' ? (
                                     sortedByCareerAverageTotal.slice(0, 10).map((p, idx) => {
                                       const careerTotalAvg = p.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / p.gamesPlayed;
                                       return (
@@ -13577,6 +13801,14 @@ const App: React.FC = () => {
           if (!recordsData) fetchRecords();
         }}
       />
+
+      {/* 🎉 LIVE-EMOJI OVERLAY FÜR AKTIVE SPIELER (wenn nicht im Spectator-Modus und lokal aktiviert) */}
+      {activeGameId && gameState !== GameState.START && !spectatingGame && emojisEnabled && (
+        <LiveEmojiOverlay
+          reactions={inGameEmojiReactions}
+          onComplete={removeInGameEmojiReaction}
+        />
+      )}
 
       {/* 👁️ LIVE ZUSCHAUER VOLLBILD-ANSICHT */}
       {spectatingGame && (

@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
 import { ActiveGame } from '../services/activeGamesService';
 import { LiveSpectatorPresence } from './LiveSpectatorPresence';
+import {
+  useLiveEmojiReactions,
+  LiveEmojiOverlay,
+  LiveEmojiBar
+} from './LiveEmojiReactions';
 import { GameTable } from './GameTable';
 import PlayerAvatar from './PlayerAvatar';
 import PlayerTitleBadge from './PlayerTitleBadge';
@@ -30,6 +35,16 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
   const [game, setGame] = useState<ActiveGame>(initialGame);
   const [now, setNow] = useState(Date.now());
   const [isConnected, setIsConnected] = useState(true);
+
+  const {
+    reactions,
+    rateLimited,
+    sendEmojiReaction,
+    removeReaction
+  } = useLiveEmojiReactions({
+    gameId: game.id,
+    emojisEnabled: true
+  });
 
   // Timer für verstrichene Zeit
   useEffect(() => {
@@ -491,8 +506,18 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
         <span>Echtzeit Live-Stream via Supabase Realtime • Änderungen werden sofort übertragen</span>
       </footer>
 
-      {/* Mobiler Pufferabstand für Smartphones */}
-      <div className="h-36 sm:h-12 w-full flex-shrink-0 pointer-events-none" aria-hidden="true" />
+      {/* Mobiler Pufferabstand für Smartphones & Emoji-Bar */}
+      <div className="h-36 sm:h-20 w-full flex-shrink-0 pointer-events-none" aria-hidden="true" />
+
+      {/* Live-Emoji-Overlay (rechte Bildschirmhälfte) */}
+      <LiveEmojiOverlay reactions={reactions} onComplete={removeReaction} />
+
+      {/* Transparente horizontale Emoji-Bar für Zuschauer */}
+      <LiveEmojiBar
+        onSend={sendEmojiReaction}
+        rateLimited={rateLimited}
+        darkMode={darkMode}
+      />
     </div>
   );
 };

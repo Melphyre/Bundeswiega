@@ -1197,18 +1197,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (rawId.startsWith('speed_')) return true;
     const modeStr = String(a.game_mode || '').toLowerCase();
     if (modeStr.includes('speed')) return true;
-    const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(
-      d => d.id === a.achievement_id || d.id === a.id || d.title === a.title
-    );
+    const def =
+      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id || d.id === a.id) ||
+      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === a.title);
     return Boolean(def && def.id.startsWith('speed_'));
   }).length;
 
   const standardAchievementsCount = (myAchievementsData || []).filter((a: any) => {
     if (!a) return false;
     const rawId = String(a.achievement_id || a.id || '').toLowerCase();
-    const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(
-      d => d.id === a.achievement_id || d.id === a.id || d.title === a.title
-    );
+    const def =
+      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id || d.id === a.id) ||
+      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === a.title);
     const resolvedId = (def?.id || rawId).toLowerCase();
     if (
       resolvedId.startsWith('speed_') ||
@@ -1253,9 +1253,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     (myAchievementsData || []).forEach((ach: any) => {
       if (!ach) return;
-      const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(
-        d => d.id === ach.achievement_id || d.id === ach.id || d.title === ach.title
-      );
+      const def =
+        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === ach.achievement_id || d.id === ach.id) ||
+        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === ach.title);
       const groupKey = def?.id || ach.achievement_id || ach.title || 'unknown_badge';
       const dateStr = formatGameDate(ach);
 

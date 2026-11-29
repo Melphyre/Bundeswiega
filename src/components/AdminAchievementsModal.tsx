@@ -88,7 +88,7 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
 
   // Counts by rarity
   const rarityCounts = useMemo(() => {
-    const counts = { common: 0, rare: 0, epic: 0, legendary: 0 };
+    const counts = { common: 0, uncommon: 0, rare: 0, epic: 0, legendary: 0 };
     achievements.forEach(a => {
       if (counts[a.rarity] !== undefined) counts[a.rarity]++;
     });
@@ -177,7 +177,7 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
         });
       } else {
         setFeedbackMsg({
-          text: 'Alle Achievements in der SQL-Datenbank stimmen bereits exakt mit dem Code überein (z.B. Stratege = epic).',
+          text: 'Alle Achievements in der SQL-Datenbank stimmen bereits exakt mit dem Code überein.',
           type: 'success'
         });
       }
@@ -326,7 +326,7 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
             >
               Alle ({achievements.length})
             </button>
-            {(['common', 'rare', 'epic', 'legendary'] as AchievementRarity[]).map(rarity => {
+            {(['common', 'uncommon', 'rare', 'epic', 'legendary'] as AchievementRarity[]).map(rarity => {
               const count = rarityCounts[rarity];
               const badge = getRarityBadgeProps(rarity);
               const isActive = selectedRarity === rarity;
@@ -674,8 +674,8 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
                 <label className="block text-[11px] font-bold opacity-70 uppercase mb-1.5">
                   Rarität / Seltenheitsstufe
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(['common', 'rare', 'epic', 'legendary'] as AchievementRarity[]).map(rarity => {
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {(['common', 'uncommon', 'rare', 'epic', 'legendary'] as AchievementRarity[]).map(rarity => {
                     const badge = getRarityBadgeProps(rarity);
                     const isSelected = editForm.rarity === rarity;
                     return (

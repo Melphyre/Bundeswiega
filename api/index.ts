@@ -2274,10 +2274,21 @@ async function handleTournamentGet(req: VercelRequest, res: VercelResponse) {
     }
 
     const payload = data.config || {};
+    const normalizedResults = Array.isArray(payload.results)
+      ? payload.results.map((r: any) => ({
+          ...r,
+          playerName: r.playerName || r.name || '',
+          name: r.name || r.playerName || '',
+          rank: Number(r.rank) || 0,
+          avg: Number(r.avg) || 0,
+          schnaepse: Number(r.schnaepse) || 0,
+          total: r.total !== undefined ? Number(r.total) : (Number(r.avg || 0) + Number(r.schnaepse || 0))
+        }))
+      : [];
     return res.status(200).json({
       config: payload.config || { name: data.name },
       tables: payload.tables || [],
-      results: payload.results || []
+      results: normalizedResults
     });
   } catch (err: any) {
     console.error("handleTournamentGet Crash:", err);
@@ -2506,9 +2517,11 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
             }
           }
         }
+        const resolvedName = String(r.playerName || r.name || '').trim();
         return {
           tableId,
-          name: r.name,
+          name: resolvedName,
+          playerName: resolvedName,
           rank: currentCompRank,
           avg: r.avg,
           schnaepse: r.schnaepse,
@@ -2528,9 +2541,9 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
 
       // Bestimme Gesamtstatus des Turniers
       let tournamentStatus = existing?.status || 'In Vorbereitung';
-      if (tableId === 'table_final') {
+      if (tableId === 'table_final' || tableId === 'Final') {
         tournamentStatus = 'Beendet';
-      } else if (tableId === 'table_second_chance') {
+      } else if (tableId === 'table_second_chance' || tableId === 'SecondChance') {
         tournamentStatus = 'Second Chance';
       } else {
         tournamentStatus = 'Vorrunde läuft';
@@ -2539,7 +2552,8 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
       const mergedConfig = {
         ...existingConfig,
         tables: updatedTables,
-        results: updatedResults
+        results: updatedResults,
+        ...((tableId === 'table_final' || tableId === 'Final') ? { achievementsSaved: false } : {})
       };
 
       const { error } = await supabaseAdmin
@@ -2553,6 +2567,116 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
 
       if (error) throw error;
       return res.status(200).json({ success: true });
+    }
+
+    // C2) Turnier-Achievements idempotent für alle Gewinner (Finalisten & Vorrunden-Spieler) speichern
+    if (action === 'saveTournamentAchievements') {
+      const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+      if (!name) return res.status(400).json({ success: false, error: 'Turniername fehlt' });
+
+      const incomingAchievements = Array.isArray(payload.achievements) ? payload.achievements : [];
+      const safeDate = typeof payload.date === 'string' && payload.date.trim()
+        ? payload.date.trim()
+        : new Date().toLocaleDateString('de-DE');
+      const skipSet = new Set(
+        (Array.isArray(payload.skipPlayerNames) ? payload.skipPlayerNames : [])
+          .map((n: any) => String(n || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+
+      const { data: existing } = await supabaseAdmin
+        .from('tournaments')
+        .select('*')
+        .eq('name', name)
+        .maybeSingle();
+
+      const existingConfig = existing?.config || {};
+      if (existingConfig.achievementsSaved === true) {
+        return res.status(200).json({ success: true, alreadySaved: true, inserted: 0 });
+      }
+
+      const { data: allProfiles } = await supabaseAdmin
+        .from('profiles')
+        .select('id, username');
+
+      const profileByLowerName = new Map<string, string>();
+      (allProfiles || []).forEach((prof: any) => {
+        if (prof?.id && prof?.username) {
+          profileByLowerName.set(String(prof.username).trim().toLowerCase(), String(prof.id));
+        }
+      });
+
+      const achInserts: Array<Record<string, any>> = [];
+      const affectedUserIds = new Set<string>();
+      const seenPlayerAch = new Set<string>();
+
+      for (const ach of incomingAchievements) {
+        const achId = typeof ach?.id === 'string' ? ach.id.trim() : '';
+        if (!achId) continue;
+
+        const earnedByList: string[] = Array.isArray(ach.earnedBy)
+          ? ach.earnedBy.map((n: any) => String(n || '').trim()).filter(Boolean)
+          : [];
+
+        for (const pName of earnedByList) {
+          const lower = pName.toLowerCase();
+          if (skipSet.has(lower)) continue;
+
+          const dedupKey = `${achId}::${lower}`;
+          if (seenPlayerAch.has(dedupKey)) continue;
+          seenPlayerAch.add(dedupKey);
+
+          const matchedUserId = profileByLowerName.get(lower) || null;
+          if (matchedUserId) {
+            affectedUserIds.add(matchedUserId);
+          }
+
+          achInserts.push({
+            user_id: matchedUserId,
+            achievement_id: achId,
+            title: String(ach.title || achId),
+            description: String(ach.description || ''),
+            icon: String(ach.icon || '🏆'),
+            rarity: String(ach.rarity || 'common'),
+            game_mode: 'Turnierspiel',
+            earned_with: earnedByList,
+            earned_together: Boolean(ach.earnedTogether),
+            date: safeDate,
+            is_guest: !matchedUserId,
+            player_name: pName
+          });
+        }
+      }
+
+      if (achInserts.length > 0) {
+        const { error: insErr } = await supabaseAdmin
+          .from('achievements')
+          .insert(achInserts);
+        if (insErr) {
+          console.error('Fehler beim Speichern von Turnier-Achievements:', insErr);
+          return res.status(500).json({ success: false, error: insErr.message });
+        }
+
+        for (const uid of affectedUserIds) {
+          try {
+            await serverEvaluateQuestsForUser(uid, {});
+          } catch (qErr) {
+            console.warn('Quest-Update nach Turnier-Achievement fehlgeschlagen:', qErr);
+          }
+        }
+      }
+
+      if (existing) {
+        await supabaseAdmin
+          .from('tournaments')
+          .update({
+            config: { ...existingConfig, achievementsSaved: true },
+            updated_at: new Date().toISOString()
+          })
+          .eq('name', name);
+      }
+
+      return res.status(200).json({ success: true, inserted: achInserts.length });
     }
 
     // D) Direkter Fallback-Upsert

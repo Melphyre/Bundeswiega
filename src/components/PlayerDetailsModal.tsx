@@ -253,7 +253,9 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
     }> = {};
 
     const registerAch = (rawId: string, rawTitle: string, rawDesc: string, rawIcon: string, rawRarity: string, dateStr: string, modeStr?: string) => {
-      const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === rawId || d.title.toLowerCase() === (rawTitle || '').toLowerCase());
+      const def =
+        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === rawId) ||
+        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title.toLowerCase() === (rawTitle || '').toLowerCase());
       const achId = def?.id || rawId || rawTitle;
       const title = def?.title || rawTitle || achId;
       const description = def?.description || rawDesc || '';
@@ -1235,7 +1237,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
 
                 {/* Rarity filter chips */}
                 <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 text-[11px] scrollbar-thin">
-                  {(['all', 'legendary', 'epic', 'rare', 'common'] as const).map(rKey => {
+                  {(['all', 'legendary', 'epic', 'rare', 'uncommon', 'common'] as const).map(rKey => {
                     const count = rKey === 'all'
                       ? playerAchievementsList.length
                       : playerAchievementsList.filter(a => a.rarity === rKey).length;
@@ -1244,6 +1246,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                       legendary: 'Legendary',
                       epic: 'Epic',
                       rare: 'Rare',
+                      uncommon: 'Uncommon',
                       common: 'Common'
                     }[rKey];
 
@@ -1280,6 +1283,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                     {filteredAchs.map((ach) => {
                       const rarityBadge = {
                         common: 'bg-gray-500/20 text-gray-400 border-gray-500/30',
+                        uncommon: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
                         rare: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
                         epic: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
                         legendary: 'bg-amber-500/20 text-amber-400 border-amber-500/30'

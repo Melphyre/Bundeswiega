@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase, isSupabaseConfigured, DEFAULT_AVATAR_URL } from './supabaseClient';
 import { User, Session } from '@supabase/supabase-js';
 import { QRCodeCanvas as QRCode } from 'qrcode.react';
@@ -62,6 +62,8 @@ import TitleUnlockToast from './src/components/TitleUnlockToast';
 import { getUnlockedTitles, PlayerTitle } from './src/constants/titlesConfig';
 import { PlayerNameTag } from './src/components/PlayerNameTag';
 import { PlayerAvatar } from './src/components/PlayerAvatar';
+import { StandardPodiumProvider } from './src/contexts/StandardPodiumContext';
+import { computeStandardPodiumMap } from './src/utils/standardPodium';
 import { LeaderboardCard } from './src/components/LeaderboardCard';
 import { recordQuestStat, consumePendingQuestIncrements, clearAllPendingQuestIncrements } from './src/utils/questEvaluator';
 import { getColumnThemeClass, getRowThemeClass, getAvatarFrameClass } from './src/constants/cosmeticsConfig';
@@ -1692,16 +1694,17 @@ const App: React.FC = () => {
   };
 
   const handleUsernameChange = async () => {
-    if (!profileUsername.trim()) {
+    const newName = profileUsername.trim();
+    if (!newName) {
       setProfileSaveState(prev => ({ ...prev, username: 'error' }));
       return;
     }
 
-    if (profileUsername.trim().length < 3) {
+    if (newName.length < 3 || newName.length > 40) {
       setProfileSaveState(prev => ({ ...prev, username: 'error' }));
       setProfileSaveMessage(prev => ({
         ...prev,
-        username: 'Benutzername muss mindestens 3 Zeichen lang sein.'
+        username: 'Benutzername muss zwischen 3 und 40 Zeichen lang sein.'
       }));
       return;
     }
@@ -1718,51 +1721,103 @@ const App: React.FC = () => {
 
     setProfileSaveState(prev => ({ ...prev, username: 'loading' }));
 
-    // Prüfen ob Username bereits vergeben (case-insensitive, eigenen ausschließen)
-    const { data: existingProfile } = await supabase
-      .from('profiles')
-      .select('id, username')
-      .ilike('username', profileUsername.trim())
-      .neq('id', currentUserId) // eigenen Account ausschließen
-      .limit(1);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      let serverHandled = false;
 
-    if (existingProfile && existingProfile.length > 0) {
+      if (accessToken) {
+        try {
+          const apiRes = await fetch('/api/users/update-username', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`
+            },
+            body: JSON.stringify({ newUsername: newName })
+          });
+          const contentType = apiRes.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const apiJson = await apiRes.json();
+            if (!apiRes.ok || !apiJson.success) {
+              setProfileSaveState(prev => ({ ...prev, username: 'error' }));
+              setProfileSaveMessage(prev => ({
+                ...prev,
+                username: apiJson.error || 'Benutzername konnte nicht gespeichert werden.'
+              }));
+              return;
+            }
+            serverHandled = true;
+          }
+        } catch (apiErr) {
+          console.warn('API /users/update-username fallback triggered:', apiErr);
+        }
+      }
+
+      if (!serverHandled) {
+        // Fallback: direkte Supabase-Prüfung & Aktualisierung anhand user_id
+        const { data: existingProfile } = await supabase
+          .from('profiles')
+          .select('id, username')
+          .ilike('username', newName)
+          .neq('id', currentUserId)
+          .limit(1);
+
+        if (existingProfile && existingProfile.length > 0) {
+          setProfileSaveState(prev => ({ ...prev, username: 'error' }));
+          setProfileSaveMessage(prev => ({
+            ...prev,
+            username: `"${newName}" ist bereits vergeben. Bitte wähle einen anderen Namen (z.B. "${newName}123").`
+          }));
+          return;
+        }
+
+        const { error: profileError } = await supabase
+          .from('profiles')
+          .update({ username: newName })
+          .eq('id', currentUserId);
+
+        if (profileError) {
+          setProfileSaveState(prev => ({ ...prev, username: 'error' }));
+          setProfileSaveMessage(prev => ({ ...prev, username: profileError.message }));
+          return;
+        }
+
+        await Promise.allSettled([
+          supabase.from('game_results').update({ player_name: newName }).eq('user_id', currentUserId),
+          supabase.from('achievements').update({ player_name: newName }).eq('user_id', currentUserId)
+        ]);
+      }
+
+      // Username in Supabase Auth Metadaten synchronisieren
+      const { error: authError } = await supabase.auth.updateUser({
+        data: { username: newName }
+      });
+
+      if (authError) {
+        console.warn('auth updateUser username warning:', authError.message);
+      }
+
+      // UI & Caches sofort mit dem neuen Namen synchronisieren
+      await Promise.allSettled([
+        loadUserProfile(currentUserId),
+        loadProfileStats(currentUserId),
+        fetchAllProfiles(),
+        fetchRecords()
+      ]);
+
+      setProfileSaveState(prev => ({ ...prev, username: 'success' }));
+      setProfileSaveMessage(prev => ({
+        ...prev,
+        username: '✅ Benutzername überall erfolgreich aktualisiert!'
+      }));
+    } catch (err: any) {
       setProfileSaveState(prev => ({ ...prev, username: 'error' }));
       setProfileSaveMessage(prev => ({
         ...prev,
-        username: `"${profileUsername.trim()}" ist bereits vergeben. Bitte wähle einen anderen Namen (z.B. "${profileUsername.trim()}123").`
+        username: err?.message || 'Fehler beim Speichern des Benutzernamens.'
       }));
-      return;
     }
-
-    // Username in Supabase Auth aktualisieren
-    const { error: authError } = await supabase.auth.updateUser({
-      data: { username: profileUsername.trim() }
-    });
-
-    if (authError) {
-      setProfileSaveState(prev => ({ ...prev, username: 'error' }));
-      setProfileSaveMessage(prev => ({ ...prev, username: authError.message }));
-      return;
-    }
-
-    // Username in profiles Tabelle aktualisieren
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .update({ username: profileUsername.trim() })
-      .eq('id', currentUserId);
-
-    if (profileError) {
-      setProfileSaveState(prev => ({ ...prev, username: 'error' }));
-      setProfileSaveMessage(prev => ({ ...prev, username: profileError.message }));
-      return;
-    }
-
-    setProfileSaveState(prev => ({ ...prev, username: 'success' }));
-    setProfileSaveMessage(prev => ({
-      ...prev,
-      username: '✅ Benutzername erfolgreich geändert!'
-    }));
   };
 
   const handleDeleteProfile = async () => {
@@ -2482,9 +2537,10 @@ const App: React.FC = () => {
     }
   };
 
-  // Load clerk users list for player account mapping
+  // Load clerk users list & historical records on mount for profile mapping and podium badges
   useEffect(() => {
     fetchAllProfiles();
+    fetchRecords();
   }, []);
 
   // Sync profile data when entering setup states
@@ -5982,6 +6038,7 @@ const App: React.FC = () => {
           fetchAllProfiles();
           window.dispatchEvent(new Event('questProgressUpdated'));
         }
+        fetchRecords();
 
         setSaveModalSuccess(true);
         setTimeout(() => {
@@ -6067,14 +6124,34 @@ const App: React.FC = () => {
                   a.date === r.date &&
                   matchesGameMode(a.game_mode, canonicalMode)
                 )
-                .map(a => ({
-                  id: a.achievement_id,
-                  title: a.title,
-                  icon: a.icon,
-                  rarity: a.rarity,
-                  earnedBy: a.earned_with,
-                  earnedTogether: a.earned_together
-                }));
+                .map(a => {
+                  const achProfileUsername = a.user_id && profileMap[a.user_id]?.username
+                    ? String(profileMap[a.user_id].username).trim()
+                    : null;
+                  const oldAchNameLower = a.player_name ? String(a.player_name).trim().toLowerCase() : '';
+                  let resolvedEarnedBy: string[] = Array.isArray(a.earned_with) ? [...a.earned_with] : [];
+
+                  if (achProfileUsername) {
+                    if (!a.earned_together) {
+                      resolvedEarnedBy = [achProfileUsername];
+                    } else if (resolvedEarnedBy.length > 0 && oldAchNameLower) {
+                      resolvedEarnedBy = resolvedEarnedBy.map((n: string) =>
+                        String(n || '').trim().toLowerCase() === oldAchNameLower ? achProfileUsername : n
+                      );
+                    } else if (resolvedEarnedBy.length === 0) {
+                      resolvedEarnedBy = [achProfileUsername];
+                    }
+                  }
+
+                  return {
+                    id: a.achievement_id,
+                    title: a.title,
+                    icon: a.icon,
+                    rarity: a.rarity,
+                    earnedBy: resolvedEarnedBy,
+                    earnedTogether: a.earned_together
+                  };
+                });
 
               const avgVal = Number(r.avg) || 0;
               const schnaepseVal = Number(r.schnaepse !== undefined && r.schnaepse !== null
@@ -6192,9 +6269,12 @@ const App: React.FC = () => {
     }
   }, [gameState, isSignedIn, supabaseUser]);
 
+  const standardPodiumMap = useMemo(() => computeStandardPodiumMap(recordsData), [recordsData]);
+
   const showModeFooter = ![GameState.START, GameState.PLAYER_COUNT, GameState.TEAM_SETUP, GameState.SPEED_SETUP].includes(gameState);
 
   return (
+    <StandardPodiumProvider value={standardPodiumMap}>
     <div className={`min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300 ${darkMode ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'}`}>
       <header className="flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
@@ -6229,11 +6309,12 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="px-3.5 py-2 rounded-xl border border-teal-500/40 text-teal-600 dark:text-teal-400 font-bold text-xs flex items-center space-x-1.5 cursor-pointer hover:bg-teal-500/10 shadow-sm transition-all active:scale-95"
+              className="px-2.5 sm:px-3.5 py-2 rounded-xl border border-teal-500/40 text-teal-600 dark:text-teal-400 font-bold text-xs flex items-center justify-center sm:gap-1.5 cursor-pointer hover:bg-teal-500/10 shadow-sm transition-all active:scale-95"
               title="1. Bundeswiega teilen"
+              aria-label="1. Bundeswiega teilen"
             >
               <i className="fas fa-share-alt"></i>
-              <span>Teilen</span>
+              <span className="hidden sm:inline">Teilen</span>
             </button>
           )}
           {gameState === GameState.START && (
@@ -6270,6 +6351,7 @@ const App: React.FC = () => {
                   <PlayerAvatar
                     url={supabaseUser?.user_metadata?.avatar_url}
                     name={supabaseUser?.user_metadata?.username || 'Mein Profil'}
+                    showPodium={false}
                     className="w-5 h-5"
                   />
                   <PlayerNameTag name={supabaseUser?.user_metadata?.username || 'Profil'} colorKey={userNameBgColor} className="px-1.5 py-0.5" />
@@ -7619,7 +7701,7 @@ const App: React.FC = () => {
               <div className="flex items-center justify-center gap-2 mb-6 flex-wrap">
                 {speedUserId ? (
                   <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold">
-                    <PlayerAvatar url={getPlayerAvatarUrl(speedUserId)} name={speedPlayerName || 'Spieler'} className="w-5 h-5" />
+                    <PlayerAvatar url={getPlayerAvatarUrl(speedUserId)} name={speedPlayerName || 'Spieler'} showPodium={false} className="w-5 h-5" />
                     <span className="opacity-70">Gewerteter Account:</span>
                     <PlayerNameTag name={speedPlayerName || 'Spieler'} colorKey={getPlayerNameBgColor(speedUserId)} className="font-black" />
                     <PlayerLevelBadge level={speedDisplayLevel} isGuest={false} size="sm" />
@@ -9129,8 +9211,10 @@ const App: React.FC = () => {
 
                     // Player stats
                     const playerCounts: Record<string, number> = {};
+                    const playerUniqueAchSets: Record<string, { displayName: string; achIds: Set<string> }> = {};
                     let mostFrequentAch: { title: string; icon: string; count: number } | null = null;
                     let maxAchCount = 0;
+                    let mostPlayersAch: { title: string; icon: string; uniqueCount: number; totalCount: number } | null = null;
 
                     unlockedGroups.forEach(g => {
                       const countForThisAch = g.awards.length;
@@ -9139,11 +9223,38 @@ const App: React.FC = () => {
                         mostFrequentAch = { title: g.title, icon: g.icon, count: countForThisAch };
                       }
 
+                      const uniquePlayersForAch = new Set<string>();
                       g.awards.forEach(aw => {
                         aw.players.forEach(p => {
+                          if (!p) return;
                           playerCounts[p] = (playerCounts[p] || 0) + 1;
+                          const normalized = p.trim().toLowerCase();
+                          if (normalized) {
+                            uniquePlayersForAch.add(normalized);
+                            if (!playerUniqueAchSets[normalized]) {
+                              playerUniqueAchSets[normalized] = { displayName: p.trim(), achIds: new Set<string>() };
+                            }
+                            playerUniqueAchSets[normalized].achIds.add(g.id);
+                          }
                         });
                       });
+
+                      const uniqueCount = uniquePlayersForAch.size;
+                      if (
+                        uniqueCount > 0 &&
+                        (
+                          !mostPlayersAch ||
+                          uniqueCount > mostPlayersAch.uniqueCount ||
+                          (uniqueCount === mostPlayersAch.uniqueCount && countForThisAch > mostPlayersAch.totalCount)
+                        )
+                      ) {
+                        mostPlayersAch = {
+                          title: g.title,
+                          icon: g.icon,
+                          uniqueCount,
+                          totalCount: countForThisAch
+                        };
+                      }
                     });
 
                     let topPlayerName = '';
@@ -9154,6 +9265,18 @@ const App: React.FC = () => {
                         topPlayerName = name;
                       } else if (cnt === topPlayerCount && cnt > 0) {
                         topPlayerName += `, ${name}`;
+                      }
+                    });
+
+                    let topUniquePlayerName = '';
+                    let topUniquePlayerCount = 0;
+                    Object.values(playerUniqueAchSets).forEach(({ displayName, achIds }) => {
+                      const cnt = achIds.size;
+                      if (cnt > topUniquePlayerCount) {
+                        topUniquePlayerCount = cnt;
+                        topUniquePlayerName = displayName;
+                      } else if (cnt === topUniquePlayerCount && cnt > 0) {
+                        topUniquePlayerName += `, ${displayName}`;
                       }
                     });
 
@@ -9186,7 +9309,7 @@ const App: React.FC = () => {
                         </div>
 
                         {/* Summary Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                           <div className={`p-3.5 rounded-2xl border text-center ${darkMode ? 'bg-slate-900/80 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
                             <div className="text-[11px] uppercase tracking-wider font-bold opacity-60 mb-1">Unterschiedliche Achievements</div>
                             <div className="text-xl font-black flex items-center justify-center gap-1.5" style={{ color: BRAND_COLOR }}>
@@ -9197,11 +9320,24 @@ const App: React.FC = () => {
 
                           <div className={`p-3.5 rounded-2xl border text-center ${darkMode ? 'bg-slate-900/80 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
                             <div className="text-[11px] uppercase tracking-wider font-bold opacity-60 mb-1">Top-Sammler</div>
-                            <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
+                            <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }} title={topPlayerName ? `${topPlayerName} (${topPlayerCount}x gesamt)` : undefined}>
                               {topPlayerName ? (
                                 <span>👑 {topPlayerName} <span className="text-xs opacity-70">({topPlayerCount}x)</span></span>
                               ) : (
                                 <span className="opacity-40 text-sm">-</span>
+                              )}
+                            </div>
+                            <div
+                              className="mt-1.5 pt-1.5 border-t border-gray-500/15 text-[11px] font-bold flex items-center justify-center gap-1 flex-wrap"
+                              title={topUniquePlayerName ? `Meiste verschiedene Achievements: ${topUniquePlayerName} (${topUniquePlayerCount})` : 'Meiste verschiedene Achievements'}
+                            >
+                              <span className="opacity-65">Meiste verschiedene:</span>
+                              {topUniquePlayerName ? (
+                                <span className="font-black text-amber-500 truncate max-w-full">
+                                  🎯 {topUniquePlayerName} <span className="opacity-80">({topUniquePlayerCount})</span>
+                                </span>
+                              ) : (
+                                <span className="opacity-40">-</span>
                               )}
                             </div>
                           </div>
@@ -9211,6 +9347,26 @@ const App: React.FC = () => {
                             <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
                               {mostFrequentAch ? (
                                 <span>{mostFrequentAch.icon} {mostFrequentAch.title} <span className="text-xs opacity-70">({mostFrequentAch.count}x)</span></span>
+                              ) : (
+                                <span className="opacity-40 text-sm">-</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div
+                            className={`p-3.5 rounded-2xl border text-center ${darkMode ? 'bg-slate-900/80 border-slate-700' : 'bg-gray-50 border-gray-200'}`}
+                            title="Achievement, das von den meisten unterschiedlichen Spielern errungen wurde (ohne Dubletten)"
+                          >
+                            <div className="text-[11px] uppercase tracking-wider font-bold opacity-60 mb-1">Meiste Spieler (ohne Dubletten)</div>
+                            <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
+                              {mostPlayersAch ? (
+                                <span>
+                                  {mostPlayersAch.icon.startsWith('fa-') || mostPlayersAch.icon.startsWith('fas ')
+                                    ? <i className={`${mostPlayersAch.icon} mr-1`}></i>
+                                    : `${mostPlayersAch.icon} `}
+                                  {mostPlayersAch.title}{' '}
+                                  <span className="text-xs opacity-70">({mostPlayersAch.uniqueCount} Spieler)</span>
+                                </span>
                               ) : (
                                 <span className="opacity-40 text-sm">-</span>
                               )}
@@ -9390,6 +9546,7 @@ const App: React.FC = () => {
                                                                     url={getPlayerAvatarUrl(mName)}
                                                                     avatar_frame={getPlayerAvatarFrame(mName)}
                                                                     name={mName}
+                                                                    showPodium={false}
                                                                     className="w-5 h-5 rounded-full border border-white/10 object-cover"
                                                                   />
                                                                 </button>
@@ -10007,11 +10164,29 @@ const App: React.FC = () => {
                             })()}
 
                                                 {activeStandardSubTab === 'highest_schnaepse' && (() => {
+                          const computeDisplayRanks = <T,>(items: T[], getVal: (it: T) => number): number[] => {
+                            const ranks: number[] = [];
+                            let curRank = 1;
+                            let prevVal: number | null = null;
+                            for (let i = 0; i < items.length; i++) {
+                              const val = getVal(items[i]);
+                              if (prevVal !== null && Math.abs(val - prevVal) > 1e-4) {
+                                curRank = i + 1;
+                              }
+                              ranks.push(curRank);
+                              prevVal = val;
+                            }
+                            return ranks;
+                          };
+
                           const sortedByAvgSchnaepse = [...rankingPlayerStatsList].sort((a,b) => {
-                            if (b.avgSchnaepsePerGame !== a.avgSchnaepsePerGame) {
+                            if (Math.abs(b.avgSchnaepsePerGame - a.avgSchnaepsePerGame) > 1e-4) {
                               return schnaepseSortDir === 'desc'
                                 ? b.avgSchnaepsePerGame - a.avgSchnaepsePerGame
                                 : a.avgSchnaepsePerGame - b.avgSchnaepsePerGame;
+                            }
+                            if (b.gamesPlayed !== a.gamesPlayed) {
+                              return b.gamesPlayed - a.gamesPlayed;
                             }
                             if (b.totalSchnaepse !== a.totalSchnaepse) {
                               return schnaepseSortDir === 'desc'
@@ -10022,9 +10197,17 @@ const App: React.FC = () => {
                               ? a.careerAverage - b.careerAverage
                               : b.careerAverage - a.careerAverage;
                           });
-                          const sortedBySingleSchnaepse = [...rankingFilteredGames].sort((a,b) =>
-                            schnaepseSortDir === 'desc' ? b.schnaepse - a.schnaepse : a.schnaepse - b.schnaepse
-                          );
+                          const sortedBySingleSchnaepse = [...rankingFilteredGames].sort((a,b) => {
+                            if (a.schnaepse !== b.schnaepse) {
+                              return schnaepseSortDir === 'desc' ? b.schnaepse - a.schnaepse : a.schnaepse - b.schnaepse;
+                            }
+                            const aGames = playerStatsMap[a.playerName]?.gamesPlayed || 0;
+                            const bGames = playerStatsMap[b.playerName]?.gamesPlayed || 0;
+                            return bGames - aGames;
+                          });
+
+                          const avgSchnaepseRanks = computeDisplayRanks(sortedByAvgSchnaepse, p => p.avgSchnaepsePerGame);
+                          const singleSchnaepseRanks = computeDisplayRanks(sortedBySingleSchnaepse, p => p.schnaepse);
                           
                           const topAvgSchnaepse = sortedByAvgSchnaepse[0];
                           const topSingle = sortedBySingleSchnaepse[0];
@@ -10183,7 +10366,7 @@ const App: React.FC = () => {
                                     sortedByAvgSchnaepse.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`schnaepse-gesamt-${p.name}-${idx}`}
-                                        rank={idx + 1}
+                                        rank={avgSchnaepseRanks[idx]}
                                         playerName={p.name}
                                         avatarUrl={getPlayerAvatarUrl(p.name)}
                                         avatarFrame={getPlayerAvatarFrame(p.name)}
@@ -10210,7 +10393,7 @@ const App: React.FC = () => {
                                     sortedBySingleSchnaepse.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`schnaepse-single-${p.playerName}-${idx}`}
-                                        rank={idx + 1}
+                                        rank={singleSchnaepseRanks[idx]}
                                         playerName={p.playerName}
                                         avatarUrl={getPlayerAvatarUrl(p.playerName)}
                                         avatarFrame={getPlayerAvatarFrame(p.playerName)}
@@ -10242,12 +10425,43 @@ const App: React.FC = () => {
                         })()}
 
                         {activeStandardSubTab === 'best_avg' && (() => {
-                          const sortedByCareerAverage = [...rankingPlayerStatsList].sort((a,b) =>
-                            avgSortDir === 'asc' ? a.careerAverage - b.careerAverage : b.careerAverage - a.careerAverage
-                          );
-                          const sortedBySingleAverage = [...rankingFilteredGames].sort((a,b) =>
-                            avgSortDir === 'asc' ? a.avg - b.avg : b.avg - a.avg
-                          );
+                          const computeDisplayRanks = <T,>(items: T[], getVal: (it: T) => number): number[] => {
+                            const ranks: number[] = [];
+                            let curRank = 1;
+                            let prevVal: number | null = null;
+                            for (let i = 0; i < items.length; i++) {
+                              const val = getVal(items[i]);
+                              if (prevVal !== null && Math.abs(val - prevVal) > 1e-4) {
+                                curRank = i + 1;
+                              }
+                              ranks.push(curRank);
+                              prevVal = val;
+                            }
+                            return ranks;
+                          };
+
+                          const sortedByCareerAverage = [...rankingPlayerStatsList].sort((a,b) => {
+                            if (Math.abs(a.careerAverage - b.careerAverage) > 1e-4) {
+                              return avgSortDir === 'asc' ? a.careerAverage - b.careerAverage : b.careerAverage - a.careerAverage;
+                            }
+                            if (b.gamesPlayed !== a.gamesPlayed) {
+                              return b.gamesPlayed - a.gamesPlayed;
+                            }
+                            const aTotal = a.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / a.gamesPlayed;
+                            const bTotal = b.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / b.gamesPlayed;
+                            return aTotal - bTotal;
+                          });
+                          const sortedBySingleAverage = [...rankingFilteredGames].sort((a,b) => {
+                            if (Math.abs(a.avg - b.avg) > 1e-4) {
+                              return avgSortDir === 'asc' ? a.avg - b.avg : b.avg - a.avg;
+                            }
+                            const aGames = playerStatsMap[a.playerName]?.gamesPlayed || 0;
+                            const bGames = playerStatsMap[b.playerName]?.gamesPlayed || 0;
+                            return bGames - aGames;
+                          });
+
+                          const careerAvgRanks = computeDisplayRanks(sortedByCareerAverage, p => p.careerAverage);
+                          const singleAvgRanks = computeDisplayRanks(sortedBySingleAverage, p => p.avg);
                           
                           const topCareerAvg = sortedByCareerAverage[0];
                           const topSingleAvg = sortedBySingleAverage[0];
@@ -10406,7 +10620,7 @@ const App: React.FC = () => {
                                     sortedByCareerAverage.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`avg-gesamt-${p.name}-${idx}`}
-                                        rank={idx + 1}
+                                        rank={careerAvgRanks[idx]}
                                         playerName={p.name}
                                         avatarUrl={getPlayerAvatarUrl(p.name)}
                                         avatarFrame={getPlayerAvatarFrame(p.name)}
@@ -10433,7 +10647,7 @@ const App: React.FC = () => {
                                     sortedBySingleAverage.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`avg-single-${p.playerName}-${idx}`}
-                                        rank={idx + 1}
+                                        rank={singleAvgRanks[idx]}
                                         playerName={p.playerName}
                                         avatarUrl={getPlayerAvatarUrl(p.playerName)}
                                         avatarFrame={getPlayerAvatarFrame(p.playerName)}
@@ -10465,14 +10679,48 @@ const App: React.FC = () => {
                         })()}
 
                         {activeStandardSubTab === 'best_total' && (() => {
-                          const sortedBySingleTotal = [...rankingFilteredGames].sort((a,b) =>
-                            totalSortDir === 'asc' ? (a.avg + a.schnaepse) - (b.avg + b.schnaepse) : (b.avg + b.schnaepse) - (a.avg + a.schnaepse)
-                          );
+                          const computeDisplayRanks = <T,>(items: T[], getVal: (it: T) => number): number[] => {
+                            const ranks: number[] = [];
+                            let curRank = 1;
+                            let prevVal: number | null = null;
+                            for (let i = 0; i < items.length; i++) {
+                              const val = getVal(items[i]);
+                              if (prevVal !== null && Math.abs(val - prevVal) > 1e-4) {
+                                curRank = i + 1;
+                              }
+                              ranks.push(curRank);
+                              prevVal = val;
+                            }
+                            return ranks;
+                          };
+
+                          const sortedBySingleTotal = [...rankingFilteredGames].sort((a,b) => {
+                            const aTot = a.avg + a.schnaepse;
+                            const bTot = b.avg + b.schnaepse;
+                            if (Math.abs(aTot - bTot) > 1e-4) {
+                              return totalSortDir === 'asc' ? aTot - bTot : bTot - aTot;
+                            }
+                            const aGames = playerStatsMap[a.playerName]?.gamesPlayed || 0;
+                            const bGames = playerStatsMap[b.playerName]?.gamesPlayed || 0;
+                            return bGames - aGames;
+                          });
                           const sortedByCareerAverageTotal = [...rankingPlayerStatsList].sort((a,b) => {
                             const aTotalAvg = a.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / a.gamesPlayed;
                             const bTotalAvg = b.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / b.gamesPlayed;
-                            return totalSortDir === 'asc' ? aTotalAvg - bTotalAvg : bTotalAvg - aTotalAvg;
+                            if (Math.abs(aTotalAvg - bTotalAvg) > 1e-4) {
+                              return totalSortDir === 'asc' ? aTotalAvg - bTotalAvg : bTotalAvg - aTotalAvg;
+                            }
+                            if (b.gamesPlayed !== a.gamesPlayed) {
+                              return b.gamesPlayed - a.gamesPlayed;
+                            }
+                            return a.careerAverage - b.careerAverage;
                           });
+
+                          const singleTotalRanks = computeDisplayRanks(sortedBySingleTotal, p => p.avg + p.schnaepse);
+                          const careerTotalRanks = computeDisplayRanks(
+                            sortedByCareerAverageTotal,
+                            p => p.scores.reduce((sum, s) => sum + (s.avg + s.schnaepse), 0) / p.gamesPlayed
+                          );
                           
                           const topSingleTotal = sortedBySingleTotal[0];
                           const topCareerAverageTotal = sortedByCareerAverageTotal[0];
@@ -10636,7 +10884,7 @@ const App: React.FC = () => {
                                       return (
                                         <LeaderboardCard
                                           key={`total-gesamt-${p.name}-${idx}`}
-                                          rank={idx + 1}
+                                          rank={careerTotalRanks[idx]}
                                           playerName={p.name}
                                           avatarUrl={getPlayerAvatarUrl(p.name)}
                                           avatarFrame={getPlayerAvatarFrame(p.name)}
@@ -10664,7 +10912,7 @@ const App: React.FC = () => {
                                     sortedBySingleTotal.slice(0, 10).map((p, idx) => (
                                       <LeaderboardCard
                                         key={`total-single-${p.playerName}-${idx}`}
-                                        rank={idx + 1}
+                                        rank={singleTotalRanks[idx]}
                                         playerName={p.playerName}
                                         avatarUrl={getPlayerAvatarUrl(p.playerName)}
                                         avatarFrame={getPlayerAvatarFrame(p.playerName)}
@@ -10724,9 +10972,34 @@ const App: React.FC = () => {
                   const activePointsSortDir = isSpeedTab ? speedPointsSortDir : teamPointsSortDir;
                   const activeHistorySortDir = isSpeedTab ? speedHistorySortDir : teamHistorySortDir;
 
+                  const modeGameCounts: Record<string, number> = {};
+                  filtered.forEach(item => {
+                    modeGameCounts[item.playerName] = (modeGameCounts[item.playerName] || 0) + 1;
+                  });
+
+                  const computeModeRanks = <T,>(items: T[], getVal: (it: T) => number): number[] => {
+                    const ranks: number[] = [];
+                    let curRank = 1;
+                    let prevVal: number | null = null;
+                    for (let i = 0; i < items.length; i++) {
+                      const val = getVal(items[i]);
+                      if (prevVal !== null && Math.abs(val - prevVal) > 1e-4) {
+                        curRank = i + 1;
+                      }
+                      ranks.push(curRank);
+                      prevVal = val;
+                    }
+                    return ranks;
+                  };
+
                   const leaderboardAverages = Object.entries(personalBests)
                     .map(([name, data]) => ({ name, ...data }))
-                    .sort((a, b) => activeBestsSortDir === 'asc' ? a.avg - b.avg : b.avg - a.avg);
+                    .sort((a, b) => {
+                      if (Math.abs(a.avg - b.avg) > 1e-4) {
+                        return activeBestsSortDir === 'asc' ? a.avg - b.avg : b.avg - a.avg;
+                      }
+                      return (modeGameCounts[b.name] || 0) - (modeGameCounts[a.name] || 0);
+                    });
 
                   const getSpeedGesamtabstand = (item: any): number => {
                     const avgVal = Number(item.avg) || 0;
@@ -10769,23 +11042,39 @@ const App: React.FC = () => {
                   };
 
                   // 2. Leaderboard of highest single-game points (schnaepse) (lowest time is better for Speedwiegen)
-                  const pointsLeaderboard = [...filtered]
+                  const pointsLeaderboardSorted = [...filtered]
                     .sort((a, b) => {
                       if (isSpeedTab) {
                         const timeA = a.time_seconds ?? a.time ?? a.Time ?? 999;
                         const timeB = b.time_seconds ?? b.time ?? b.Time ?? 999;
-                        return activePointsSortDir === 'asc' ? timeA - timeB : timeB - timeA;
+                        if (Math.abs(timeA - timeB) > 1e-4) {
+                          return activePointsSortDir === 'asc' ? timeA - timeB : timeB - timeA;
+                        }
+                        return (modeGameCounts[b.playerName] || 0) - (modeGameCounts[a.playerName] || 0);
                       }
-                      return activePointsSortDir === 'desc' ? b.schnaepse - a.schnaepse : a.schnaepse - b.schnaepse;
-                    })
-                    .slice(0, 10);
+                      if (b.schnaepse !== a.schnaepse) {
+                        return activePointsSortDir === 'desc' ? b.schnaepse - a.schnaepse : a.schnaepse - b.schnaepse;
+                      }
+                      return (modeGameCounts[b.playerName] || 0) - (modeGameCounts[a.playerName] || 0);
+                    });
+                  const pointsLeaderboard = pointsLeaderboardSorted.slice(0, 10);
 
                   const speedmeisterList = [...filtered]
                     .sort((a, b) => {
                       const scoreA = getSpeedTotal(a);
                       const scoreB = getSpeedTotal(b);
-                      return speedmeisterSortDir === 'asc' ? scoreA - scoreB : scoreB - scoreA;
+                      if (Math.abs(scoreA - scoreB) > 1e-4) {
+                        return speedmeisterSortDir === 'asc' ? scoreA - scoreB : scoreB - scoreA;
+                      }
+                      return (modeGameCounts[b.playerName] || 0) - (modeGameCounts[a.playerName] || 0);
                     });
+
+                  const leaderboardAveragesRanks = computeModeRanks(leaderboardAverages, p => p.avg);
+                  const pointsLeaderboardRanks = computeModeRanks(
+                    pointsLeaderboardSorted,
+                    p => isSpeedTab ? (p.time_seconds ?? p.time ?? p.Time ?? 999) : p.schnaepse
+                  );
+                  const speedmeisterRanks = computeModeRanks(speedmeisterList, p => getSpeedTotal(p));
 
                   return (
                     <div className="space-y-8 max-h-[60vh] sm:max-h-[65vh] overflow-y-auto pr-2 pb-12">
@@ -10839,7 +11128,7 @@ const App: React.FC = () => {
                               return (
                                 <LeaderboardCard
                                   key={`speedmeister-${p.playerName}-${idx}`}
-                                  rank={idx + 1}
+                                  rank={speedmeisterRanks[idx]}
                                   playerName={p.playerName}
                                   avatarUrl={getPlayerAvatarUrl(p.playerName)}
                                   avatarFrame={getPlayerAvatarFrame(p.playerName)}
@@ -10912,7 +11201,7 @@ const App: React.FC = () => {
                                 return (
                                   <LeaderboardCard
                                     key={`avg-speed-team-${p.name}-${idx}`}
-                                    rank={idx + 1}
+                                    rank={leaderboardAveragesRanks[idx]}
                                     playerName={p.name}
                                     avatarUrl={getPlayerAvatarUrl(p.name)}
                                     avatarFrame={getPlayerAvatarFrame(p.name)}
@@ -10991,7 +11280,7 @@ const App: React.FC = () => {
                                 return (
                                   <LeaderboardCard
                                     key={`points-speed-team-${p.playerName}-${idx}`}
-                                    rank={idx + 1}
+                                    rank={pointsLeaderboardRanks[idx]}
                                     playerName={p.playerName}
                                     avatarUrl={getPlayerAvatarUrl(p.playerName)}
                                     avatarFrame={getPlayerAvatarFrame(p.playerName)}
@@ -13914,6 +14203,7 @@ const App: React.FC = () => {
       )}
 
     </div>
+    </StandardPodiumProvider>
   );
 }
 

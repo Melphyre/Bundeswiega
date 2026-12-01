@@ -403,12 +403,24 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
     safeAchs.forEach((a: any) => {
       const k = a.game_result_id || `${a.user_id || a.player_name || ''}_${a.date || ''}`;
       if (!achByGame[k]) achByGame[k] = [];
+      const resolvedAchUsername = a.user_id && profileMap[a.user_id]?.username ? String(profileMap[a.user_id].username).trim() : null;
+      const oldAchNameLower = a.player_name ? String(a.player_name).trim().toLowerCase() : '';
+      let earnedByList: string[] = Array.isArray(a.earned_with) ? [...a.earned_with] : [];
+      if (resolvedAchUsername) {
+        if (!a.earned_together) {
+          earnedByList = [resolvedAchUsername];
+        } else if (earnedByList.length > 0 && oldAchNameLower) {
+          earnedByList = earnedByList.map((n: string) =>
+            String(n || '').trim().toLowerCase() === oldAchNameLower ? resolvedAchUsername : n
+          );
+        }
+      }
       achByGame[k].push({
         id: a.achievement_id,
         title: a.title,
         icon: a.icon,
         rarity: a.rarity,
-        earnedBy: a.earned_with || [],
+        earnedBy: earnedByList,
         earnedTogether: !!a.earned_together
       });
     });
@@ -423,7 +435,7 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
         return true;
       })
       .map((r: any) => {
-        const playerName = r.team_name || r.player_name || r.playerName || (r.user_id && profileMap[r.user_id]?.username) || (r.is_guest ? 'Gast' : 'Unbekannt');
+        const playerName = r.team_name || (r.user_id && profileMap[r.user_id]?.username) || r.player_name || r.playerName || (r.is_guest ? 'Gast' : 'Unbekannt');
         const canonicalMode = r.game_mode || 'Standardspiel';
         const isSpeed = canonicalMode.toLowerCase().includes('speed') || !!r.is_speed_mode || (r.time_seconds !== undefined && r.time_seconds !== null && Number(r.time_seconds) > 0);
         const k = r.id || `${r.user_id || r.player_name || ''}_${r.date || ''}`;
@@ -2028,6 +2040,138 @@ async function handleUpdateCosmetics(req: VercelRequest, res: VercelResponse) {
   } catch (err: any) {
     console.error("handleUpdateCosmetics Crash:", err);
     return res.status(200).json({ success: false, error: err?.message || 'Error' });
+  }
+}
+
+// ─── 8d. UPDATE USERNAME CONSISTENTLY (POST /api/users/update-username) ───
+async function handleUpdateUsername(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    const authUserId = await getAuthenticatedUserId(req);
+    if (!authUserId) {
+      return res.status(401).json({ success: false, error: 'Nicht authentifiziert. Bitte erneut anmelden.' });
+    }
+    if (!supabaseAdmin) {
+      return res.status(503).json({ success: false, error: 'Datenbank nicht initialisiert.' });
+    }
+
+    const body = parseBody(req);
+    const rawNewName = typeof body?.newUsername === 'string' ? body.newUsername.trim() : '';
+    if (rawNewName.length < 3 || rawNewName.length > 40) {
+      return res.status(400).json({ success: false, error: 'Benutzername muss zwischen 3 und 40 Zeichen lang sein.' });
+    }
+
+    // Aktuellen Namen laden (für Bereinigung von earned_with-Einträgen)
+    const { data: currentProfile, error: profFetchErr } = await supabaseAdmin
+      .from('profiles')
+      .select('id, username')
+      .eq('id', authUserId)
+      .maybeSingle();
+
+    if (profFetchErr) {
+      return res.status(500).json({ success: false, error: profFetchErr.message });
+    }
+
+    const oldUsername = typeof currentProfile?.username === 'string' ? currentProfile.username.trim() : '';
+
+    // Eindeutigkeit prüfen (case-insensitive, eigenen Account ausschließen)
+    const { data: existingProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('id, username')
+      .ilike('username', rawNewName)
+      .neq('id', authUserId)
+      .limit(1);
+
+    if (existingProfile && existingProfile.length > 0) {
+      return res.status(409).json({
+        success: false,
+        error: `"${rawNewName}" ist bereits vergeben. Bitte wähle einen anderen Namen (z.B. "${rawNewName}123").`
+      });
+    }
+
+    // 1. profiles aktualisieren
+    const { error: profErr } = await supabaseAdmin
+      .from('profiles')
+      .update({ username: rawNewName })
+      .eq('id', authUserId);
+
+    if (profErr) {
+      return res.status(500).json({ success: false, error: profErr.message });
+    }
+
+    // 2. game_results aktualisieren (alle Einträge dieses Users)
+    const { error: grErr } = await supabaseAdmin
+      .from('game_results')
+      .update({ player_name: rawNewName })
+      .eq('user_id', authUserId);
+    if (grErr) {
+      console.warn('game_results username sync warning:', grErr.message);
+    }
+
+    // 3. achievements aktualisieren (player_name + earned_with)
+    const { error: achOwnerErr } = await supabaseAdmin
+      .from('achievements')
+      .update({ player_name: rawNewName })
+      .eq('user_id', authUserId);
+    if (achOwnerErr) {
+      console.warn('achievements player_name sync warning:', achOwnerErr.message);
+    }
+
+    // Alle Achievement-Einträge laden, die diesem User gehören oder seinen alten Namen in earned_with enthalten
+    const oldLower = oldUsername.toLowerCase();
+    const { data: allAchRows } = await supabaseAdmin
+      .from('achievements')
+      .select('id, user_id, player_name, earned_with');
+
+    if (Array.isArray(allAchRows) && allAchRows.length > 0) {
+      const updatePromises: Promise<any>[] = [];
+      for (const row of allAchRows) {
+        if (!row?.id) continue;
+        const isOwner = row.user_id === authUserId;
+        const rowOldNameLower = typeof row.player_name === 'string' ? row.player_name.trim().toLowerCase() : '';
+        const matchNames = new Set<string>();
+        if (oldLower) matchNames.add(oldLower);
+        if (isOwner && rowOldNameLower) matchNames.add(rowOldNameLower);
+
+        const currentEarnedWith = Array.isArray(row.earned_with) ? row.earned_with : null;
+        let earnedWithChanged = false;
+        let nextEarnedWith = currentEarnedWith;
+
+        if (currentEarnedWith) {
+          nextEarnedWith = currentEarnedWith.map((entry: any) => {
+            const entryStr = String(entry || '').trim();
+            if (matchNames.has(entryStr.toLowerCase())) {
+              earnedWithChanged = true;
+              return rawNewName;
+            }
+            return entry;
+          });
+        } else if (isOwner) {
+          nextEarnedWith = [rawNewName];
+          earnedWithChanged = true;
+        }
+
+        if (earnedWithChanged && nextEarnedWith) {
+          updatePromises.push(
+            supabaseAdmin
+              .from('achievements')
+              .update({
+                ...(isOwner ? { player_name: rawNewName } : {}),
+                earned_with: nextEarnedWith
+              })
+              .eq('id', row.id)
+          );
+        }
+      }
+      if (updatePromises.length > 0) {
+        await Promise.allSettled(updatePromises);
+      }
+    }
+
+    return res.status(200).json({ success: true, username: rawNewName, oldUsername });
+  } catch (err: any) {
+    console.error("handleUpdateUsername Crash:", err);
+    return res.status(500).json({ success: false, error: err?.message || 'Fehler beim Aktualisieren des Benutzernamens' });
   }
 }
 
@@ -4364,6 +4508,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (pathname === '/users/update-cosmetics' || pathname === '/update-cosmetics') {
       return await handleUpdateCosmetics(req, res);
+    }
+    if (pathname === '/users/update-username' || pathname === '/update-username') {
+      return await handleUpdateUsername(req, res);
     }
     if (pathname === '/users/delete') {
       return await handleDeleteUser(req, res);

@@ -144,6 +144,7 @@ export const LiveSpectatorPresence: React.FC<LiveSpectatorPresenceProps> = ({
                 key={spec.user_id || idx}
                 url={spec.avatar_url}
                 name={spec.username}
+                showPodium={false}
                 className="w-5 h-5 rounded-full border-2 border-slate-800 flex-shrink-0"
               />
             ))}

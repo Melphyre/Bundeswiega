@@ -3,6 +3,8 @@ import { supabase } from '../supabaseClient';
 import { matchesGameMode, normalizeGameMode, parseRecords } from '../constants';
 import { calculateLevelFromXp } from '../utils/levelSystem';
 import { PlayerAvatar } from './PlayerAvatar';
+import { StandardPodiumBadge } from './StandardPodiumBadge';
+import { usePlayerStandardPodium } from '../contexts/StandardPodiumContext';
 import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import PlayerTitleBadge from './PlayerTitleBadge';
@@ -91,64 +93,146 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
     setActiveSubTab(initialSubTab || 'overview');
   }, [normalizedInitialMode, playerName, initialSubTab]);
 
-  // DB Achievements state & filters
+  // DB Achievements & Games state (primär anhand user_id abrufen, mit Gast-Fallback)
   const [dbAchievements, setDbAchievements] = useState<any[]>([]);
   const [selectedAchRarity, setSelectedAchRarity] = useState<string>('all');
   const [achSearchQuery, setAchSearchQuery] = useState<string>('');
+  const [resolvedTargetProfile, setResolvedTargetProfile] = useState<{ id: string; username: string } | null>(null);
 
-  useEffect(() => {
-    if (!isOpen || !playerName) {
-      setDbAchievements([]);
-      return;
-    }
-    let isMounted = true;
-    async function loadDbAchievements() {
-      try {
-        const { data, error } = await supabase
-          .from('achievements')
-          .select('id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
-          .ilike('player_name', playerName?.trim() || '');
-        if (!error && data && isMounted) {
-          setDbAchievements(data);
-        }
-      } catch (err) {
-        console.warn('Could not load player db achievements:', err);
-      }
-    }
-    loadDbAchievements();
-    return () => { isMounted = false; };
-  }, [isOpen, playerName]);
-
-  // Direkte Abfrage aus der game_results Tabelle (für Gast-Spieler wie Heini oder registrierte Spieler)
+  // Direkte Abfrage aus der game_results Tabelle (primär anhand user_id, fallback für Gäste ohne user_id)
   const [dbPlayerGames, setDbPlayerGames] = useState<any[]>([]);
 
   useEffect(() => {
     if (!isOpen || !playerName) {
+      setDbAchievements([]);
       setDbPlayerGames([]);
+      setResolvedTargetProfile(null);
       return;
     }
     let isMounted = true;
-    async function loadDbPlayerGames() {
-      try {
-        const cleanName = playerName.trim();
-        const { data, error } = await supabase
-          .from('game_results')
-          .select('*')
-          .or(`player_name.ilike.${cleanName},team_name.ilike.${cleanName}`);
-        if (!error && data && isMounted) {
-          // Sofort nach ID deduplizieren
-          const uniqueDb = data.filter((item: any, index: number, self: any[]) =>
-            index === self.findIndex((t: any) => t.id && item.id ? t.id === item.id : t === item)
+
+    async function resolveUserIdAndLoadData() {
+      const cleanName = playerName!.trim();
+      const targetLower = cleanName.toLowerCase();
+
+      // 1. user_id lokal aus vorhandenen Account-Listen ermitteln
+      let uid: string | null = null;
+      let resolvedUsername = cleanName;
+
+      if (supabaseUser?.id && ((supabaseUser.user_metadata?.username || '').trim().toLowerCase() === targetLower || (supabaseUser.email || '').trim().toLowerCase() === targetLower)) {
+        uid = supabaseUser.id;
+        resolvedUsername = (supabaseUser.user_metadata?.username || cleanName).trim();
+      } else {
+        const clerkMatch = clerkUsers.find(
+          (u: any) =>
+            (u?.name && String(u.name).trim().toLowerCase() === targetLower) ||
+            (u?.username && String(u.username).trim().toLowerCase() === targetLower)
+        );
+        if (clerkMatch?.id) {
+          uid = clerkMatch.id;
+          resolvedUsername = (clerkMatch.username || clerkMatch.name || cleanName).trim();
+        } else {
+          const friendMatch = friends.find(
+            (f) => f?.name?.trim().toLowerCase() === targetLower || f?.id === targetLower
           );
-          setDbPlayerGames(uniqueDb);
+          if (friendMatch?.id) {
+            uid = friendMatch.id;
+            resolvedUsername = friendMatch.name || cleanName;
+          }
+        }
+      }
+
+      // 2. Fallback: direkt in profiles nach aktuellem username suchen
+      if (!uid) {
+        try {
+          const { data: profData } = await supabase
+            .from('profiles')
+            .select('id, username')
+            .ilike('username', cleanName)
+            .maybeSingle();
+          if (profData?.id) {
+            uid = profData.id;
+            resolvedUsername = profData.username || cleanName;
+          }
+        } catch (err) {
+          console.warn('Could not resolve profile id for player:', err);
+        }
+      }
+
+      if (isMounted) {
+        setResolvedTargetProfile(uid ? { id: uid, username: resolvedUsername } : null);
+      }
+
+      // 3. Achievements & Spielhistorie anhand user_id abrufen (Gast-Einträge ohne user_id weiterhin über player_name)
+      try {
+        if (uid) {
+          const [achByUidRes, achGuestRes, gamesByUidRes, gamesTeamRes] = await Promise.all([
+            supabase
+              .from('achievements')
+              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
+              .eq('user_id', uid),
+            supabase
+              .from('achievements')
+              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
+              .is('user_id', null)
+              .ilike('player_name', cleanName),
+            supabase
+              .from('game_results')
+              .select('*')
+              .eq('user_id', uid),
+            supabase
+              .from('game_results')
+              .select('*')
+              .ilike('team_name', cleanName)
+          ]);
+
+          const mergedAchs = [...(achByUidRes.data || []), ...(achGuestRes.data || [])].filter(
+            (item: any, idx: number, self: any[]) =>
+              idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
+          );
+          const mergedGames = [...(gamesByUidRes.data || []), ...(gamesTeamRes.data || [])].filter(
+            (item: any, idx: number, self: any[]) =>
+              idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
+          );
+
+          if (isMounted) {
+            setDbAchievements(mergedAchs);
+            setDbPlayerGames(mergedGames);
+          }
+        } else {
+          const [achRes, gamesByNameRes, gamesByTeamRes] = await Promise.all([
+            supabase
+              .from('achievements')
+              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
+              .ilike('player_name', cleanName),
+            supabase
+              .from('game_results')
+              .select('*')
+              .ilike('player_name', cleanName),
+            supabase
+              .from('game_results')
+              .select('*')
+              .ilike('team_name', cleanName)
+          ]);
+
+          const mergedGames = [...(gamesByNameRes.data || []), ...(gamesByTeamRes.data || [])].filter(
+            (item: any, idx: number, self: any[]) =>
+              idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
+          );
+
+          if (isMounted) {
+            setDbAchievements(achRes.data || []);
+            setDbPlayerGames(mergedGames);
+          }
         }
       } catch (err) {
-        console.warn('Could not load player db games:', err);
+        console.warn('Could not load player db records/achievements:', err);
       }
     }
-    loadDbPlayerGames();
+
+    resolveUserIdAndLoadData();
     return () => { isMounted = false; };
-  }, [isOpen, playerName]);
+  }, [isOpen, playerName, supabaseUser, clerkUsers, friends]);
 
   // All parsed records from cache
   const allParsed = useMemo(() => {
@@ -196,7 +280,9 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
         id: g.id ? String(g.id) : undefined,
         game_mode: canonicalMode,
         gameMode: canonicalMode,
-        playerName: g.player_name || playerName,
+        playerName: (g.user_id && resolvedTargetProfile?.id === g.user_id)
+          ? resolvedTargetProfile.username
+          : (g.player_name || playerName),
         date: formatDateVal(g.date, g.created_at),
         avg: Number(g.avg || 0),
         schnaepse: isSpeed ? 0 : schnaepseVal,
@@ -447,11 +533,14 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
           if (p.username) profileByName[p.username.trim().toLowerCase()] = p;
         });
 
-        // Alle Team-Spiele für dieses Team bzw. diesen Spieler
+        const resolvedProfileForTarget = profileByName[targetClean];
+
+        // Alle Team-Spiele für dieses Team bzw. diesen Spieler (ID-basiert + Teamname-Fallback)
         const gamesForTeam = (teamGames || []).filter(g => {
           const tName = (g.team_name || '').trim().toLowerCase();
           const pName = (g.player_name || '').trim().toLowerCase();
-          return tName === targetClean || pName === targetClean;
+          const matchesByUid = !!(resolvedProfileForTarget?.id && g.user_id === resolvedProfileForTarget.id);
+          return matchesByUid || tName === targetClean || pName === targetClean;
         });
 
         if (isMounted) {
@@ -643,6 +732,8 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
     });
   }, [playerMatches, currentModeTab]);
 
+  const playerPodium = usePlayerStandardPodium(playerName);
+
   if (!isOpen || !playerName) return null;
 
   const playerXp = getPlayerXp(playerName);
@@ -742,12 +833,14 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                   url={avatarUrl}
                   avatar_frame={getPlayerAvatarFrame(playerName)}
                   name={playerName}
+                  showPodium={false}
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl shadow-lg object-cover"
                 />
                 <div className="absolute inset-1 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                   <i className="fas fa-search-plus text-xl"></i>
                 </div>
               </button>
+              <StandardPodiumBadge podium={playerPodium} sizeVariant="lg" className="mt-1.5" />
               <span className="mt-1.5 text-[9px] font-bold text-amber-500 tracking-wider flex items-center space-x-1">
                 <i className="fas fa-expand text-[8px]"></i>
                 <span>Großansicht</span>

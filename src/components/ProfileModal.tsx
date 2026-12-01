@@ -1949,7 +1949,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                               <div className={`p-2.5 rounded-xl flex items-center justify-between text-xs font-bold ${getRowThemeClass(selectedRowTheme)}`}>
                                 <div className="flex items-center space-x-2">
                                   <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black">#1</span>
-                                  <PlayerAvatar url={currentAvatarUrl} avatar_frame={selectedAvatarFrame} name={currentName} className="w-6 h-6 border" />
+                                  <PlayerAvatar url={currentAvatarUrl} avatar_frame={selectedAvatarFrame} name={currentName} showPodium={false} className="w-6 h-6 border" />
                                   <span>{currentName}</span>
                                 </div>
                                 <span className="font-mono text-emerald-500 font-black">1.250 XP</span>

@@ -364,6 +364,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
                                     url={pAvatar}
                                     avatar_url={pAvatar}
                                     name={p?.name || 'Spieler'}
+                                    showPodium={false}
                                     className="w-5 h-5 rounded-md border flex-shrink-0"
                                   />
                                   <span className="font-bold truncate">{p?.name || 'Spieler'}</span>

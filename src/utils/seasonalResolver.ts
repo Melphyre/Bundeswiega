@@ -1,0 +1,145 @@
+import {
+  AURORA_CONFIG,
+  AuroraOverride,
+  RAIN_CONFIG,
+  RainOverride,
+  ResolvedSeasonalState,
+  SEASON_THEMES,
+  SeasonalThemeOverride,
+  SeasonThemeId,
+} from '../types/seasonal';
+
+function toMonthDay(date: Date): number {
+  return (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+function isInMonthDayRange(md: number, startMd: number, endMd: number): boolean {
+  if (startMd <= endMd) {
+    return md >= startMd && md <= endMd;
+  }
+  return md >= startMd || md <= endMd;
+}
+
+function formatDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getDailyRoll(date: Date, salt: string): number {
+  const key = `bundeswiega-${salt}-${formatDateKey(date)}`;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 10000) / 10000;
+}
+
+export function getDailyAuroraRoll(date: Date): number {
+  return getDailyRoll(date, 'aurora');
+}
+
+export function resolveSeasonalState(
+  now: Date = new Date(),
+  override?: {
+    theme?: SeasonalThemeOverride;
+    auroraOverride?: AuroraOverride;
+    rainOverride?: RainOverride;
+  }
+): ResolvedSeasonalState {
+  const md = toMonthDay(now);
+  const hour = now.getHours();
+  const matchedPeriods: string[] = [];
+
+  let detectedTheme: SeasonThemeId = 'none';
+
+  if (isInMonthDayRange(md, 1229, 105)) {
+    detectedTheme = 'fireworks';
+    matchedPeriods.push(SEASON_THEMES.fireworks.periodLabel);
+  } else if (isInMonthDayRange(md, 1221, 1228)) {
+    detectedTheme = 'christmas';
+    matchedPeriods.push(SEASON_THEMES.christmas.periodLabel);
+  } else if (
+    isInMonthDayRange(md, 1201, 1220) ||
+    isInMonthDayRange(md, 106, 131)
+  ) {
+    detectedTheme = 'snow';
+    matchedPeriods.push(SEASON_THEMES.snow.periodLabel);
+  } else if (isInMonthDayRange(md, 201, 229)) {
+    detectedTheme = 'carnival';
+    matchedPeriods.push(SEASON_THEMES.carnival.periodLabel);
+  } else if (isInMonthDayRange(md, 301, 415)) {
+    detectedTheme = 'sakura';
+    matchedPeriods.push(SEASON_THEMES.sakura.periodLabel);
+  } else if (isInMonthDayRange(md, 701, 830)) {
+    const isNight = hour >= 20 || hour < 7;
+    detectedTheme = isNight ? 'summer_night' : 'summer_day';
+    matchedPeriods.push(SEASON_THEMES[detectedTheme].periodLabel);
+  } else if (isInMonthDayRange(md, 915, 1019)) {
+    detectedTheme = 'autumn';
+    matchedPeriods.push(SEASON_THEMES.autumn.periodLabel);
+  } else if (isInMonthDayRange(md, 1020, 1105)) {
+    detectedTheme = 'halloween';
+    matchedPeriods.push(SEASON_THEMES.halloween.periodLabel);
+  }
+
+  const auroraRollValue = getDailyAuroraRoll(now);
+  const inAuroraSeason = isInMonthDayRange(md, 1115, 131);
+  const naturalAurora = inAuroraSeason && auroraRollValue < AURORA_CONFIG.probability;
+
+  if (inAuroraSeason) {
+    matchedPeriods.push(
+      `${AURORA_CONFIG.periodLabel} -> Heute: ${naturalAurora ? 'AKTIV' : 'INAKTIV'} (${(auroraRollValue * 100).toFixed(1)}%)`
+    );
+  }
+
+  const rainRollValue = getDailyRoll(now, 'rain');
+  let rainProb = 0;
+  let activeRainPeriodLabel: string | null = null;
+
+  if (isInMonthDayRange(md, 420, 905)) {
+    rainProb = RAIN_CONFIG.springSummerProb;
+    activeRainPeriodLabel = RAIN_CONFIG.springSummerPeriod;
+  } else if (isInMonthDayRange(md, 906, 1015)) {
+    rainProb = RAIN_CONFIG.autumnProb;
+    activeRainPeriodLabel = RAIN_CONFIG.autumnPeriod;
+  }
+
+  const inRainSeason = rainProb > 0;
+  const naturalRain = inRainSeason && rainRollValue < rainProb;
+
+  if (activeRainPeriodLabel) {
+    matchedPeriods.push(
+      `${activeRainPeriodLabel} -> Heute: ${naturalRain ? 'AKTIV' : 'INAKTIV'} (${(rainRollValue * 100).toFixed(1)}%)`
+    );
+  }
+
+  const primaryTheme =
+    override?.theme && override.theme !== 'auto' ? override.theme : detectedTheme;
+
+  let auroraActive = naturalAurora;
+  if (override?.auroraOverride === 'on') auroraActive = true;
+  if (override?.auroraOverride === 'off') auroraActive = false;
+
+  let rainActive = naturalRain;
+  if (override?.rainOverride === 'on') rainActive = true;
+  if (override?.rainOverride === 'off') rainActive = false;
+
+  return {
+    primaryTheme,
+    detectedTheme,
+    auroraActive,
+    naturalAurora,
+    inAuroraSeason,
+    auroraRollValue,
+    rainActive,
+    naturalRain,
+    inRainSeason,
+    rainProb,
+    rainRollValue,
+    dateKey: formatDateKey(now),
+    matchedPeriods,
+  };
+}

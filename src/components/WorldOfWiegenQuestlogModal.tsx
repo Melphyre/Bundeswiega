@@ -31,7 +31,9 @@ export const WorldOfWiegenQuestlogModal: React.FC<WorldOfWiegenQuestlogModalProp
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[800] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+      <div className="fixed inset-0 z-[800] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div
         className={`p-5 sm:p-7 rounded-3xl max-w-xl w-full border shadow-2xl space-y-4 max-h-[92dvh] min-h-0 overflow-y-auto pb-16 flex flex-col ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
@@ -281,5 +283,6 @@ export const WorldOfWiegenQuestlogModal: React.FC<WorldOfWiegenQuestlogModalProp
         </div>
       </div>
     </div>
+    </>
   );
 };

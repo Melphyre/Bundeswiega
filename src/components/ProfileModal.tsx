@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../supabaseClient';
-import { BRAND_COLOR, matchesGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS } from '../constants';
+import { BRAND_COLOR, matchesGameMode, normalizeGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS } from '../constants';
 import { getUnlockedTitles, PLAYER_TITLES, extractProfileStats } from '../constants/titlesConfig';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
@@ -39,6 +39,7 @@ import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerAvatar } from './PlayerAvatar';
 import { QuestList, QuestProgress } from './QuestList';
 import { getQuestEventTimestampMs } from '../utils/questEvaluator';
+import { formatAchievementDate, groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
 import { Friend, PendingFriendRequest } from '../../types';
 import { playButtonSound } from './FriendsModal';
 import {
@@ -1018,6 +1019,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (l.includes('standard')) return 'standard';
     if (l.includes('speed')) return 'speed';
     if (l.includes('team')) return 'Teamwiegen';
+    if (l.includes('turnier')) return 'turnier';
     return 'alle';
   };
 
@@ -1034,6 +1036,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (activeCategory === 'Teamwiegen') {
       return 'Teamwiegen';
     }
+    if (activeCategory === 'turnier') {
+      return 'Turnierspiel';
+    }
     return 'alle';
   })();
 
@@ -1041,6 +1046,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const filteredGames = (myGameData || []).filter(g => {
     if (!g) return false;
     if (effectiveGameMode === 'alle') return true;
+    if (activeCategory === 'turnier') {
+      const m = String(g.game_mode || g.mode || '').toLowerCase();
+      return m.includes('turnier') || Boolean(g.tournament_name);
+    }
     return matchesGameMode(g.game_mode, effectiveGameMode);
   });
 
@@ -1120,9 +1129,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     return recordsSortDir === 'asc' ? (valA > valB ? 1 : -1) : (valA < valB ? 1 : -1);
   });
 
+  // Pro-Spiel-Deduplizierung anhand echter game_results (verhindert Mehrfachzählung historischer Doppel-Einträge)
+  const dedupedAchievements = groundAndDeduplicatePlayerAchievements(myAchievementsData || [], myGameData || []);
+
   const dynamicStats = calculateUserModeStats(
     myGameData,
-    myAchievementsData,
+    dedupedAchievements,
     supabaseUser?.id || '',
     effectiveGameMode
   );
@@ -1191,44 +1203,54 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     ? avgEntries.reduce((s, e) => s + e.val, 0) / avgEntries.length
     : null;
 
-  const speedAchievementsCount = (myAchievementsData || []).filter((a: any) => {
-    if (!a) return false;
-    const rawId = String(a.achievement_id || a.id || '').toLowerCase();
-    if (rawId.startsWith('speed_')) return true;
-    const modeStr = String(a.game_mode || '').toLowerCase();
-    if (modeStr.includes('speed')) return true;
-    const def =
-      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id || d.id === a.id) ||
-      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === a.title);
-    return Boolean(def && def.id.startsWith('speed_'));
-  }).length;
-
-  const standardAchievementsCount = (myAchievementsData || []).filter((a: any) => {
-    if (!a) return false;
+  // Modus- & Flaschengrößen-genaue Filterung der eigenen Achievements (analog zu den Spielstatistiken)
+  const filteredAchievementsForMode = dedupedAchievements.filter((a: any) => {
+    if (effectiveGameMode === 'alle') return true;
     const rawId = String(a.achievement_id || a.id || '').toLowerCase();
     const def =
       MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id || d.id === a.id) ||
       MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === a.title);
     const resolvedId = (def?.id || rawId).toLowerCase();
-    if (
-      resolvedId.startsWith('speed_') ||
-      resolvedId.startsWith('team_') ||
-      resolvedId.startsWith('tournament_')
-    ) {
-      return false;
-    }
     const modeStr = String(a.game_mode || '').trim().toLowerCase();
-    if (
-      modeStr &&
-      (modeStr.includes('speed') ||
-        modeStr.includes('team') ||
-        modeStr.includes('turnier') ||
-        modeStr.includes('tournament'))
-    ) {
-      return false;
+
+    if (activeCategory === 'speed') {
+      const isSpeedAch = resolvedId.startsWith('speed_') || modeStr.includes('speed');
+      if (!isSpeedAch) return false;
+      const effectiveItemMode = modeStr ? a.game_mode : 'Speedwiegen (500ml)';
+      return matchesGameMode(effectiveItemMode, effectiveGameMode);
     }
+
+    if (activeCategory === 'Teamwiegen') {
+      return resolvedId.startsWith('team_') || modeStr.includes('team');
+    }
+
+    if (activeCategory === 'turnier') {
+      return resolvedId.startsWith('tournament_') || modeStr.includes('turnier') || modeStr.includes('tournament');
+    }
+
+    if (activeCategory === 'standard') {
+      if (
+        resolvedId.startsWith('speed_') ||
+        resolvedId.startsWith('team_') ||
+        resolvedId.startsWith('tournament_')
+      ) {
+        return false;
+      }
+      if (
+        modeStr &&
+        (modeStr.includes('speed') ||
+          modeStr.includes('team') ||
+          modeStr.includes('turnier') ||
+          modeStr.includes('tournament'))
+      ) {
+        return false;
+      }
+      const effectiveItemMode = modeStr ? a.game_mode : 'Standardspiel (500ml)';
+      return matchesGameMode(effectiveItemMode, effectiveGameMode);
+    }
+
     return true;
-  }).length;
+  });
 
   const totalEntries = filteredGames
     .filter(g => !g.disqualified && Number(g.avg) !== 999)
@@ -1241,6 +1263,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     ? totalEntries.reduce((best, cur) => (cur.val < best.val ? cur : best), totalEntries[0])
     : null;
 
+  const parseGermanDateMs = (dateStr: string): number => {
+    const parts = String(dateStr || '').split('.');
+    if (parts.length === 3) {
+      const d = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const y = parseInt(parts[2], 10);
+      if (!isNaN(d) && !isNaN(m) && !isNaN(y)) {
+        return new Date(y, m - 1, d).getTime();
+      }
+    }
+    return 0;
+  };
+
   const groupedBadges = (() => {
     const map = new Map<string, {
       key: string;
@@ -1251,13 +1286,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       dateCounts: Map<string, number>;
     }>();
 
-    (myAchievementsData || []).forEach((ach: any) => {
+    dedupedAchievements.forEach((ach: any) => {
       if (!ach) return;
       const def =
         MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === ach.achievement_id || d.id === ach.id) ||
         MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === ach.title);
       const groupKey = def?.id || ach.achievement_id || ach.title || 'unknown_badge';
-      const dateStr = formatGameDate(ach);
+      const dateStr = formatAchievementDate(ach.date, ach.created_at || ach.unlocked_at || ach.timestamp) || 'Unbekannt';
 
       let entry = map.get(groupKey);
       if (!entry) {
@@ -1275,14 +1310,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       entry.dateCounts.set(dateStr, (entry.dateCounts.get(dateStr) || 0) + 1);
     });
 
-    return Array.from(map.values()).map(item => ({
-      key: item.key,
-      icon: item.icon,
-      title: item.title,
-      description: item.description,
-      count: item.count,
-      dates: Array.from(item.dateCounts.entries()).map(([date, count]) => ({ date, count }))
-    }));
+    return Array.from(map.values())
+      .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.title.localeCompare(b.title, 'de')))
+      .map(item => ({
+        key: item.key,
+        icon: item.icon,
+        title: item.title,
+        description: item.description,
+        count: item.count,
+        dates: Array.from(item.dateCounts.entries())
+          .map(([date, count]) => ({ date, count }))
+          .sort((a, b) => parseGermanDateMs(b.date) - parseGermanDateMs(a.date))
+      }));
   })();
 
   // Zusammengefasste Subtab-Liste
@@ -1290,12 +1329,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     { key: 'alle', icon: '📊', label: 'Alle Modis' },
     { key: 'standard', icon: '⚖️', label: 'Standardspiel' },
     { key: 'speed', icon: '⚡', label: 'Speedwiegen' },
-    { key: 'Teamwiegen', icon: '👥', label: 'Teamwiegen' }
+    { key: 'Teamwiegen', icon: '👥', label: 'Teamwiegen' },
+    { key: 'turnier', icon: '🏆', label: 'Turnier' }
   ];
 
   return (
     <>
-      <div className="fixed inset-0 z-[700] flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-in fade-in">
+      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div className="fixed inset-0 z-[700] flex items-center justify-center p-3 md:p-6 animate-in fade-in">
         <div
           className={`rounded-3xl max-w-3xl w-full shadow-2xl flex flex-col max-h-[92dvh] border-2 ${
             darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-gray-900'
@@ -1587,8 +1628,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         : Math.max(
                             Number(qpAch50.current_progress || 0),
                             ach50StartMs !== null
-                              ? (myAchievementsData || []).filter((a: any) => {
-                                  if (!(a.unlocked || a.is_unlocked)) return false;
+                              ? dedupedAchievements.filter((a: any) => {
+                                  if (a.unlocked === false || a.is_unlocked === false) return false;
                                   const ts = getQuestEventTimestampMs(a);
                                   return ts !== null && ts >= ach50StartMs;
                                 }).length
@@ -1623,8 +1664,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   const qpPoker = questProgresses.find(qp => qp.quest_id === 'l4_orange_poker_face' || qp.quest_id === 'l4_quest_poker_face');
                   const pokerStartMs = qpPoker?.created_at ? getQuestEventTimestampMs({ created_at: qpPoker.created_at }) : null;
                   const pokerFaceCount = (qpPoker && pokerStartMs !== null)
-                    ? (myAchievementsData || []).filter((a: any) => {
-                        if (!((a.achievement_id === 'poker_face' || a.id === 'poker_face' || a.title === 'Poker Face') && (a.unlocked || a.is_unlocked))) {
+                    ? dedupedAchievements.filter((a: any) => {
+                        if (!((a.achievement_id === 'poker_face' || a.id === 'poker_face' || a.title === 'Poker Face') && a.unlocked !== false && a.is_unlocked !== false)) {
                           return false;
                         }
                         const ts = getQuestEventTimestampMs(a);
@@ -2211,16 +2252,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Kachel 4: Errungenschaften (modusspezifisch für Speedwiegen & Standardspiel) */}
+                  {/* Kachel 4: Errungenschaften (modusspezifisch für Alle, Standardspiel, Speedwiegen & Teamwiegen) */}
                   <div className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center text-center transition-all ${
                     darkMode ? 'bg-slate-900/80 border-slate-800' : 'bg-gray-50 border-gray-200'
                   }`}>
                     <span className="text-2xl sm:text-3xl font-black text-purple-500 tracking-tight">
-                      {isSpeedModeView
-                        ? speedAchievementsCount
-                        : isStandardModeView
-                          ? standardAchievementsCount
-                          : myAchievementsData.length}
+                      {filteredAchievementsForMode.length}
                     </span>
                     <span className={`text-[11px] sm:text-xs font-bold uppercase tracking-wider mt-1 leading-tight text-center max-w-[140px] break-words ${
                       darkMode ? 'text-slate-400' : 'text-gray-500'
@@ -2229,16 +2266,30 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         ? 'Speed-Achievements'
                         : isStandardModeView
                           ? 'Standard-Achievements'
-                          : 'Errungenschaften'}
+                          : activeCategory === 'Teamwiegen'
+                            ? 'Team-Achievements'
+                            : activeCategory === 'turnier'
+                              ? 'Turnier-Achievements'
+                              : 'Errungenschaften'}
                     </span>
                     {isSpeedModeView && (
                       <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
-                        im Speedwiegen-Modus
+                        im Speedwiegen ({volumeFilter})
                       </div>
                     )}
                     {isStandardModeView && (
                       <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
-                        im Standardspiel-Modus
+                        im Standardspiel ({volumeFilter})
+                      </div>
+                    )}
+                    {activeCategory === 'Teamwiegen' && (
+                      <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
+                        im Teamwiegen-Modus
+                      </div>
+                    )}
+                    {activeCategory === 'turnier' && (
+                      <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
+                        im Turnierspiel-Modus
                       </div>
                     )}
                   </div>
@@ -2467,18 +2518,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 </div>
 
-                {/* NEU: Anzeige freigeschalteter Errungenschaften (Badges) mit Häufigkeit & Daten */}
+                {/* Anzeige aller errungenen Achievements mit Häufigkeit & Datum */}
                 <div className="space-y-3 pt-2">
                   <h4 className="font-black text-sm uppercase flex items-center gap-2 text-purple-400">
                     <i className="fas fa-trophy"></i>
                     <span>
-                      Freigeschaltete Badges ({groupedBadges.length > 0 ? `${groupedBadges.length} Arten · ${myAchievementsData.length}×` : 0})
+                      Errungene Achievements ({groupedBadges.length > 0 ? `${groupedBadges.length} Arten · ${dedupedAchievements.length}×` : 0})
                     </span>
                   </h4>
                   {groupedBadges.length === 0 ? (
-                    <p className="text-xs opacity-50 text-center py-2">Noch keine Errungenschaften freigeschaltet.</p>
+                    <p className="text-xs opacity-50 text-center py-2">Noch keine Achievements errungen.</p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {groupedBadges.map((badge) => (
                         <div
                           key={badge.key}
@@ -2502,7 +2553,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                       darkMode ? 'bg-slate-900/80 text-teal-400 border border-slate-700' : 'bg-white text-teal-700 border border-gray-200'
                                     }`}
                                   >
-                                    📅 {d.date}{d.count > 1 ? ` (${d.count}×)` : ''}
+                                    📅 {d.date} ({d.count}×)
                                   </span>
                                 ))}
                               </div>
@@ -2842,8 +2893,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
       {/* NEU: Vollständiges Bestätigungs-Modal für "Account löschen" */}
       {showDeleteProfileModal && (
-        <div className="fixed inset-0 z-[800] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-in fade-in">
-          <div className={`p-6 rounded-3xl max-w-md w-full border-2 space-y-4 shadow-2xl ${darkMode ? 'bg-slate-900 border-red-500/50 text-white' : 'bg-white border-red-500/50 text-gray-900'}`}>
+        <div className="fixed inset-0 z-[800] flex items-center justify-center p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/60 backdrop-blur-[1px]" />
+          <div className={`relative z-10 p-6 rounded-3xl max-w-md w-full border-2 space-y-4 shadow-2xl ${darkMode ? 'bg-slate-900 border-red-500/50 text-white' : 'bg-white border-red-500/50 text-gray-900'}`}>
             <div className="text-center space-y-2">
               <div className="w-12 h-12 rounded-full bg-red-500/20 text-red-500 flex items-center justify-center text-xl font-black mx-auto">
                 ⚠️
@@ -2892,13 +2944,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       {/* 📱 QR JOIN CODE MODAL */}
       {showJoinQrModal && (
         <div
-          className="fixed inset-0 z-[970] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in"
+          className="fixed inset-0 z-[970] flex items-center justify-center p-4 animate-in fade-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowJoinQrModal(false);
           }}
         >
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
           <div
-            className={`rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-5 border-2 text-center relative animate-in zoom-in-95 ${
+            className={`relative z-10 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-5 border-2 text-center animate-in zoom-in-95 ${
               darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-gray-900'
             }`}
           >

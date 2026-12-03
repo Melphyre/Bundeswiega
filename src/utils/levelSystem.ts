@@ -545,7 +545,7 @@ export const calculateGameXp = (params: GameXpParams): GameXpResult => {
 
   // 2. Special-Mode: Speedwiegen
   if (params.isSpeedMode) {
-    items.push({ label: 'Speedwiegen abgeschlossen', xp: 3, icon: '⏱️' });
+    items.push({ label: 'Speedwiegen abgeschlossen', xp: 7, icon: '⏱️' });
     if (params.avg !== undefined && params.avg !== null) {
       const avg = Number(params.avg);
       if (avg <= 1.0) items.push({ label: 'Präzisions-Bonus (Ø ≤ 1,0g)', xp: 4, icon: '🎯' });
@@ -566,7 +566,7 @@ export const calculateGameXp = (params: GameXpParams): GameXpResult => {
   }
 
   // 4. Basis-XP für das Beenden eines normalen Spiels
-  items.push({ label: 'Spiel abgeschlossen', xp: 5, icon: '🎮' });
+  items.push({ label: 'Spiel abgeschlossen', xp: 10, icon: '🎮' });
 
   // 5. Präzisions-Bonus (anhand des Durchschnitts in Gramm)
   if (params.avg !== undefined && params.avg !== null) {

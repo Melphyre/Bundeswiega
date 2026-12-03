@@ -1,0 +1,1071 @@
+import React, { useEffect, useRef } from 'react';
+import { SeasonThemeId } from '../types/seasonal';
+
+interface Props {
+  theme: SeasonThemeId;
+  auroraActive: boolean;
+  rainActive?: boolean;
+  isDarkMode: boolean;
+  enabled?: boolean;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  size: number;
+  depth: number;
+  rotation: number;
+  vRot: number;
+  phase: number;
+  color: string;
+  secondaryColor?: string;
+  kind: string;
+  leafShape?: 'maple' | 'oak' | 'birch' | 'beech';
+  life: number;
+  maxLife: number;
+  targetY?: number;
+}
+
+export const SeasonalBackgroundCanvas: React.FC<Props> = ({
+  theme,
+  auroraActive,
+  rainActive = false,
+  isDarkMode,
+  enabled = true,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pointerRef = useRef<{ x: number; y: number; active: boolean }>({
+    x: -9999,
+    y: -9999,
+    active: false,
+  });
+  const burstQueueRef = useRef<Array<{ x: number; y: number; theme: SeasonThemeId }>>([]);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      pointerRef.current = { x: e.clientX, y: e.clientY, active: true };
+    };
+    const onPointerLeave = () => {
+      pointerRef.current.active = false;
+    };
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, a, input, select, textarea, label, [role="button"]')) {
+        return;
+      }
+      burstQueueRef.current.push({ x: e.clientX, y: e.clientY, theme });
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    window.addEventListener('click', onClick, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerleave', onPointerLeave);
+      window.removeEventListener('click', onClick);
+    };
+  }, [theme]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+
+    if (!enabled || motionQuery?.matches || (theme === 'none' && !auroraActive && !rainActive)) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let isMobile = width < 768;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      isMobile = width < 768;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+
+    const palette = {
+      snow: isDarkMode ? ['#f8fafc', '#e2e8f0', '#bae6fd'] : ['#64748b', '#475569', '#0284c7'],
+      sakura: isDarkMode ? ['#fbcfe8', '#f9a8d4', '#fdf2f8'] : ['#ec4899', '#f472b6', '#db2777'],
+      autumn: isDarkMode
+        ? ['#f59e0b', '#fb923c', '#f87171', '#fbbf24', '#ea580c']
+        : ['#d97706', '#ea580c', '#dc2626', '#b45309', '#92400e'],
+      carnival: isDarkMode
+        ? ['#f87171', '#facc15', '#4ade80', '#60a5fa', '#c084fc', '#fb7185']
+        : ['#dc2626', '#ca8a04', '#16a34a', '#2563eb', '#9333ea', '#e11d48'],
+      firefly: isDarkMode ? '#bef264' : '#65a30d',
+      bubble: isDarkMode ? 'rgba(125, 211, 252, 0.55)' : 'rgba(2, 132, 199, 0.45)',
+      christmasBokeh: isDarkMode
+        ? ['rgba(253, 224, 71, 0.22)', 'rgba(251, 146, 60, 0.18)', 'rgba(248, 113, 113, 0.16)']
+        : ['rgba(245, 158, 11, 0.18)', 'rgba(234, 88, 12, 0.14)', 'rgba(220, 38, 38, 0.12)'],
+      fireworks: isDarkMode
+        ? ['#fb7185', '#facc15', '#38bdf8', '#4ade80', '#c084fc', '#fb923c']
+        : ['#e11d48', '#d97706', '#0284c7', '#16a34a', '#7c3aed', '#ea580c'],
+    };
+
+    const particles: Particle[] = [];
+
+    const spawnParticle = (customX?: number, customY?: number, kindOverride?: string): Particle => {
+      const x = customX ?? Math.random() * width;
+      const y = customY ?? Math.random() * height;
+      const kind = kindOverride ?? theme;
+      const depth = 0.45 + Math.random() * 0.75;
+
+      let vx = (Math.random() - 0.5) * 0.7;
+      let vy = (0.7 + Math.random() * 1.1) * depth;
+      let size = (isMobile ? 7 : 9) + Math.random() * (isMobile ? 6 : 9);
+      let color = '#ffffff';
+
+      if (kind === 'snow') {
+        const isCrystal = Math.random() < 0.28;
+        size = isCrystal
+          ? (isMobile ? 4.5 : 5.5) + Math.random() * 4
+          : (isMobile ? 1.8 : 2.2) + Math.random() * 3.2;
+        vy = (0.55 + Math.random() * 1.15) * depth;
+        vx = (Math.random() - 0.5) * 0.45;
+        color = palette.snow[Math.floor(Math.random() * palette.snow.length)];
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx,
+          vy,
+          size,
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.025,
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: isCrystal ? 'snow_crystal' : 'snow',
+          life: 0,
+          maxLife: 999999,
+        };
+      }
+
+      if (kind === 'sakura') {
+        size = (isMobile ? 6 : 8) + Math.random() * 6;
+        vy = (0.65 + Math.random() * 0.9) * depth;
+        vx = 0.45 + Math.random() * 0.85;
+        color = palette.sakura[Math.floor(Math.random() * palette.sakura.length)];
+      } else if (kind === 'autumn') {
+        const leafShapes = ['maple', 'oak', 'birch', 'beech'] as const;
+        const leafShape = leafShapes[Math.floor(Math.random() * leafShapes.length)];
+        size = (isMobile ? 11 : 14) + Math.random() * (isMobile ? 6 : 9);
+        vy = (0.75 + Math.random() * 1.1) * depth;
+        vx = 0.45 + Math.random() * 0.95;
+        color = palette.autumn[Math.floor(Math.random() * palette.autumn.length)];
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx,
+          vy,
+          size,
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.035,
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: 'autumn',
+          leafShape,
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'carnival') {
+        const isHat = Math.random() < 0.18;
+        color = palette.carnival[Math.floor(Math.random() * palette.carnival.length)];
+        const secondaryColor = palette.carnival[Math.floor(Math.random() * palette.carnival.length)];
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: (Math.random() - 0.5) * 2.0,
+          vy: (isHat ? 0.9 : 1.3) + Math.random() * 1.8,
+          size: isHat ? (isMobile ? 10 : 13) : (isMobile ? 5.5 : 7) + Math.random() * 5,
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.08,
+          phase: Math.random() * Math.PI * 2,
+          color,
+          secondaryColor,
+          kind: isHat ? 'carnival_hat' : 'carnival',
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'summer_night') {
+        size = (isMobile ? 2.4 : 3.0) + Math.random() * 3.0;
+        vx = (Math.random() - 0.5) * 0.45;
+        vy = (Math.random() - 0.5) * 0.45;
+        color = palette.firefly;
+      } else if (kind === 'summer_day') {
+        size = (isMobile ? 7 : 9) + Math.random() * (isMobile ? 12 : 16);
+        vy = -(0.45 + Math.random() * 0.95);
+        vx = (Math.random() - 0.5) * 0.55;
+        color = palette.bubble;
+      } else if (kind === 'christmas') {
+        const roll = Math.random();
+        const sub =
+          roll < 0.22
+            ? 'bokeh'
+            : roll < 0.42
+              ? 'hat'
+              : roll < 0.62
+                ? 'bell'
+                : roll < 0.80
+                  ? 'branch'
+                  : 'star';
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: sub === 'bokeh' ? (Math.random() - 0.5) * 0.2 : (Math.random() - 0.5) * 0.65,
+          vy: sub === 'bokeh' ? -0.15 - Math.random() * 0.25 : 0.6 + Math.random() * 1.05,
+          size:
+            sub === 'bokeh'
+              ? (isMobile ? 14 : 22) + Math.random() * 20
+              : (isMobile ? 9.5 : 12.5) + Math.random() * 4,
+          depth,
+          rotation: (Math.random() - 0.5) * 0.35,
+          vRot: sub === 'star' ? (Math.random() - 0.5) * 0.025 : (Math.random() - 0.5) * 0.015,
+          phase: Math.random() * Math.PI * 2,
+          color:
+            sub === 'bokeh'
+              ? palette.christmasBokeh[Math.floor(Math.random() * palette.christmasBokeh.length)]
+              : sub === 'star'
+                ? '#facc15'
+                : sub === 'bell'
+                  ? '#eab308'
+                  : sub === 'branch'
+                    ? '#16a34a'
+                    : '#dc2626',
+          kind: sub,
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'golddust') {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 0.8 + Math.random() * 2.8;
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.6,
+          size: 1.8 + Math.random() * 2.6,
+          depth: 1,
+          rotation: 0,
+          vRot: 0,
+          phase: Math.random() * Math.PI * 2,
+          color: Math.random() > 0.35 ? '#facc15' : '#fef08a',
+          kind: 'golddust',
+          life: 0,
+          maxLife: 45 + Math.floor(Math.random() * 35),
+        };
+      } else if (kind === 'halloween') {
+        const roll = Math.random();
+        const sub = roll < 0.28 ? 'mist' : roll < 0.68 ? 'bat' : 'pumpkin';
+        const mistY = height * (0.72 + Math.random() * 0.26);
+        return {
+          x,
+          y: sub === 'mist' ? (customY ?? mistY) : y,
+          prevX: x,
+          prevY: sub === 'mist' ? (customY ?? mistY) : y,
+          vx:
+            sub === 'bat'
+              ? (Math.random() > 0.5 ? 1 : -1) * (1.2 + Math.random() * 1.1)
+              : sub === 'mist'
+                ? (Math.random() > 0.5 ? 1 : -1) * (0.25 + Math.random() * 0.35)
+                : (Math.random() - 0.5) * 0.4,
+          vy: sub === 'bat' ? (Math.random() - 0.5) * 0.55 : sub === 'mist' ? 0 : 0.35 + Math.random() * 0.5,
+          size:
+            sub === 'mist'
+              ? (isMobile ? 90 : 140) + Math.random() * 80
+              : (isMobile ? 10 : 13) + Math.random() * 5,
+          depth,
+          rotation: sub === 'pumpkin' ? (Math.random() - 0.5) * 0.2 : 0,
+          vRot: sub === 'pumpkin' ? (Math.random() - 0.5) * 0.012 : 0,
+          phase: Math.random() * Math.PI * 2,
+          color: sub === 'pumpkin' ? '#ea580c' : isDarkMode ? '#cbd5e1' : '#334155',
+          kind: sub,
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'rocket') {
+        const launchX = customX ?? width * (0.15 + Math.random() * 0.7);
+        const targetY = customY ?? height * (0.14 + Math.random() * 0.34);
+        const colorPick = palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)];
+        return {
+          x: launchX,
+          y: height + 10,
+          prevX: launchX,
+          prevY: height + 10,
+          vx: (Math.random() - 0.5) * 1.1,
+          vy: -(6.2 + Math.random() * 2.6),
+          size: 2.5,
+          depth: 1,
+          rotation: 0,
+          vRot: 0,
+          phase: Math.random() * Math.PI * 2,
+          color: colorPick,
+          kind: 'rocket',
+          life: 0,
+          maxLife: 120,
+          targetY,
+        };
+      } else if (kind === 'fireworks') {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.4 + Math.random() * 4.4;
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: 2.0 + Math.random() * 2.2,
+          depth: 1,
+          rotation: 0,
+          vRot: 0,
+          phase: Math.random() * Math.PI * 2,
+          color: kindOverride === 'fireworks' && customX !== undefined
+            ? palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)]
+            : palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)],
+          kind: 'spark',
+          life: 0,
+          maxLife: 48 + Math.floor(Math.random() * 34),
+        };
+      }
+
+      return {
+        x,
+        y,
+        prevX: x,
+        prevY: y,
+        vx,
+        vy,
+        size,
+        depth,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.04,
+        phase: Math.random() * Math.PI * 2,
+        color,
+        kind,
+        life: 0,
+        maxLife: 999999,
+      };
+    };
+
+    const spawnFireworkExplosion = (cx: number, cy: number, forcedColor?: string) => {
+      const count = isMobile ? 20 : 34;
+      const baseColor = forcedColor || palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)];
+      const accentColor = palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)];
+      for (let i = 0; i < count; i++) {
+        const p = spawnParticle(cx, cy, 'fireworks');
+        p.color = i % 3 === 0 ? accentColor : baseColor;
+        particles.push(p);
+      }
+    };
+
+    const baseCount = isMobile ? 24 : 52;
+    if (theme !== 'none' && theme !== 'fireworks') {
+      for (let i = 0; i < baseCount; i++) {
+        particles.push(spawnParticle());
+      }
+    } else if (theme === 'fireworks') {
+      // Initialer Start-Schuss für sofortiges visuelles Feedback
+      particles.push(spawnParticle(width * 0.35, height * 0.25, 'rocket'));
+      if (!isMobile) {
+        particles.push(spawnParticle(width * 0.68, height * 0.22, 'rocket'));
+      }
+    }
+
+    let autoFireworkTimer = 0;
+    let animId = 0;
+    let tick = 0;
+    let lastTs = performance.now();
+
+    const drawAurora = (t: number) => {
+      ctx.save();
+      ctx.globalCompositeOperation = isDarkMode ? 'screen' : 'source-over';
+
+      const curtainCount = isMobile ? 2 : 3;
+      const rayStep = isMobile ? 8 : 5;
+      const baseOpacity = isDarkMode ? 0.34 : 0.2;
+
+      for (let c = 0; c < curtainCount; c++) {
+        const centerY = height * (0.24 + c * 0.085);
+        const amp1 = 34 + c * 10;
+        const amp2 = 16 + c * 6;
+        const speed1 = 0.009 + c * 0.002;
+        const speed2 = 0.015 - c * 0.0025;
+
+        for (let x = -40; x <= width + 40; x += rayStep) {
+          // Geschwungene Vorhanglinie
+          const curveY =
+            centerY +
+            Math.sin(x * 0.0045 + t * speed1 + c * 2.1) * amp1 +
+            Math.cos(x * 0.011 - t * speed2 + c) * amp2;
+
+          // Vorhanghöhe und Lichtintensität variieren entlang der X-Achse (Falten & Strahlen)
+          const foldWave =
+            0.55 +
+            0.45 *
+              Math.sin(x * 0.022 + t * 0.018 + c * 1.4) *
+              Math.cos(x * 0.007 - t * 0.01);
+
+          const rayHeight = (isMobile ? 110 : 170) * (0.55 + foldWave * 0.75);
+          const topY = Math.max(-40, curveY - rayHeight);
+          const bottomY = curveY + 24;
+
+          // Vertikaler Verlauf eines einzelnen Vorhang-Strahls:
+          // oben sanft auslaufend, unten am leuchtendsten, ganz unten weich verblendet
+          const grad = ctx.createLinearGradient(x, topY, x, bottomY);
+          const peakAlpha = baseOpacity * (0.35 + foldWave * 0.65);
+
+          const hasRedAccent =
+            Math.sin(x * 0.008 + t * 0.007 + c * 2.7) > 0.35;
+
+          if (hasRedAccent) {
+            grad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+            grad.addColorStop(0.45, `rgba(244, 63, 94, ${peakAlpha * 0.45})`);
+            grad.addColorStop(0.82, `rgba(52, 211, 153, ${peakAlpha * 0.85})`);
+            grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+          } else {
+            grad.addColorStop(0, 'rgba(16, 185, 129, 0)');
+            grad.addColorStop(0.45, `rgba(16, 185, 129, ${peakAlpha * 0.45})`);
+            grad.addColorStop(0.82, `rgba(74, 222, 128, ${peakAlpha})`);
+            grad.addColorStop(1, 'rgba(52, 211, 153, 0)');
+          }
+
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, topY, rayStep + 1.5, Math.max(10, bottomY - topY));
+        }
+      }
+
+      ctx.restore();
+    };
+
+    const drawSummerDayHeatShimmer = (t: number) => {
+      if (theme !== 'summer_day') return;
+      ctx.save();
+      const lines = isMobile ? 4 : 7;
+      ctx.strokeStyle = isDarkMode
+        ? 'rgba(253, 224, 71, 0.06)'
+        : 'rgba(245, 158, 11, 0.08)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < lines; i++) {
+        const baseY = ((i + 1) / (lines + 1)) * height;
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += 32) {
+          const y = baseY + Math.sin(x * 0.015 + t * 0.04 + i) * 5;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    const drawRainOverlay = (t: number) => {
+      ctx.save();
+      const rainColor = isDarkMode
+        ? 'rgba(148, 163, 184, 0.42)'
+        : 'rgba(30, 64, 175, 0.28)';
+      const splashColor = isDarkMode
+        ? 'rgba(186, 230, 253, 0.34)'
+        : 'rgba(30, 64, 175, 0.24)';
+      ctx.strokeStyle = rainColor;
+      ctx.lineWidth = isMobile ? 1 : 1.25;
+
+      const drops = isMobile ? 35 : 80;
+      const windX = Math.sin(t * 0.008) * 1.4 - 1.8;
+
+      for (let i = 0; i < drops; i++) {
+        const seedX = ((i * 197 + t * 7.5) % (width + 120)) - 60;
+        const seedY = ((i * 313 + t * 12.5) % (height + 80)) - 40;
+        const len = isMobile ? 10 : 15;
+
+        let drawX = seedX;
+        let drawY = seedY;
+        if (pointerRef.current.active) {
+          const dx = drawX - pointerRef.current.x;
+          const dy = drawY - pointerRef.current.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0 && dist < 95) {
+            const push = ((95 - dist) / 95) * 16;
+            drawX += (dx / dist) * push;
+            drawY += (dy / dist) * (push * 0.4);
+          }
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(drawX, drawY);
+        ctx.lineTo(drawX + windX * 3.5, drawY + len);
+        ctx.stroke();
+
+        // Sanfter Aufspritz-/Splash-Ring am unteren Rand
+        if (drawY + len >= height - 10 && i % 3 === 0) {
+          const splashPhase = ((drawY + len) - (height - 10)) / 30;
+          const r = 3 + Math.max(0, splashPhase) * (isMobile ? 6 : 9);
+          ctx.save();
+          ctx.strokeStyle = splashColor;
+          ctx.globalAlpha = Math.max(0.08, 0.5 - splashPhase * 0.4);
+          ctx.beginPath();
+          ctx.ellipse(drawX + windX * 3.5, height - 6, r, r * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    };
+
+    const drawParticle = (p: Particle, t: number) => {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rotation);
+      ctx.globalAlpha = isDarkMode ? 0.88 : 0.78;
+
+      if (p.kind === 'snow') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.size > 3.2) {
+          ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.65)';
+          ctx.beginPath();
+          ctx.arc(-p.size * 0.25, -p.size * 0.25, p.size * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p.kind === 'snow_crystal') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = 'round';
+        for (let arm = 0; arm < 3; arm++) {
+          ctx.save();
+          ctx.rotate((arm * Math.PI) / 3);
+          ctx.beginPath();
+          ctx.moveTo(-p.size, 0);
+          ctx.lineTo(p.size, 0);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (p.kind === 'sakura') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size);
+        ctx.bezierCurveTo(p.size * 0.9, -p.size * 0.4, p.size * 0.7, p.size * 0.85, 0, p.size);
+        ctx.bezierCurveTo(-p.size * 0.7, p.size * 0.85, -p.size * 0.9, -p.size * 0.4, 0, -p.size);
+        ctx.fill();
+      } else if (p.kind === 'autumn') {
+        const tumble = Math.cos(t * 0.055 + p.phase);
+        ctx.scale(Math.max(0.35, Math.abs(tumble)), 1);
+
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = isDarkMode ? 'rgba(69, 26, 3, 0.45)' : 'rgba(69, 26, 3, 0.35)';
+        ctx.lineWidth = Math.max(0.8, p.size * 0.04);
+
+        const shape = p.leafShape || 'maple';
+        ctx.beginPath();
+
+        if (shape === 'maple') {
+          const s = p.size * 0.65;
+          ctx.moveTo(0, -s * 1.15);
+          ctx.lineTo(s * 0.28, -s * 0.55);
+          ctx.lineTo(s * 0.95, -s * 0.72);
+          ctx.lineTo(s * 0.68, -s * 0.12);
+          ctx.lineTo(s * 1.12, s * 0.18);
+          ctx.lineTo(s * 0.42, s * 0.42);
+          ctx.lineTo(s * 0.22, s * 0.25);
+          ctx.lineTo(0, s * 0.75);
+          ctx.lineTo(-s * 0.22, s * 0.25);
+          ctx.lineTo(-s * 0.42, s * 0.42);
+          ctx.lineTo(-s * 1.12, s * 0.18);
+          ctx.lineTo(-s * 0.68, -s * 0.12);
+          ctx.lineTo(-s * 0.95, -s * 0.72);
+          ctx.lineTo(-s * 0.28, -s * 0.55);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, s * 0.72);
+          ctx.lineTo(0, -s * 0.85);
+          ctx.moveTo(0, -s * 0.1);
+          ctx.lineTo(s * 0.72, -s * 0.52);
+          ctx.moveTo(0, -s * 0.1);
+          ctx.lineTo(-s * 0.72, -s * 0.52);
+          ctx.stroke();
+        } else if (shape === 'oak') {
+          const s = p.size * 0.62;
+          ctx.moveTo(0, -s * 1.1);
+          ctx.bezierCurveTo(s * 0.55, -s * 1.05, s * 0.75, -s * 0.55, s * 0.42, -s * 0.35);
+          ctx.bezierCurveTo(s * 0.95, -s * 0.25, s * 0.95, s * 0.25, s * 0.38, s * 0.32);
+          ctx.bezierCurveTo(s * 0.7, s * 0.55, s * 0.45, s * 0.92, 0, s * 0.85);
+          ctx.bezierCurveTo(-s * 0.45, s * 0.92, -s * 0.7, s * 0.55, -s * 0.38, s * 0.32);
+          ctx.bezierCurveTo(-s * 0.95, s * 0.25, -s * 0.95, -s * 0.25, -s * 0.42, -s * 0.35);
+          ctx.bezierCurveTo(-s * 0.75, -s * 0.55, -s * 0.55, -s * 1.05, 0, -s * 1.1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, s * 0.82);
+          ctx.lineTo(0, -s * 0.9);
+          ctx.stroke();
+        } else if (shape === 'birch') {
+          const s = p.size * 0.65;
+          ctx.moveTo(0, -s * 1.15);
+          ctx.quadraticCurveTo(s * 0.95, -s * 0.25, s * 0.55, s * 0.65);
+          ctx.quadraticCurveTo(s * 0.2, s * 0.9, 0, s * 0.72);
+          ctx.quadraticCurveTo(-s * 0.2, s * 0.9, -s * 0.55, s * 0.65);
+          ctx.quadraticCurveTo(-s * 0.95, -s * 0.25, 0, -s * 1.15);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, s * 0.7);
+          ctx.lineTo(0, -s * 0.95);
+          ctx.stroke();
+        } else {
+          const s = p.size * 0.65;
+          ctx.moveTo(0, -s * 1.2);
+          ctx.bezierCurveTo(s * 0.65, -s * 0.45, s * 0.6, s * 0.45, 0, s * 0.85);
+          ctx.bezierCurveTo(-s * 0.6, s * 0.45, -s * 0.65, -s * 0.45, 0, -s * 1.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(0, s * 0.82);
+          ctx.lineTo(0, -s * 1.0);
+          ctx.stroke();
+        }
+
+        // Kleiner Stiel am unteren Ende
+        ctx.strokeStyle = isDarkMode ? '#92400e' : '#78350f';
+        ctx.lineWidth = Math.max(1.2, p.size * 0.06);
+        ctx.beginPath();
+        ctx.moveTo(0, p.size * 0.45);
+        ctx.lineTo(0, p.size * 0.78);
+        ctx.stroke();
+      } else if (p.kind === 'carnival') {
+        const flip = Math.cos(t * 0.09 + p.phase);
+        ctx.scale(1, Math.max(0.22, Math.abs(flip)));
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size * 0.65, -p.size * 0.32, p.size * 1.3, p.size * 0.64);
+      } else if (p.kind === 'carnival_hat') {
+        const s = p.size;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -s);
+        ctx.lineTo(s * 0.72, s * 0.55);
+        ctx.lineTo(-s * 0.72, s * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = p.secondaryColor || '#facc15';
+        ctx.beginPath();
+        ctx.arc(0, -s, s * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-s * 0.76, s * 0.42, s * 1.52, s * 0.22);
+      } else if (p.kind === 'summer_night') {
+        const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 0.055 + p.phase));
+        ctx.globalAlpha = pulse * (isDarkMode ? 0.95 : 0.75);
+        const glowRadius = p.size * 3.4;
+        const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, glowRadius);
+        grad.addColorStop(0, p.color);
+        grad.addColorStop(0.35, isDarkMode ? 'rgba(190, 242, 100, 0.45)' : 'rgba(101, 163, 13, 0.35)');
+        grad.addColorStop(1, 'rgba(190, 242, 100, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'summer_day') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(-p.size * 0.28, -p.size * 0.28, p.size * 0.42, Math.PI * 1.05, Math.PI * 1.55);
+        ctx.stroke();
+      } else if (p.kind === 'bokeh') {
+        const twinkle = 0.6 + 0.4 * Math.sin(t * 0.04 + p.phase);
+        ctx.globalAlpha = twinkle;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'hat') {
+        const s = p.size;
+        const wobble = Math.sin(t * 0.06 + p.phase) * 0.16;
+        ctx.rotate(wobble);
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.9);
+        ctx.lineTo(s * 0.72, s * 0.45);
+        ctx.lineTo(-s * 0.72, s * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = isDarkMode ? '#f8fafc' : '#e2e8f0';
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.78, s * 0.34, s * 1.56, s * 0.3, s * 0.14);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.92, s * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'bell') {
+        const s = p.size;
+        const ringAngle = Math.sin(t * 0.1 + p.phase) * 0.32;
+        ctx.rotate(ringAngle);
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.2, s * 0.48, Math.PI, 0);
+        ctx.lineTo(s * 0.65, s * 0.45);
+        ctx.lineTo(-s * 0.65, s * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ca8a04';
+        ctx.beginPath();
+        ctx.arc(0, s * 0.52, s * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'branch') {
+        const s = p.size;
+        const sway = Math.sin(t * 0.05 + p.phase) * 0.15;
+        ctx.rotate(sway);
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.7, s * 0.3);
+        ctx.lineTo(s * 0.7, -s * 0.3);
+        ctx.stroke();
+        ctx.lineWidth = 1.4;
+        for (let k = -2; k <= 2; k++) {
+          const bx = k * s * 0.22;
+          const by = -k * s * 0.09;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx - s * 0.18, by - s * 0.32);
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + s * 0.14, by + s * 0.32);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(0, 0, s * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'star') {
+        const s = p.size * 0.8;
+        const twinkle = 0.45 + 0.55 * Math.sin(t * 0.1 + p.phase);
+        ctx.globalAlpha = twinkle;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        for (let i = 0; i < 4; i++) {
+          const a = (i * Math.PI) / 2;
+          ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s);
+          ctx.lineTo(Math.cos(a + Math.PI / 4) * (s * 0.32), Math.sin(a + Math.PI / 4) * (s * 0.32));
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'golddust') {
+        const fade = Math.max(0, 1 - p.life / p.maxLife);
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'mist') {
+        ctx.globalAlpha = isDarkMode ? 0.1 : 0.075;
+        const grad = ctx.createRadialGradient(0, 0, p.size * 0.1, 0, 0, p.size);
+        grad.addColorStop(0, isDarkMode ? '#94a3b8' : '#64748b');
+        grad.addColorStop(1, 'rgba(148, 163, 184, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'bat') {
+        const s = p.size;
+        const flap = Math.sin(t * 0.22 + p.phase) * s * 0.42;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-s * 0.55, -s * 0.5 + flap, -s, flap * 0.6);
+        ctx.quadraticCurveTo(-s * 0.45, s * 0.28, 0, s * 0.2);
+        ctx.quadraticCurveTo(s * 0.45, s * 0.28, s, flap * 0.6);
+        ctx.quadraticCurveTo(s * 0.55, -s * 0.5 + flap, 0, 0);
+        ctx.fill();
+      } else if (p.kind === 'pumpkin') {
+        const s = p.size * 0.72;
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(-s * 0.12, -s * 1.05, s * 0.24, s * 0.35);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, s, s * 0.78, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.42, -s * 0.2);
+        ctx.lineTo(-s * 0.22, -s * 0.05);
+        ctx.lineTo(-s * 0.5, -s * 0.02);
+        ctx.closePath();
+        ctx.moveTo(s * 0.42, -s * 0.2);
+        ctx.lineTo(s * 0.22, -s * 0.05);
+        ctx.lineTo(s * 0.5, -s * 0.02);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'rocket') {
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo((p.prevX - p.x) * 2.4, (p.prevY - p.y) * 2.4);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'spark') {
+        const fade = Math.max(0, 1 - p.life / p.maxLife);
+        ctx.globalAlpha = fade;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo((p.prevX - p.x) * 2.1, (p.prevY - p.y) * 2.1);
+        ctx.stroke();
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'rain_splash') {
+        const progress = Math.min(1, p.life / p.maxLife);
+        const radius = p.size + progress * (isMobile ? 22 : 34);
+        ctx.globalAlpha = Math.max(0, (1 - progress) * (isDarkMode ? 0.65 : 0.45));
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, radius, radius * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    };
+
+    const render = (nowTs: number) => {
+      const dt = Math.min(2.5, Math.max(0.5, (nowTs - lastTs) / 16.667));
+      lastTs = nowTs;
+      tick += dt;
+
+      ctx.clearRect(0, 0, width, height);
+
+      if (auroraActive) {
+        drawAurora(tick);
+      }
+      if (rainActive) {
+        drawRainOverlay(tick);
+      }
+      drawSummerDayHeatShimmer(tick);
+
+      if (theme === 'fireworks') {
+        autoFireworkTimer += dt;
+        const interval = isMobile ? 75 : 52;
+        if (autoFireworkTimer >= interval) {
+          autoFireworkTimer = 0;
+          particles.push(spawnParticle(undefined, undefined, 'rocket'));
+        }
+      }
+
+      while (burstQueueRef.current.length > 0) {
+        const burst = burstQueueRef.current.shift()!;
+        if (rainActive) {
+          particles.push({
+            x: burst.x,
+            y: burst.y,
+            prevX: burst.x,
+            prevY: burst.y,
+            vx: 0,
+            vy: 0,
+            size: 4,
+            depth: 1,
+            rotation: 0,
+            vRot: 0,
+            phase: 0,
+            color: isDarkMode ? 'rgba(186, 230, 253, 0.7)' : 'rgba(30, 64, 175, 0.5)',
+            kind: 'rain_splash',
+            life: 0,
+            maxLife: 28,
+          });
+        }
+        if (burst.theme === 'fireworks') {
+          spawnFireworkExplosion(burst.x, burst.y);
+        } else if (burst.theme === 'christmas') {
+          const count = isMobile ? 12 : 20;
+          for (let i = 0; i < count; i++) {
+            particles.push(spawnParticle(burst.x, burst.y, 'golddust'));
+          }
+        } else if (burst.theme !== 'none') {
+          // Lokaler Impuls + kleiner Partikel-Impuls für andere Themes
+          for (const p of particles) {
+            const dx = p.x - burst.x;
+            const dy = p.y - burst.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0 && dist < 150) {
+              const force = (150 - dist) / 150;
+              p.x += (dx / dist) * force * 24;
+              p.y += (dy / dist) * force * 24;
+            }
+          }
+          if (burst.theme === 'summer_day' || burst.theme === 'snow' || burst.theme === 'carnival' || burst.theme === 'sakura') {
+            const extra = isMobile ? 4 : 7;
+            for (let i = 0; i < extra; i++) {
+              particles.push(
+                spawnParticle(
+                  burst.x + (Math.random() - 0.5) * 32,
+                  burst.y + (Math.random() - 0.5) * 32,
+                  burst.theme
+                )
+              );
+            }
+          }
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.prevX = p.x;
+        p.prevY = p.y;
+        p.life += dt;
+
+        if (p.kind === 'rocket') {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 0.045 * dt;
+          if (p.y <= (p.targetY ?? height * 0.25) || p.vy >= -0.8) {
+            const expX = p.x;
+            const expY = p.y;
+            const expColor = p.color;
+            particles.splice(i, 1);
+            spawnFireworkExplosion(expX, expY, expColor);
+            continue;
+          }
+          drawParticle(p, tick);
+          continue;
+        }
+
+        if (p.kind === 'spark') {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.985;
+          p.vy += 0.055 * dt;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+        } else if (p.kind === 'golddust') {
+          p.x += p.vx * dt + Math.sin(tick * 0.08 + p.phase) * 0.35;
+          p.y += p.vy * dt;
+          p.vx *= 0.97;
+          p.vy += 0.025 * dt;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+        } else if (p.kind === 'rain_splash') {
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+        } else {
+          const swayFactor = p.kind === 'mist' ? 0.05 : p.kind === 'bokeh' ? 0.12 : 0.35;
+          p.x += (p.vx + Math.sin(tick * 0.02 + p.phase) * swayFactor) * dt;
+          p.y += p.vy * dt;
+          p.rotation += p.vRot * dt;
+
+          if (pointerRef.current.active && p.kind !== 'mist' && p.kind !== 'bokeh') {
+            const dx = p.x - pointerRef.current.x;
+            const dy = p.y - pointerRef.current.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0 && dist < 110) {
+              const force = (110 - dist) / 110;
+              p.x += (dx / dist) * force * 2.2 * dt;
+              p.y += (dy / dist) * force * 2.2 * dt;
+            }
+          }
+
+          if (p.y > height + 45) {
+            p.y = -30;
+            p.x = Math.random() * width;
+          } else if (p.y < -65) {
+            p.y = height + 30;
+            p.x = Math.random() * width;
+          }
+          if (p.x > width + 70) p.x = -55;
+          if (p.x < -70) p.x = width + 55;
+        }
+
+        drawParticle(p, tick);
+      }
+
+      const maxParticles = isMobile ? 85 : 185;
+      if (particles.length > maxParticles) {
+        particles.splice(0, particles.length - maxParticles);
+      }
+
+      animId = window.requestAnimationFrame(render);
+    };
+
+    animId = window.requestAnimationFrame(render);
+
+    const onMotionChange = () => {
+      if (motionQuery?.matches) {
+        window.cancelAnimationFrame(animId);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    };
+    motionQuery?.addEventListener?.('change', onMotionChange);
+
+    return () => {
+      window.cancelAnimationFrame(animId);
+      window.removeEventListener('resize', resize);
+      motionQuery?.removeEventListener?.('change', onMotionChange);
+    };
+  }, [theme, auroraActive, rainActive, isDarkMode, enabled]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-[35] select-none"
+    />
+  );
+};

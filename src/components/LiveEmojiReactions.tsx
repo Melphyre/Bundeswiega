@@ -1,8 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../../supabaseClient';
+import { LOGO_URL } from '../constants';
 
-export const LIVE_EMOJI_OPTIONS = ['🔥', '👑', '🍺', '👏', '😱', '😂', '🎯', '⚖️'] as const;
+export const LOGO_REACTION_KEY = 'logo' as const;
+
+export interface LiveEmojiOption {
+  key: string;
+  label: string;
+  type: 'emoji' | 'image';
+  emoji?: string;
+  imageUrl?: string;
+}
+
+export const LIVE_EMOJI_OPTIONS: ReadonlyArray<LiveEmojiOption> = [
+  { key: '🔥', label: 'Feuer', type: 'emoji', emoji: '🔥' },
+  { key: '👑', label: 'Krone', type: 'emoji', emoji: '👑' },
+  { key: '🍺', label: 'Bier', type: 'emoji', emoji: '🍺' },
+  { key: '👏', label: 'Applaus', type: 'emoji', emoji: '👏' },
+  { key: '😱', label: 'Schock', type: 'emoji', emoji: '😱' },
+  { key: '😂', label: 'Lachen', type: 'emoji', emoji: '😂' },
+  { key: '🎯', label: 'Volltreffer', type: 'emoji', emoji: '🎯' },
+  { key: '⚖️', label: 'Waage', type: 'emoji', emoji: '⚖️' },
+  { key: LOGO_REACTION_KEY, label: 'Logo', type: 'image', imageUrl: LOGO_URL }
+];
+
 export const INGAME_EMOJIS_STORAGE_KEY = 'ingame_emojis_enabled';
 
 const MAX_EMOJIS_PER_SECOND = 3;
@@ -12,6 +34,7 @@ const MAX_CONCURRENT_REACTIONS = 45;
 export interface LiveEmojiReactionItem {
   id: number;
   emoji: string;
+  type?: 'emoji' | 'image';
   xStart: number;
 }
 
@@ -55,7 +78,7 @@ export function useLiveEmojiReactions({
   useEffect(() => {
     emojisEnabledRef.current = emojisEnabled;
     if (!emojisEnabled) {
-      // Clear any currently flying emojis when muted
+      // Clear any currently flying emojis (inkl. Logo-Reactions) when muted
       activeTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
       activeTimersRef.current.clear();
       setReactions([]);
@@ -79,10 +102,17 @@ export function useLiveEmojiReactions({
       const id = typeof payload.id === 'number' ? payload.id : Math.random();
       const rawX = typeof payload.xStart === 'number' ? payload.xStart : 50;
       const xStart = Math.max(8, Math.min(86, rawX));
+      const reactionType: 'emoji' | 'image' =
+        payload.type === 'image' || payload.emoji === LOGO_REACTION_KEY
+          ? 'image'
+          : 'emoji';
 
       setReactions((prev) => {
         if (prev.some((r) => r.id === id)) return prev;
-        const next = [...prev, { id, emoji: payload.emoji as string, xStart }];
+        const next = [
+          ...prev,
+          { id, emoji: payload.emoji as string, type: reactionType, xStart }
+        ];
         return next.length > MAX_CONCURRENT_REACTIONS
           ? next.slice(next.length - MAX_CONCURRENT_REACTIONS)
           : next;
@@ -131,7 +161,7 @@ export function useLiveEmojiReactions({
     };
   }, [gameId, spawnReaction]);
 
-  const sendEmojiReaction = useCallback((emoji: string) => {
+  const sendEmojiReaction = useCallback((reactionKey: string) => {
     const channel = channelRef.current;
     if (!channel) return;
 
@@ -153,9 +183,16 @@ export function useLiveEmojiReactions({
     recentClicks.push(now);
     clickTimestampsRef.current = recentClicks;
 
+    const matchedOption = LIVE_EMOJI_OPTIONS.find((opt) => opt.key === reactionKey);
+    const reactionType: 'emoji' | 'image' =
+      matchedOption?.type === 'image' || reactionKey === LOGO_REACTION_KEY
+        ? 'image'
+        : 'emoji';
+
     const randomPercentage = Math.round((10 + Math.random() * 75) * 10) / 10;
     const payload: LiveEmojiReactionItem = {
-      emoji,
+      emoji: reactionKey,
+      type: reactionType,
       id: Math.random(),
       xStart: randomPercentage
     };
@@ -191,16 +228,35 @@ export const LiveEmojiOverlay: React.FC<LiveEmojiOverlayProps> = ({
       className="fixed top-0 bottom-0 right-0 w-1/2 pointer-events-none z-[1100] overflow-hidden select-none"
       aria-hidden="true"
     >
-      {reactions.map((item) => (
-        <span
-          key={item.id}
-          onAnimationEnd={() => onComplete(item.id)}
-          style={{ left: `${item.xStart}%` }}
-          className="live-emoji-float text-3xl sm:text-4xl leading-none"
-        >
-          {item.emoji}
-        </span>
-      ))}
+      {reactions.map((item) => {
+        const option = LIVE_EMOJI_OPTIONS.find((opt) => opt.key === item.emoji);
+        const isImage =
+          item.type === 'image' ||
+          item.emoji === LOGO_REACTION_KEY ||
+          option?.type === 'image';
+        const imageSrc = option?.imageUrl || LOGO_URL;
+
+        return (
+          <span
+            key={item.id}
+            onAnimationEnd={() => onComplete(item.id)}
+            style={{ left: `${item.xStart}%` }}
+            className="live-emoji-float inline-flex items-center justify-center text-3xl sm:text-4xl leading-none"
+          >
+            {isImage ? (
+              <img
+                src={imageSrc}
+                alt={option?.label || 'Logo'}
+                draggable={false}
+                decoding="async"
+                className="w-9 h-9 sm:w-11 sm:h-11 object-contain rounded-xl select-none pointer-events-none"
+              />
+            ) : (
+              item.emoji
+            )}
+          </span>
+        );
+      })}
     </div>
   );
 };
@@ -219,22 +275,32 @@ export const LiveEmojiBar: React.FC<LiveEmojiBarProps> = ({
   return (
     <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1060] max-w-[95vw] pb-safe">
       <div
-        className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-2xl border backdrop-blur-md shadow-2xl transition-all ${
+        className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-2xl border backdrop-blur-md shadow-2xl transition-all overflow-x-auto ${
           darkMode
             ? 'bg-gray-900/65 border-white/15 text-white'
             : 'bg-white/75 border-gray-300/60 text-gray-900'
         } ${rateLimited ? 'ring-2 ring-amber-400/60' : ''}`}
       >
-        {LIVE_EMOJI_OPTIONS.map((emoji) => (
+        {LIVE_EMOJI_OPTIONS.map((option) => (
           <button
-            key={emoji}
+            key={option.key}
             type="button"
-            onClick={() => onSend(emoji)}
-            aria-label={`Reaktion ${emoji} senden`}
-            title={`Reaktion ${emoji} senden`}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-xl sm:text-2xl cursor-pointer transition-transform duration-150 hover:scale-125 active:scale-90 hover:bg-white/10"
+            onClick={() => onSend(option.key)}
+            aria-label={`Reaktion ${option.label} senden`}
+            title={`Reaktion ${option.label} senden`}
+            className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl flex items-center justify-center text-lg sm:text-2xl cursor-pointer transition-transform duration-150 hover:scale-125 active:scale-90 hover:bg-white/10"
           >
-            <span>{emoji}</span>
+            {option.type === 'image' && option.imageUrl ? (
+              <img
+                src={option.imageUrl}
+                alt={option.label}
+                draggable={false}
+                decoding="async"
+                className="w-6 h-6 sm:w-7 sm:h-7 object-contain rounded-lg select-none pointer-events-none"
+              />
+            ) : (
+              <span>{option.emoji || option.key}</span>
+            )}
           </button>
         ))}
       </div>

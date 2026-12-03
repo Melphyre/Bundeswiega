@@ -2241,28 +2241,28 @@ html, body {
   0% {
     bottom: 20px;
     opacity: 0;
-    transform: translateX(0px) scale(0.7);
+    transform: translate3d(0px, 0, 0) scale(0.7);
   }
   12% {
     opacity: 1;
-    transform: translateX(-14px) scale(1.1);
+    transform: translate3d(-14px, 0, 0) scale(1.1);
   }
   35% {
     opacity: 1;
-    transform: translateX(18px) scale(1);
+    transform: translate3d(18px, 0, 0) scale(1);
   }
   60% {
     opacity: 0.95;
-    transform: translateX(-16px) scale(1.04);
+    transform: translate3d(-16px, 0, 0) scale(1.04);
   }
   82% {
     opacity: 0.65;
-    transform: translateX(12px) scale(0.96);
+    transform: translate3d(12px, 0, 0) scale(0.96);
   }
   100% {
     bottom: 80%;
     opacity: 0;
-    transform: translateX(-6px) scale(0.85);
+    transform: translate3d(-6px, 0, 0) scale(0.85);
   }
 }
 
@@ -2270,6 +2270,7 @@ html, body {
   position: absolute;
   bottom: 20px;
   will-change: bottom, transform, opacity;
+  backface-visibility: hidden;
   animation: liveEmojiFloatWave 2.5s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
 }

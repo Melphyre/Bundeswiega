@@ -58,6 +58,14 @@ import { ShareModal } from './src/components/ShareModal';
 import { StartPlayerDrawModal } from './src/components/StartPlayerDrawModal';
 import { AdminTitlesModal } from './src/components/AdminTitlesModal';
 import { calculateLevelFromXp, calculateGameXp, getTitleForLevel, xpForLevel } from './src/utils/levelSystem';
+import {
+  ACHIEVEMENT_DUPLICATE_WINDOW_MS,
+  areAchievementAndGameModesCompatible,
+  formatAchievementDate,
+  getAchievementTimestampMs,
+  groundAndDeduplicatePlayerAchievements,
+  resolveCanonicalAchievementId
+} from './src/utils/achievementGrounding';
 import TitleUnlockToast from './src/components/TitleUnlockToast';
 import { getUnlockedTitles, PlayerTitle } from './src/constants/titlesConfig';
 import { PlayerNameTag } from './src/components/PlayerNameTag';
@@ -121,6 +129,10 @@ import {
   selectRewardEffect,
   getEffectByCode
 } from './src/constants/worldOfWiegenEffects';
+import { SeasonalBackgroundCanvas } from './src/components/SeasonalBackgroundCanvas';
+import { AdminSeasonalControl } from './src/components/AdminSeasonalControl';
+import { resolveSeasonalState } from './src/utils/seasonalResolver';
+import { AuroraOverride, RainOverride, SeasonalThemeOverride } from './src/types/seasonal';
 
 export const BUTTON_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/click-on-mouse.wav";
 export const WOW_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/Wow%21%5B1%5D.mp3";
@@ -1239,19 +1251,39 @@ const App: React.FC = () => {
 
   // Lädt alle Spielergebnisse inklusive der über teamwiegen_players verknüpften Spiele
   const fetchUserGamesWithTeamwiegen = async (userId: string) => {
-    let combinedResults: any[] = [];
-    try {
-      const { data: directResults, error: dirErr } = await supabase
-        .from('game_results')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+    const combinedResults: any[] = [];
+    const existingIds = new Set<string>();
 
-      if (dirErr) {
-        console.warn('game_results direct query warning:', dirErr.message || dirErr);
+    const addResultRow = (row: any, extra?: Record<string, any>) => {
+      if (!row) return;
+      const rowId = row.id !== undefined && row.id !== null ? String(row.id) : null;
+      if (rowId) {
+        if (existingIds.has(rowId)) return;
+        existingIds.add(rowId);
       }
-      if (Array.isArray(directResults)) {
-        combinedResults = [...directResults];
+      combinedResults.push(extra ? { ...row, ...extra } : row);
+    };
+
+    try {
+      const PAGE_SIZE = 1000;
+      let from = 0;
+      while (true) {
+        const { data: directResults, error: dirErr } = await supabase
+          .from('game_results')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (dirErr) {
+          console.warn('game_results direct query warning:', dirErr.message || dirErr);
+          break;
+        }
+        if (!Array.isArray(directResults) || directResults.length === 0) break;
+        directResults.forEach(r => addResultRow(r));
+        if (directResults.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
       }
     } catch (e) {
       console.warn('direct game_results fetch error:', e);
@@ -1261,32 +1293,32 @@ const App: React.FC = () => {
       const { data: teamPlayers, error: tpErr } = await supabase
         .from('teamwiegen_players')
         .select('game_id')
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .range(0, 9999);
 
       if (tpErr) {
         console.warn('teamwiegen_players query warning:', tpErr.message || tpErr);
       }
 
-      const teamGameIds = (teamPlayers || []).map((t: any) => t.game_id).filter(Boolean);
+      const teamGameIds = Array.from(
+        new Set((teamPlayers || []).map((t: any) => t.game_id).filter(Boolean))
+      );
       if (teamGameIds.length > 0) {
-        const { data: teamGames, error: tgErr } = await supabase
-          .from('game_results')
-          .select('*')
-          .in('id', teamGameIds);
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < teamGameIds.length; i += CHUNK_SIZE) {
+          const chunk = teamGameIds.slice(i, i + CHUNK_SIZE);
+          const { data: teamGames, error: tgErr } = await supabase
+            .from('game_results')
+            .select('*')
+            .in('id', chunk);
 
-        if (tgErr) {
-          console.warn('teamGames fetch warning:', tgErr.message || tgErr);
-        }
+          if (tgErr) {
+            console.warn('teamGames fetch warning:', tgErr.message || tgErr);
+          }
 
-        if (Array.isArray(teamGames) && teamGames.length > 0) {
-          const existingIds = new Set(combinedResults.map(r => r.id));
-          for (const tg of teamGames) {
-            if (!existingIds.has(tg.id)) {
-              combinedResults.push({
-                ...tg,
-                is_team_player: true
-              });
-              existingIds.add(tg.id);
+          if (Array.isArray(teamGames) && teamGames.length > 0) {
+            for (const tg of teamGames) {
+              addResultRow(tg, { is_team_player: true });
             }
           }
         }
@@ -1302,6 +1334,43 @@ const App: React.FC = () => {
     });
 
     return combinedResults;
+  };
+
+  const fetchUserAchievementsPaginated = async (userId: string) => {
+    const PAGE_SIZE = 1000;
+    const allAchRows: any[] = [];
+    const seenIds = new Set<string>();
+    const addAchRow = (row: any) => {
+      if (!row) return;
+      const rowId = row.id !== undefined && row.id !== null ? String(row.id) : null;
+      if (rowId) {
+        if (seenIds.has(rowId)) return;
+        seenIds.add(rowId);
+      }
+      allAchRows.push(row);
+    };
+
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('achievements')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error) {
+        console.warn('fetchUserAchievementsPaginated warning:', error.message || error);
+        break;
+      }
+      if (!data || data.length === 0) break;
+      data.forEach(addAchRow);
+      if (data.length < PAGE_SIZE) break;
+      from += PAGE_SIZE;
+    }
+
+    return allAchRows;
   };
 
   const loadProfileStats = async (targetUserId?: string) => {
@@ -1334,9 +1403,13 @@ const App: React.FC = () => {
       // Versuche primär über das sichere Serverless-Backend abzufragen
       const serverData = await fetchServerProfileData(currentUserId);
       if (serverData && serverData.gameResults) {
+        const dedupedServerAchs = groundAndDeduplicatePlayerAchievements(
+          serverData.achievements || [],
+          serverData.gameResults || []
+        );
         const stats = calculateUserModeStats(
           serverData.gameResults,
-          serverData.achievements || [],
+          dedupedServerAchs,
           currentUserId,
           'alle'
         );
@@ -1357,20 +1430,15 @@ const App: React.FC = () => {
     }
 
     try {
-      const results = await fetchUserGamesWithTeamwiegen(currentUserId);
-
-      const { count: achCount, error: achErr } = await supabase
-        .from('achievements')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', currentUserId);
-
-      if (achErr) {
-        console.warn('loadProfileStats achievements count warning:', achErr.message || achErr);
-      }
+      const [results, rawAchs] = await Promise.all([
+        fetchUserGamesWithTeamwiegen(currentUserId),
+        fetchUserAchievementsPaginated(currentUserId)
+      ]);
+      const dedupedAchs = groundAndDeduplicatePlayerAchievements(rawAchs || [], results || []);
 
       const stats = calculateUserModeStats(
         results || [],
-        [],
+        dedupedAchs,
         currentUserId,
         'alle'
       );
@@ -1379,7 +1447,7 @@ const App: React.FC = () => {
         gamesPlayed: stats.gamesPlayed,
         totalSchnaepse: stats.totalSchnaepse,
         bestAvg: stats.bestAvg,
-        achievementsCount: achCount || stats.achievementsCount,
+        achievementsCount: dedupedAchs.length,
         level: userLevel || 1,
         xp: userXp || 0
       });
@@ -1408,11 +1476,11 @@ const App: React.FC = () => {
     await loadUserProfile(currentUserId);
 
     try {
-      // Versuche primär über das sichere Serverless-Backend abzufragen
+      // Versuche primär über das sichere Serverless-Backend abzufragen (nur wenn es tatsächlich Arrays liefert)
       const serverData = await fetchServerProfileData(currentUserId);
-      if (serverData) {
-        setMyGameData(Array.isArray(serverData.gameResults) ? serverData.gameResults : []);
-        setMyAchievementsData(Array.isArray(serverData.achievements) ? serverData.achievements : []);
+      if (serverData && Array.isArray(serverData.gameResults) && Array.isArray(serverData.achievements)) {
+        setMyGameData(serverData.gameResults);
+        setMyAchievementsData(serverData.achievements);
         return;
       }
     } catch (apiErr) {
@@ -1420,19 +1488,12 @@ const App: React.FC = () => {
     }
 
     try {
-      const resData = await fetchUserGamesWithTeamwiegen(currentUserId);
+      const [resData, allAchRows] = await Promise.all([
+        fetchUserGamesWithTeamwiegen(currentUserId),
+        fetchUserAchievementsPaginated(currentUserId)
+      ]);
       setMyGameData(Array.isArray(resData) ? resData : []);
-
-      const { data: achData, error: achErr } = await supabase
-        .from('achievements')
-        .select('*')
-        .eq('user_id', currentUserId)
-        .order('created_at', { ascending: false });
-
-      if (achErr) {
-        console.warn('loadMyProfileData achievements warning:', achErr.message || achErr);
-      }
-      setMyAchievementsData(Array.isArray(achData) ? achData : []);
+      setMyAchievementsData(allAchRows);
     } catch (e) {
       console.error('Error loading profile data:', e);
       setMyGameData([]);
@@ -1497,21 +1558,9 @@ const App: React.FC = () => {
     }
 
     try {
-      const { data, error } = await supabase
-        .from('achievements')
-        .select('*')
-        .eq('user_id', currentUserId)
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.warn('loadMyAchievements error:', error.message);
-        setMyAchievementsData([]);
-        return;
-      }
-
-      const safeData = Array.isArray(data) ? data : [];
-      console.log('achievements geladen:', safeData.length, 'Einträge');
-      setMyAchievementsData(safeData);
+      const allAchRows = await fetchUserAchievementsPaginated(currentUserId);
+      console.log('achievements geladen:', allAchRows.length, 'Einträge');
+      setMyAchievementsData(allAchRows);
     } catch (err: any) {
       console.error('loadMyAchievements Exception:', err.message);
       setMyAchievementsData([]);
@@ -1858,8 +1907,85 @@ const App: React.FC = () => {
 
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [showAdminUsersView, setShowAdminUsersView] = useState(false);
+  const [showAdminSeasonalView, setShowAdminSeasonalView] = useState(false);
   const [darkMode, setDarkMode] = useState(true);
   const [gameState, setGameState] = useState<GameState>(GameState.START);
+
+  // Saisonale Hintergrund-Animationen (Admin-Override + automatische Datum/Uhrzeit-Auswertung)
+  const [seasonalThemeOverride, setSeasonalThemeOverride] = useState<SeasonalThemeOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_theme_override');
+      return (saved as SeasonalThemeOverride) || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [seasonalAuroraOverride, setSeasonalAuroraOverride] = useState<AuroraOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_aurora_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [seasonalRainOverride, setSeasonalRainOverride] = useState<RainOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_rain_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [seasonalEnabled, setSeasonalEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_enabled');
+      return saved !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [seasonalClock, setSeasonalClock] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setSeasonalClock(new Date());
+    }, 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_seasonal_theme_override', seasonalThemeOverride);
+    } catch {}
+  }, [seasonalThemeOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_seasonal_aurora_override', seasonalAuroraOverride);
+    } catch {}
+  }, [seasonalAuroraOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_seasonal_rain_override', seasonalRainOverride);
+    } catch {}
+  }, [seasonalRainOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_seasonal_enabled', String(seasonalEnabled));
+    } catch {}
+  }, [seasonalEnabled]);
+
+  const resolvedSeasonal = useMemo(
+    () =>
+      resolveSeasonalState(seasonalClock, {
+        theme: seasonalThemeOverride,
+        auroraOverride: seasonalAuroraOverride,
+        rainOverride: seasonalRainOverride,
+      }),
+    [seasonalClock, seasonalThemeOverride, seasonalAuroraOverride, seasonalRainOverride]
+  );
 
   // Live Spectator Mode States
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
@@ -2137,6 +2263,8 @@ const App: React.FC = () => {
   // Records States
   const [showRecords, setShowRecords] = useState(false);
   const [recordsData, setRecordsData] = useState<any[][] | null>(null);
+  const [allDbAchievements, setAllDbAchievements] = useState<any[]>([]);
+  const [allDbGameResults, setAllDbGameResults] = useState<any[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [recordsError, setRecordsError] = useState<string | null>(null);
   const [activeRecordsTab, setActiveRecordsTab] = useState<'Wiegschaften' | 'Spiele' | 'Achievements'>('Wiegschaften');
@@ -2305,6 +2433,7 @@ const App: React.FC = () => {
   const [speedPlayerName, setSpeedPlayerName] = useState('');
   const [speedUserId, setSpeedUserId] = useState<string | null>(null);
   const [speedAccountTouched, setSpeedAccountTouched] = useState<boolean>(false);
+  const [speedGuestOverride, setSpeedGuestOverride] = useState<boolean>(false);
   const [speedLevels, setSpeedLevels] = useState<string>('3');
   const [speedIsShortMode, setSpeedIsShortMode] = useState<boolean>(false);
   const [showSpeedKlassischModal, setShowSpeedKlassischModal] = useState<boolean>(false);
@@ -2793,15 +2922,18 @@ const App: React.FC = () => {
       }
 
       // 8. Automatisch als Spieler für dieses Spiel eintragen
-      const isStandardPlayer = players.some(p => p.id === effectivePlayerId);
+      const isTeamModeScan = teams.length > 0 || gameState === GameState.TEAM_NAMES;
+      const isStandardPlayer = !isTeamModeScan && players.some(p => p.id === effectivePlayerId);
       if (isStandardPlayer) {
         setPlayers(prev => prev.map(p =>
           p.id === effectivePlayerId ? {
             ...p,
             name: pName,
             userId: pUid,
+            isGuest: false,
             avatar_url: pAvatar || null,
-            imageUrl: pAvatar || null
+            imageUrl: pAvatar || null,
+            title: matchedProfile.title || undefined
           } : p
         ));
         setPlayerAccountLinks(prev => ({
@@ -2814,15 +2946,17 @@ const App: React.FC = () => {
           }
         }));
       } else {
-        setTeams(prevTeams => prevTeams.map(t => ({
-          ...t,
-          members: t.members.map(m => m.id === effectivePlayerId ? {
-            ...m,
+        setPlayers(prev => prev.map(p =>
+          p.id === effectivePlayerId ? {
+            ...p,
             name: pName,
+            userId: pUid,
+            isGuest: false,
             avatar_url: pAvatar || null,
-            imageUrl: pAvatar || null
-          } : m)
-        })));
+            imageUrl: pAvatar || null,
+            title: matchedProfile.title || undefined
+          } : p
+        ));
         setTeamMemberAccountLinks(prev => ({
           ...prev,
           [effectivePlayerId]: {
@@ -2904,6 +3038,66 @@ const App: React.FC = () => {
       });
   };
 
+  const findRegisteredUserByName = (rawName?: string | null) => {
+    const target = (rawName || '').trim().toLowerCase();
+    if (!target) return null;
+    const match = clerkUsers.find(
+      u => (u.username || '').trim().toLowerCase() === target || (u.name || '').trim().toLowerCase() === target
+    );
+    if (match) return match;
+    if (supabaseUser?.id) {
+      const currentUsername = (supabaseUser.user_metadata?.username || '').trim().toLowerCase();
+      const currentEmail = (supabaseUser.email || '').trim().toLowerCase();
+      if ((currentUsername && currentUsername === target) || (currentEmail && currentEmail === target)) {
+        return {
+          id: supabaseUser.id,
+          name: supabaseUser.user_metadata?.username || supabaseUser.email || rawName?.trim() || 'Spieler',
+          username: supabaseUser.user_metadata?.username || supabaseUser.email || 'Spieler',
+          imageUrl: supabaseUser.user_metadata?.avatar_url || '',
+          title: userTitle || '',
+          name_bg_color: userNameBgColor,
+          name_glow: userNameGlow,
+          avatar_frame: userAvatarFrame
+        } as any;
+      }
+    }
+    return null;
+  };
+
+  const isUserIdTakenByOtherSlot = (userId: string, excludePlayerId: string): boolean => {
+    if (!userId) return false;
+    if (players.some(pl => pl.id !== excludePlayerId && pl.userId === userId)) return true;
+    const otherStandard = Object.entries(playerAccountLinks).some(
+      ([pid, link]: [string, any]) => pid !== excludePlayerId && link?.userId === userId
+    );
+    if (otherStandard) return true;
+    const otherTeam = Object.entries(teamMemberAccountLinks).some(
+      ([pid, link]: [string, any]) => pid !== excludePlayerId && link?.userId === userId
+    );
+    return otherTeam;
+  };
+
+  const resolvePlayerTargetUserId = (
+    pl?: Player | null,
+    playerList: Player[] = players
+  ): string | null => {
+    if (!pl || pl.isGuest === true) return null;
+    const direct =
+      pl.userId ||
+      (pl as any).user_id ||
+      playerAccountLinks[pl.id]?.userId ||
+      teamMemberAccountLinks[pl.id]?.userId;
+    if (direct) return direct;
+
+    const matched = findRegisteredUserByName(pl.name);
+    if (!matched?.id) return null;
+    const duplicateInPlayers = playerList.some(
+      other => other.id !== pl.id && (other.userId === matched.id || playerAccountLinks[other.id]?.userId === matched.id || teamMemberAccountLinks[other.id]?.userId === matched.id)
+    );
+    if (duplicateInPlayers) return null;
+    return matched.id;
+  };
+
   const assignAccountToPlayer = (playerId: string, accountId: string) => {
     if (!accountId) return;
     const match = clerkUsers.find(u => u.id === accountId);
@@ -2913,6 +3107,7 @@ const App: React.FC = () => {
         ...p,
         name: match.name,
         userId: match.id,
+        isGuest: false,
         imageUrl: avatar,
         avatar_url: avatar,
         title: match.title,
@@ -2936,12 +3131,74 @@ const App: React.FC = () => {
   };
 
   const unlinkAccount = (playerId: string) => {
-    setPlayers(prev => prev.map(p => p.id === playerId ? { ...p, userId: undefined } : p));
+    setPlayers(prev => prev.map(p => p.id === playerId ? {
+      ...p,
+      userId: undefined,
+      isGuest: true,
+      imageUrl: null,
+      avatar_url: null,
+      title: undefined,
+      name_bg_color: undefined,
+      name_glow: undefined,
+      avatar_frame: undefined
+    } : p));
     setPlayerAccountLinks(prev => {
       const copy = { ...prev };
       delete copy[playerId];
       return copy;
     });
+  };
+
+  const handlePlayerNameInputChange = (playerId: string, newName: string) => {
+    const matched = findRegisteredUserByName(newName);
+    const canLink = Boolean(matched?.id && !isUserIdTakenByOtherSlot(matched.id, playerId));
+
+    if (canLink && matched) {
+      const avatar = matched.imageUrl || (matched as any).avatar_url || null;
+      setPlayers(prev => prev.map(p => p.id === playerId ? {
+        ...p,
+        name: newName,
+        userId: matched.id,
+        isGuest: false,
+        imageUrl: avatar,
+        avatar_url: avatar,
+        title: matched.title,
+        name_bg_color: (matched as any).name_bg_color || null,
+        name_glow: (matched as any).name_glow || null,
+        avatar_frame: (matched as any).avatar_frame || null
+      } : p));
+      setPlayerAccountLinks(prev => ({
+        ...prev,
+        [playerId]: {
+          userId: matched.id,
+          userName: matched.name,
+          imageUrl: avatar,
+          avatar_url: avatar,
+          name_bg_color: (matched as any).name_bg_color || null,
+          name_glow: (matched as any).name_glow || null,
+          avatar_frame: (matched as any).avatar_frame || null
+        }
+      }));
+    } else {
+      setPlayers(prev => prev.map(p => p.id === playerId ? {
+        ...p,
+        name: newName,
+        userId: undefined,
+        isGuest: undefined,
+        imageUrl: null,
+        avatar_url: null,
+        title: undefined,
+        name_bg_color: undefined,
+        name_glow: undefined,
+        avatar_frame: undefined
+      } : p));
+      setPlayerAccountLinks(prev => {
+        if (!prev[playerId]) return prev;
+        const copy = { ...prev };
+        delete copy[playerId];
+        return copy;
+      });
+    }
   };
 
   const assignAccountToTeamMember = (teamId: string, memberId: string, accountId: string) => {
@@ -2953,6 +3210,7 @@ const App: React.FC = () => {
         ...p,
         name: match.name,
         userId: match.id,
+        isGuest: false,
         imageUrl: avatar,
         avatar_url: avatar,
         title: match.title,
@@ -2978,7 +3236,14 @@ const App: React.FC = () => {
   const unlinkTeamMemberAccount = (memberId: string) => {
     setPlayers(prevPlayers => prevPlayers.map(p => p.id === memberId ? {
       ...p,
-      userId: undefined
+      userId: undefined,
+      isGuest: true,
+      imageUrl: null,
+      avatar_url: null,
+      title: undefined,
+      name_bg_color: undefined,
+      name_glow: undefined,
+      avatar_frame: undefined
     } : p));
     setTeamMemberAccountLinks(prev => {
       const copy = { ...prev };
@@ -2987,11 +3252,64 @@ const App: React.FC = () => {
     });
   };
 
+  const handleTeamMemberNameInputChange = (memberId: string, newName: string) => {
+    const matched = findRegisteredUserByName(newName);
+    const canLink = Boolean(matched?.id && !isUserIdTakenByOtherSlot(matched.id, memberId));
+
+    if (canLink && matched) {
+      const avatar = matched.imageUrl || (matched as any).avatar_url || null;
+      setPlayers(prev => prev.map(p => p.id === memberId ? {
+        ...p,
+        name: newName,
+        userId: matched.id,
+        isGuest: false,
+        imageUrl: avatar,
+        avatar_url: avatar,
+        title: matched.title,
+        name_bg_color: (matched as any).name_bg_color || null,
+        name_glow: (matched as any).name_glow || null,
+        avatar_frame: (matched as any).avatar_frame || null
+      } : p));
+      setTeamMemberAccountLinks(prev => ({
+        ...prev,
+        [memberId]: {
+          userId: matched.id,
+          userName: matched.name,
+          imageUrl: avatar,
+          avatar_url: avatar,
+          name_bg_color: (matched as any).name_bg_color || null,
+          name_glow: (matched as any).name_glow || null,
+          avatar_frame: (matched as any).avatar_frame || null
+        }
+      }));
+    } else {
+      setPlayers(prev => prev.map(p => p.id === memberId ? {
+        ...p,
+        name: newName,
+        userId: undefined,
+        isGuest: undefined,
+        imageUrl: null,
+        avatar_url: null,
+        title: undefined,
+        name_bg_color: undefined,
+        name_glow: undefined,
+        avatar_frame: undefined
+      } : p));
+      setTeamMemberAccountLinks(prev => {
+        if (!prev[memberId]) return prev;
+        const copy = { ...prev };
+        delete copy[memberId];
+        return copy;
+      });
+    }
+  };
+
   const assignAccountToSpeedPlayer = (accountId: string) => {
     if (!accountId) return;
     const match = clerkUsers.find(u => u.id === accountId);
     if (match) {
       setSpeedAccountTouched(true);
+      setSpeedGuestOverride(false);
       setSpeedUserId(match.id);
       setSpeedPlayerName(match.name);
     }
@@ -2999,6 +3317,7 @@ const App: React.FC = () => {
 
   const unlinkSpeedAccount = () => {
     setSpeedAccountTouched(true);
+    setSpeedGuestOverride(false);
     setSpeedUserId(null);
     setSpeedPlayerName('');
   };
@@ -3255,6 +3574,7 @@ const App: React.FC = () => {
 
         try {
           const pendingIncrements = consumePendingQuestIncrements(userId);
+          const targetNameLower = String(playerName || '').trim().toLowerCase();
           const res = await fetch('/api/users/save-game-result', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3266,18 +3586,19 @@ const App: React.FC = () => {
                 avg: Number(avg.toFixed(2)),
                 schnaepse,
                 total,
+                player_name: playerName,
                 ...extraFields
               },
               achievements: earnedAchievements
-                .filter(a => a.earnedBy?.includes(playerName))
+                .filter(a => a.earnedBy?.some(eb => String(eb || '').trim().toLowerCase() === targetNameLower))
                 .map(a => ({
                   id: a.id,
                   title: a.title,
                   description: a.description || '',
                   icon: a.icon || '',
                   rarity: a.rarity,
-                  earnedBy: a.earnedBy,
-                  earnedTogether: a.earnedTogether || false
+                  earnedBy: [playerName],
+                  earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1)
                 })),
               questStats: pendingIncrements,
               roundIncrements: pendingIncrements
@@ -3346,7 +3667,7 @@ const App: React.FC = () => {
           );
 
           for (const player of players) {
-            const targetUserId = player.userId || playerAccountLinks[player.id]?.userId;
+            const targetUserId = resolvePlayerTargetUserId(player, players);
             if (targetUserId && !accountResultsSaved.includes(targetUserId)) {
               const ranked = rankedPlayers.find(sp => sp.id === player.id);
               const avg = ranked ? ranked.avg : calculateAverageDistance(player.id, rounds);
@@ -3359,7 +3680,7 @@ const App: React.FC = () => {
                 isShortMode ? 'Standardspiel (0,33L)' : 'Standardspiel (500ml)',
                 {
                   rank,
-                  isWinner: rank === 1,
+                  isWinner: rank === 1 && !player.isDisqualified,
                   disqualified: player.isDisqualified
                 }
               );
@@ -3370,12 +3691,13 @@ const App: React.FC = () => {
         // Teamwiegen (falls Teams vorhanden sind)
         if (teams.length > 0) {
           const rankedTeams = calculateTeamCompetitionRanks(teams);
-          const allTeamUserIds = Object.values(teamMemberAccountLinks || {})
-            .map((link: any) => link?.userId)
-            .filter(Boolean);
+          const allTeamUserIds = Array.from(new Set([
+            ...Object.values(teamMemberAccountLinks || {}).map((link: any) => link?.userId),
+            ...players.map(pl => resolvePlayerTargetUserId(pl, players))
+          ])).filter(Boolean) as string[];
 
           for (const player of players) {
-            const targetUserId = player.userId || teamMemberAccountLinks[player.id]?.userId || playerAccountLinks[player.id]?.userId;
+            const targetUserId = resolvePlayerTargetUserId(player, players);
             if (targetUserId && !accountResultsSaved.includes(targetUserId)) {
               const team = teams.find(t => t.playerIds?.includes(player.id));
               if (team) {
@@ -3405,13 +3727,19 @@ const App: React.FC = () => {
       } 
       // Für Speedwiegen
       else if (gameState === GameState.SPEED_RESULT) {
-        const targetSpeedUserId = speedUserId || null;
+        const matchedByName = !speedUserId && !speedGuestOverride ? findRegisteredUserByName(speedPlayerName) : null;
+        const targetSpeedUserId = speedUserId || matchedByName?.id || null;
         if (targetSpeedUserId && !accountResultsSaved.includes(targetSpeedUserId)) {
+          const effectiveSpeedName = matchedByName?.name || speedPlayerName || 'Spieler';
+          if (!speedUserId && matchedByName?.id) {
+            setSpeedUserId(matchedByName.id);
+            setSpeedPlayerName(effectiveSpeedName);
+          }
           const { totalLevels, totalDiff, timeSec, avgDistance } = getSpeedGameMetrics();
 
           await saveForPlayer(
             targetSpeedUserId,
-            speedPlayerName || 'Spieler',
+            effectiveSpeedName,
             avgDistance,
             0,
             speedIsShortMode ? 'Speedwiegen (0,33L)' : 'Speedwiegen (500ml)',
@@ -3420,7 +3748,7 @@ const App: React.FC = () => {
               time_seconds: timeSec,
               isSpeedMode: true,
               total: totalDiff,
-              player_name: speedPlayerName || 'Spieler'
+              player_name: effectiveSpeedName
             }
           );
         }
@@ -3681,8 +4009,8 @@ const App: React.FC = () => {
               description: a.description || '',
               icon: a.icon || '',
               rarity: a.rarity,
-              earnedBy: a.earnedBy,
-              earnedTogether: a.earnedTogether || false
+              earnedBy: [p.name],
+              earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1)
             }));
 
           const pendingIncrements = resolvedUserId ? consumePendingQuestIncrements(resolvedUserId) : {};
@@ -3717,6 +4045,11 @@ const App: React.FC = () => {
             if (resolvedUserId) {
               newlySavedUserIds.add(resolvedUserId);
               setAccountResultsSaved(prev => (prev.includes(resolvedUserId) ? prev : [...prev, resolvedUserId]));
+            } else {
+              const guestItemKey = origPlayer?.id || p.id;
+              if (guestItemKey) {
+                setSavedGuestItemIds(prev => (prev.includes(guestItemKey) ? prev : [...prev, guestItemKey]));
+              }
             }
             const json = await res.json();
             if (json.xpEarned !== undefined) {
@@ -3822,6 +4155,7 @@ const App: React.FC = () => {
     clearAllPendingQuestIncrements();
     setGameState(GameState.PLAYER_COUNT);
     setResultsSaved(false);
+    setSavedGuestItemIds([]);
     setAccountResultsSaved([]);
     setRounds([]);
     setPlayers([]);
@@ -3853,6 +4187,7 @@ const App: React.FC = () => {
     clearAllPendingQuestIncrements();
     setGameState(GameState.TEAM_SETUP);
     setResultsSaved(false);
+    setSavedGuestItemIds([]);
     setAccountResultsSaved([]);
     setTeamCount(2);
     setTeamSizes({ 1: 2, 2: 2 });
@@ -3878,6 +4213,7 @@ const App: React.FC = () => {
     setSavedGuestItemIds([]);
     setAccountResultsSaved([]);
     setSpeedAccountTouched(false);
+    setSpeedGuestOverride(false);
     setSpeedPlayerName(isSignedIn && supabaseUser ? (supabaseUser.user_metadata?.username || supabaseUser.email || '') : '');
     setSpeedUserId(isSignedIn && supabaseUser ? supabaseUser.id : null);
     setSpeedLevels('3');
@@ -3902,6 +4238,9 @@ const App: React.FC = () => {
     setResultsSaved(false);
     setSavedGuestItemIds([]);
     setSpeedAccountTouched(false);
+    setSpeedGuestOverride(false);
+    setSpeedUserId(null);
+    setSpeedPlayerName('');
     setShowExitWithoutSaveConfirm(false);
     setRounds([]);
     setPlayers([]);
@@ -3928,6 +4267,7 @@ const App: React.FC = () => {
     setTournamentTableSaveState('idle');
     setTournamentTableSaveMessage('');
     setPlayerAccountLinks({});
+    setTeamMemberAccountLinks({});
     setAccountResultsSaved([]);
     if (activeGameIdRef.current) {
       abortActiveGame(activeGameIdRef.current);
@@ -3937,7 +4277,8 @@ const App: React.FC = () => {
 
   const hasGuestsInCurrentGame = (): boolean => {
     if (gameState === GameState.SPEED_RESULT) {
-      return !speedUserId;
+      const effectiveSpeedUid = speedUserId || (!speedGuestOverride ? findRegisteredUserByName(speedPlayerName)?.id : null);
+      return !effectiveSpeedUid;
     }
     if (gameState === GameState.RESULT_SCREEN) {
       // Turniertische speichern alle Teilnehmer (inkl. Gäste) automatisch über saveTournamentTableResults
@@ -3945,9 +4286,9 @@ const App: React.FC = () => {
         return false;
       }
       if (teams.length > 0) {
-        return players.some(p => !(p.userId || teamMemberAccountLinks[p.id]?.userId || playerAccountLinks[p.id]?.userId));
+        return players.some(p => !resolvePlayerTargetUserId(p, players));
       }
-      return players.some(p => !(p.userId || playerAccountLinks[p.id]?.userId));
+      return players.some(p => !resolvePlayerTargetUserId(p, players));
     }
     return false;
   };
@@ -4333,15 +4674,41 @@ const App: React.FC = () => {
     }
 
     if (effectivePlayers && effectivePlayers.length > 0) {
-      const prefilledPlayers = effectivePlayers.map((pName: string, i: number) => ({
-        id: `p${i}`,
-        name: pName,
-        startWeight: 0,
-        schnaepse: 0,
-        isDisqualified: false
-      }));
+      const nextLinks: Record<string, any> = {};
+      const prefilledPlayers = effectivePlayers.map((pName: string, i: number) => {
+        const matched = findRegisteredUserByName(pName);
+        const pid = `p${i}`;
+        const avatar = matched ? (matched.imageUrl || (matched as any).avatar_url || null) : null;
+        if (matched?.id) {
+          nextLinks[pid] = {
+            userId: matched.id,
+            userName: matched.name || pName,
+            imageUrl: avatar,
+            avatar_url: avatar,
+            name_bg_color: (matched as any).name_bg_color || null,
+            name_glow: (matched as any).name_glow || null,
+            avatar_frame: (matched as any).avatar_frame || null
+          };
+        }
+        return {
+          id: pid,
+          name: pName,
+          startWeight: 0,
+          schnaepse: 0,
+          isDisqualified: false,
+          userId: matched?.id || undefined,
+          isGuest: matched?.id ? false : undefined,
+          avatar_url: avatar,
+          imageUrl: avatar,
+          title: matched?.title || undefined,
+          name_bg_color: (matched as any)?.name_bg_color || undefined,
+          name_glow: (matched as any)?.name_glow || undefined,
+          avatar_frame: (matched as any)?.avatar_frame || undefined
+        };
+      });
       setPlayerCount(prefilledPlayers.length);
       setPlayers(prefilledPlayers);
+      setPlayerAccountLinks(nextLinks);
       setTempWeights(new Array(prefilledPlayers.length).fill(''));
       setGameState(GameState.START_WEIGHTS);
     } else {
@@ -4361,6 +4728,7 @@ const App: React.FC = () => {
       schnaepse: 0,
       isDisqualified: false,
       userId: i === 0 && isSignedIn && supabaseUser ? supabaseUser.id : undefined,
+      isGuest: i === 0 && isSignedIn && supabaseUser ? false : undefined,
       avatar_url: i === 0 ? hostAvatar : null,
       imageUrl: i === 0 ? hostAvatar : null,
       name_bg_color: i === 0 ? userNameBgColor : undefined,
@@ -4391,8 +4759,46 @@ const App: React.FC = () => {
       alert("Bitte alle Namen ausfüllen.");
       return;
     }
-    setPlayers(prev => enrichPlayersForActiveGame(prev));
-    setTempWeights(new Array(players.length).fill(''));
+    const usedIds = new Set<string>(
+      players.map(p => p.userId || playerAccountLinks[p.id]?.userId).filter(Boolean) as string[]
+    );
+    const updatedLinks: Record<string, any> = { ...playerAccountLinks };
+    const resolvedPlayers = players.map(p => {
+      if (p.isGuest === true) return p;
+      const existingUid = p.userId || updatedLinks[p.id]?.userId;
+      if (existingUid) return p;
+      const matched = findRegisteredUserByName(p.name);
+      if (matched?.id && !usedIds.has(matched.id)) {
+        usedIds.add(matched.id);
+        const avatar = matched.imageUrl || (matched as any).avatar_url || null;
+        updatedLinks[p.id] = {
+          userId: matched.id,
+          userName: matched.name,
+          imageUrl: avatar,
+          avatar_url: avatar,
+          name_bg_color: (matched as any).name_bg_color || null,
+          name_glow: (matched as any).name_glow || null,
+          avatar_frame: (matched as any).avatar_frame || null
+        };
+        return {
+          ...p,
+          name: matched.name,
+          userId: matched.id,
+          isGuest: false,
+          imageUrl: avatar,
+          avatar_url: avatar,
+          title: matched.title || p.title,
+          name_bg_color: (matched as any).name_bg_color || p.name_bg_color,
+          name_glow: (matched as any).name_glow || p.name_glow,
+          avatar_frame: (matched as any).avatar_frame || p.avatar_frame
+        };
+      }
+      return p;
+    });
+
+    setPlayerAccountLinks(updatedLinks);
+    setPlayers(enrichPlayersForActiveGame(resolvedPlayers));
+    setTempWeights(new Array(resolvedPlayers.length).fill(''));
     setGameState(GameState.START_WEIGHTS);
   };
 
@@ -4611,6 +5017,9 @@ const App: React.FC = () => {
                   existing.earnedBy.push(name);
                 }
               });
+              if (ach.earnedTogether || existing.earnedBy.length > 1) {
+                existing.earnedTogether = Boolean(existing.earnedTogether || ach.earnedTogether);
+              }
             } else {
               updated.push({ ...ach });
             }
@@ -4622,11 +5031,7 @@ const App: React.FC = () => {
         newAch.forEach(ach => {
           ach.earnedBy.forEach(name => {
             const pl = updatedPlayers.find(p => p.name === name);
-            const targetUserId = pl?.userId || (pl as any)?.user_id || (pl ? playerAccountLinks[pl.id]?.userId : null) || (
-              supabaseUser && (pl?.id === supabaseUser.id || name.trim().toLowerCase() === supabaseUser.user_metadata?.username?.trim().toLowerCase())
-                ? supabaseUser.id
-                : null
-            );
+            const targetUserId = resolvePlayerTargetUserId(pl, updatedPlayers);
             if (targetUserId) {
               if (ach.id === 'calculator') recordQuestStat(targetUserId, 'ach_kopfrechner_count', 1);
               if (ach.id === 'sharpshooter') recordQuestStat(targetUserId, 'ach_scharfschuetze_count', 1);
@@ -4656,11 +5061,7 @@ const App: React.FC = () => {
           : currentRound.targetWeight;
         const dist = typeof target === 'number' ? Math.abs(weight - target) : null;
 
-        const targetUserId = p.userId || (p as any).user_id || playerAccountLinks[p.id]?.userId || (
-          supabaseUser && (p.id === supabaseUser.id || p.name.trim().toLowerCase() === supabaseUser.user_metadata?.username?.trim().toLowerCase())
-            ? supabaseUser.id
-            : null
-        );
+        const targetUserId = resolvePlayerTargetUserId(p, updatedPlayers);
 
         if (targetUserId) {
           // 1. Volltreffer (l4_fire_animation_quest: dist === 0)
@@ -4887,22 +5288,6 @@ const App: React.FC = () => {
       if (activeGameIdRef.current) {
         finishActiveGame(activeGameIdRef.current);
       }
-      // Speedwiegen-Quests dem ausgewählten Account zuordnen (nicht pauschal dem eingeloggten Gerät)
-      const speedUid = speedUserId || null;
-      if (speedUid) {
-        try {
-          const { avgDistance, timeSec } = getSpeedGameMetrics();
-          if (avgDistance > 0 && avgDistance < 5.0) {
-            recordQuestStat(speedUid, 'speed_avg_sub5_count', 1);
-          }
-          if (timeSec > 0 && timeSec < 100) {
-            recordQuestStat(speedUid, 'speed_time_sub100_count', 1);
-          }
-          window.dispatchEvent(new Event('questProgressUpdated'));
-        } catch (speedStatErr) {
-          console.warn('Error recording speed quest stats:', speedStatErr);
-        }
-      }
       return;
     }
 
@@ -4925,6 +5310,9 @@ const App: React.FC = () => {
                     existing.earnedBy.push(name);
                   }
                 });
+                if (ach.earnedTogether || existing.earnedBy.length > 1) {
+                  existing.earnedTogether = Boolean(existing.earnedTogether || ach.earnedTogether);
+                }
               } else {
                 updated.push({ ...ach });
               }
@@ -4937,11 +5325,7 @@ const App: React.FC = () => {
           finalAch.forEach(ach => {
             ach.earnedBy.forEach(name => {
               const pl = players.find(p => p.name === name);
-              const targetUserId = pl?.userId || (pl as any)?.user_id || (pl ? playerAccountLinks[pl.id]?.userId : null) || (
-                supabaseUser && (pl?.id === supabaseUser.id || name.trim().toLowerCase() === supabaseUser.user_metadata?.username?.trim().toLowerCase())
-                  ? supabaseUser.id
-                  : null
-              );
+              const targetUserId = resolvePlayerTargetUserId(pl, players);
               if (targetUserId) {
                 if (ach.id === 'calculator') recordQuestStat(targetUserId, 'ach_kopfrechner_count', 1);
                 if (ach.id === 'sharpshooter') recordQuestStat(targetUserId, 'ach_scharfschuetze_count', 1);
@@ -5109,6 +5493,13 @@ const App: React.FC = () => {
   // Speedwiegen Handlers
   const handleSpeedSetupConfirm = () => {
     if (!speedPlayerName.trim()) { alert("Bitte Namen eingeben."); return; }
+    if (!speedUserId && !speedGuestOverride) {
+      const matched = findRegisteredUserByName(speedPlayerName);
+      if (matched?.id) {
+        setSpeedUserId(matched.id);
+        setSpeedPlayerName(matched.name);
+      }
+    }
     const lastLevel = parseInt(speedLevels);
     setSpeedTargets(prev => ({ ...prev, [lastLevel]: 'leer' }));
     setSpeedEmptyGuess(null);
@@ -5118,22 +5509,24 @@ const App: React.FC = () => {
     setGameState(GameState.SPEED_CONFIG);
   };
 
-  const startSpeedCountdown = () => {
+  const startSpeedCountdown = (overrideUserId?: string | null, overridePlayerName?: string) => {
+    const effectiveUid = overrideUserId !== undefined ? overrideUserId : speedUserId;
+    const effectiveName = overridePlayerName !== undefined ? overridePlayerName : speedPlayerName;
     setGameState(GameState.SPEED_COUNTDOWN);
     setSpeedCountdown(3);
 
     // Live-Spiel für Speedwiegen in active_games registrieren
     if (supabaseUser?.id) {
       const modeName = speedIsShortMode ? 'Speedwiegen (0,33L)' : 'Speedwiegen (500ml)';
-      const speedAvatar = getPlayerAvatarUrl(speedUserId || undefined) || getPlayerAvatarUrl(speedPlayerName) || null;
+      const speedAvatar = getPlayerAvatarUrl(effectiveUid || undefined) || getPlayerAvatarUrl(effectiveName) || null;
       createActiveGame({
         hostUserId: supabaseUser.id,
         gameMode: modeName,
         currentRound: 1,
         players: [{
           id: 'speed_1',
-          name: speedPlayerName || 'Gast',
-          userId: speedUserId || undefined,
+          name: effectiveName || 'Gast',
+          userId: effectiveUid || undefined,
           avatar_url: speedAvatar,
           imageUrl: speedAvatar
         }],
@@ -5142,7 +5535,7 @@ const App: React.FC = () => {
           speedTargets,
           speedResults: {},
           speedIsShortMode,
-          speedPlayerName,
+          speedPlayerName: effectiveName,
           speedPlayerAvatar: speedAvatar
         }
       }).then(newId => {
@@ -5200,6 +5593,14 @@ const App: React.FC = () => {
     const actualVal = parseInt(emptyWeightActual) || 0;
     const leerDiff = Math.abs(guessVal - actualVal);
 
+    const matchedByName = !speedUserId && !speedGuestOverride ? findRegisteredUserByName(speedPlayerName) : null;
+    const effectiveSpeedUserId = speedUserId || matchedByName?.id || null;
+    const effectiveSpeedName = matchedByName?.name || speedPlayerName || 'Gast';
+    if (!speedUserId && matchedByName?.id) {
+      setSpeedUserId(matchedByName.id);
+      setSpeedPlayerName(effectiveSpeedName);
+    }
+
     setSpeedEmptyGuess(guessVal);
     setSpeedEmptyActual(actualVal);
 
@@ -5208,16 +5609,43 @@ const App: React.FC = () => {
 
     setShowEmptyWeightModal(false);
 
+    // Speedwiegen-Quest-Inkremente direkt vor Übergang auf SPEED_RESULT erfassen
+    const endTimeMs = speedEndTime || Date.now();
+    if (effectiveSpeedUserId) {
+      try {
+        let sumDiff = 0;
+        for (let i = 1; i <= lastLevel; i++) {
+          if (i === lastLevel) {
+            sumDiff += leerDiff;
+          } else {
+            const tgt = parseInt(String(speedTargets[i] ?? '0'), 10) || 0;
+            const res = parseInt(String(updatedResults[i] ?? '0'), 10) || 0;
+            sumDiff += Math.abs(res - tgt);
+          }
+        }
+        const computedAvg = lastLevel > 0 ? sumDiff / lastLevel : 0;
+        const computedTimeSec = speedStartTime ? (endTimeMs - speedStartTime) / 1000 : 0;
+        if (computedAvg >= 0 && computedAvg < 5.0) {
+          recordQuestStat(effectiveSpeedUserId, 'speed_avg_sub5_count', 1);
+        }
+        if (computedTimeSec > 0 && computedTimeSec < 100) {
+          recordQuestStat(effectiveSpeedUserId, 'speed_time_sub100_count', 1);
+        }
+      } catch (speedStatErr) {
+        console.warn('Error recording speed quest stats:', speedStatErr);
+      }
+    }
+
     setGameState(GameState.SPEED_RESULT);
     if (activeGameIdRef.current) {
-      const speedAvatar = getPlayerAvatarUrl(speedUserId || undefined) || getPlayerAvatarUrl(speedPlayerName) || null;
+      const speedAvatar = getPlayerAvatarUrl(effectiveSpeedUserId || undefined) || getPlayerAvatarUrl(effectiveSpeedName) || null;
       updateActiveGame(activeGameIdRef.current, {
         currentRound: lastLevel,
         status: 'finished',
         players: [{
           id: 'speed_1',
-          name: speedPlayerName || 'Gast',
-          userId: speedUserId || undefined,
+          name: effectiveSpeedName,
+          userId: effectiveSpeedUserId || undefined,
           avatar_url: speedAvatar,
           imageUrl: speedAvatar
         }],
@@ -5226,7 +5654,7 @@ const App: React.FC = () => {
           speedTargets,
           speedResults: updatedResults,
           speedIsShortMode,
-          speedPlayerName,
+          speedPlayerName: effectiveSpeedName,
           speedPlayerAvatar: speedAvatar,
           speedEmptyGuess: guessVal,
           speedEmptyActual: actualVal
@@ -5236,12 +5664,12 @@ const App: React.FC = () => {
     }
 
     const speedAch = checkSpeedAchievements(
-      speedPlayerName || 'Gast',
+      effectiveSpeedName,
       lastLevel,
       speedTargets,
       updatedResults,
       speedStartTime,
-      speedEndTime || Date.now(),
+      endTimeMs,
       earnedAchievements,
       leerDiff
     );
@@ -5297,7 +5725,46 @@ const App: React.FC = () => {
       alert("Bitte alle Namen ausfüllen.");
       return;
     }
-    setTempWeights(new Array(players.length).fill(''));
+    const usedIds = new Set<string>(
+      players.map(p => p.userId || teamMemberAccountLinks[p.id]?.userId).filter(Boolean) as string[]
+    );
+    const updatedLinks: Record<string, any> = { ...teamMemberAccountLinks };
+    const resolvedPlayers = players.map(p => {
+      if (p.isGuest === true) return p;
+      const existingUid = p.userId || updatedLinks[p.id]?.userId;
+      if (existingUid) return p;
+      const matched = findRegisteredUserByName(p.name);
+      if (matched?.id && !usedIds.has(matched.id)) {
+        usedIds.add(matched.id);
+        const avatar = matched.imageUrl || (matched as any).avatar_url || null;
+        updatedLinks[p.id] = {
+          userId: matched.id,
+          userName: matched.name,
+          imageUrl: avatar,
+          avatar_url: avatar,
+          name_bg_color: (matched as any).name_bg_color || null,
+          name_glow: (matched as any).name_glow || null,
+          avatar_frame: (matched as any).avatar_frame || null
+        };
+        return {
+          ...p,
+          name: matched.name,
+          userId: matched.id,
+          isGuest: false,
+          imageUrl: avatar,
+          avatar_url: avatar,
+          title: matched.title || p.title,
+          name_bg_color: (matched as any).name_bg_color || p.name_bg_color,
+          name_glow: (matched as any).name_glow || p.name_glow,
+          avatar_frame: (matched as any).avatar_frame || p.avatar_frame
+        };
+      }
+      return p;
+    });
+
+    setTeamMemberAccountLinks(updatedLinks);
+    setPlayers(enrichPlayersForActiveGame(resolvedPlayers));
+    setTempWeights(new Array(resolvedPlayers.length).fill(''));
     setGameState(GameState.TEAM_START_WEIGHTS);
   };
 
@@ -5438,6 +5905,30 @@ const App: React.FC = () => {
         });
         return updated;
       });
+    }
+
+    // Level-4/5 Runden-Quests auch im Teamwiegen pro Spieler verbuchen
+    try {
+      const activeInRound = players.filter(p => !p.isDisqualified && currentRound.results[p.id] !== undefined);
+      activeInRound.forEach(p => {
+        const weight = currentRound.results[p.id];
+        if (typeof weight !== 'number' || isNaN(weight)) return;
+        const dist = typeof targetWeight === 'number' ? Math.abs(weight - targetWeight) : null;
+        const targetUserId = resolvePlayerTargetUserId(p, players);
+        if (!targetUserId) return;
+        if (dist === 0) recordQuestStat(targetUserId, 'perfect_hits_count', 1);
+        if (SPECIAL_NUMBERS.includes(weight) || (weight >= 11 && String(weight).split('').every(ch => ch === String(weight)[0]))) {
+          recordQuestStat(targetUserId, 'schnapszahl_count', 1);
+        }
+        const hasSameWeight = activeInRound.some(other => other.id !== p.id && currentRound.results[other.id] === weight);
+        if (hasSameWeight) recordQuestStat(targetUserId, 'same_weight_count', 1);
+        if (weight > 0 && weight % 100 === 0) recordQuestStat(targetUserId, 'hundreds_count', 1);
+        if (dist !== null && Math.abs(dist - 5) < 0.05) recordQuestStat(targetUserId, 'exact_five_g_count', 1);
+        if (Math.round(weight) === 67) recordQuestStat(targetUserId, 'ach_67_count', 1);
+        if (dist !== null && Math.abs(dist - 1) < 0.05) recordQuestStat(targetUserId, 'ach_knapp_daneben_count', 1);
+      });
+    } catch (teamQuestErr) {
+      console.warn('Error recording team quest statistics:', teamQuestErr);
     }
 
     setAnnouncingPlayerIndex(prev => prev + 1);
@@ -5786,30 +6277,32 @@ const App: React.FC = () => {
       const buildAchievementsForItems = (itemList: typeof selectedItems, mappedList: typeof resultsToUpload) => {
         const out: Achievement[] = [];
         earnedAchievements.forEach(ach => {
-          const isTogether = ach.earnedBy.length > 1 || TOGETHER_ACHIEVEMENT_IDS.includes(ach.id);
+          const isTogetherAch = Boolean(ach.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(ach.id));
           const checkedNames: string[] = [];
-          let uncheckedCount = 0;
+          const seenCheckedLowers = new Set<string>();
 
-          ach.earnedBy.forEach(originalName => {
-            const matchItem = itemList.find(i => i.name.trim().toLowerCase() === originalName.trim().toLowerCase());
+          (ach.earnedBy || []).forEach(originalName => {
+            const origClean = String(originalName || '').trim();
+            if (!origClean || origClean.toLowerCase() === 'und andere') return;
+            const matchItem = itemList.find(i => i.name.trim().toLowerCase() === origClean.toLowerCase());
             if (matchItem) {
               const mapped = mappedList.find(m => m.id === matchItem.id);
               if (mapped) {
-                checkedNames.push(mapped.name);
-              } else {
-                uncheckedCount++;
+                const resolvedName = String(mapped.name || '').trim();
+                const resLower = resolvedName.toLowerCase();
+                if (resolvedName && !seenCheckedLowers.has(resLower)) {
+                  seenCheckedLowers.add(resLower);
+                  checkedNames.push(resolvedName);
+                }
               }
             }
           });
 
-          if (!isTogether) {
-            if (checkedNames.length > 0 && uncheckedCount === 0) {
-              out.push({ ...ach, earnedBy: checkedNames });
-            }
-          } else if (checkedNames.length > 0) {
+          if (checkedNames.length > 0) {
             out.push({
               ...ach,
-              earnedBy: uncheckedCount > 0 ? [...checkedNames, 'und andere'] : checkedNames
+              earnedTogether: Boolean(isTogetherAch && (ach.earnedBy?.length || 0) > 1),
+              earnedBy: checkedNames
             });
           }
         });
@@ -5937,8 +6430,8 @@ const App: React.FC = () => {
                 description: ach.description || '',
                 icon: ach.icon || '',
                 rarity: ach.rarity,
-                earnedBy: ach.earnedBy,
-                earnedTogether: ach.earnedTogether || false
+                earnedBy: [accRes.name],
+                earnedTogether: Boolean(ach.earnedTogether && (ach.earnedBy?.length || 0) > 1)
               }));
 
             if (isSpeedMode) {
@@ -6079,35 +6572,103 @@ const App: React.FC = () => {
 
       if (isSupabaseConfigured()) {
         try {
-          // Parallelisierung verhindert Network Timeouts, Connection Closes & HTTP/2 Protocol Errors
-          const [resultsRes, profilesRes, achRes] = await Promise.all([
-            supabase.from('game_results').select('*'),
-            supabase.from('profiles').select('*'),
-            supabase.from('achievements').select('*')
+          const fetchAllTableRows = async (table: string, orderCol?: string): Promise<any[]> => {
+            const PAGE_SIZE = 1000;
+            const allRows: any[] = [];
+            const seenIds = new Set<string>();
+            let from = 0;
+            while (true) {
+              let q = supabase.from(table).select('*').range(from, from + PAGE_SIZE - 1);
+              if (orderCol) {
+                q = q.order(orderCol, { ascending: true }).order('id', { ascending: true });
+              } else {
+                q = q.order('id', { ascending: true });
+              }
+              const { data, error } = await q;
+              if (error) {
+                console.warn(`${table} fetch warning:`, error.message);
+                break;
+              }
+              if (!data || data.length === 0) break;
+              data.forEach((row: any) => {
+                if (row && row.id !== undefined && row.id !== null) {
+                  const idStr = String(row.id);
+                  if (seenIds.has(idStr)) return;
+                  seenIds.add(idStr);
+                }
+                allRows.push(row);
+              });
+              if (data.length < PAGE_SIZE) break;
+              from += PAGE_SIZE;
+            }
+            return allRows;
+          };
+
+          // Parallelisierung mit vollständiger Paginierung (>1.000-Zeilen-Limit umgehen)
+          const [safeResults, safeProfiles, safeAchs] = await Promise.all([
+            fetchAllTableRows('game_results', 'created_at'),
+            fetchAllTableRows('profiles'),
+            fetchAllTableRows('achievements', 'created_at')
           ]);
 
-          if (resultsRes.error) console.warn('game_results fetch warning:', resultsRes.error.message);
-          if (profilesRes.error) console.warn('profiles fetch warning:', profilesRes.error.message);
-          if (achRes.error) console.warn('achievements fetch warning:', achRes.error.message);
-
           // Profile Mapping
-          (profilesRes.data || []).forEach(p => {
+          safeProfiles.forEach(p => {
             if (p && p.id) profileMap[p.id] = p;
           });
 
-          const safeResults = Array.isArray(resultsRes.data) ? resultsRes.data : [];
-          const safeAchs = Array.isArray(achRes.data) ? achRes.data : [];
+          // Aufbereitete game_results für die Achievement-Spielzuordnung speichern
+          const resolvedDbGames = safeResults
+            .filter(r => {
+              if (!r) return false;
+              if (r.user_id && profileMap[r.user_id]?.show_records === false) return false;
+              return true;
+            })
+            .map(r => {
+              const profile = r.user_id ? profileMap[r.user_id] : null;
+              const resolvedName = profile?.username || r.player_name || r.playerName || r.name || '';
+              return {
+                ...r,
+                player_name: resolvedName
+              };
+            });
+          setAllDbGameResults(resolvedDbGames);
+
+          // Direkte Achievements-Liste mit aktuellem Profilnamen für den Achievements-Tab aufbereiten
+          const seenAchIds = new Set<string>();
+          const resolvedDbAchs = safeAchs
+            .filter(a => {
+              if (!a) return false;
+              if (a.id !== undefined && a.id !== null) {
+                const aidStr = String(a.id);
+                if (seenAchIds.has(aidStr)) return false;
+                seenAchIds.add(aidStr);
+              }
+              if (a.user_id && profileMap[a.user_id]?.show_records === false) return false;
+              return true;
+            })
+            .map(a => {
+              const achProfileUsername = a.user_id && profileMap[a.user_id]?.username
+                ? String(profileMap[a.user_id].username).trim()
+                : null;
+              return {
+                ...a,
+                player_name: achProfileUsername || String(a.player_name || '').trim()
+              };
+            });
+
+          setAllDbAchievements(resolvedDbAchs);
 
           supabaseRows = safeResults
             .filter(r => {
               if (!r) return false;
               if (r.user_id) {
                 const profile = profileMap[r.user_id];
-                if (!profile) return false;
-                if (profile.show_records === false) return false;
-                if (r.game_mode?.includes('Standardspiel') && profile.show_standardspiel === false) return false;
-                if (r.game_mode?.includes('Speedwiegen') && profile.show_speedwiegen === false) return false;
-                if (r.game_mode?.includes('Teamwiegen') && profile.show_teamwiegen === false) return false;
+                if (profile) {
+                  if (profile.show_records === false) return false;
+                  if (r.game_mode?.includes('Standardspiel') && profile.show_standardspiel === false) return false;
+                  if (r.game_mode?.includes('Speedwiegen') && profile.show_speedwiegen === false) return false;
+                  if (r.game_mode?.includes('Teamwiegen') && profile.show_teamwiegen === false) return false;
+                }
                 return true;
               }
               // Gast-Spieler (is_guest = true oder ohne user_id) werden immer in der Bestenliste / Historie berücksichtigt
@@ -6117,41 +6678,29 @@ const App: React.FC = () => {
               const profile = r.user_id ? profileMap[r.user_id] : null;
               const canonicalMode = normalizeGameMode(r.game_mode);
               const isSpeed = canonicalMode.includes('Speedwiegen');
-              const entryAchs = safeAchs
-                .filter(a =>
-                  a &&
-                  ((r.user_id && a.user_id === r.user_id) || (!r.user_id && a.player_name && a.player_name === r.player_name)) &&
-                  a.date === r.date &&
-                  matchesGameMode(a.game_mode, canonicalMode)
-                )
-                .map(a => {
-                  const achProfileUsername = a.user_id && profileMap[a.user_id]?.username
-                    ? String(profileMap[a.user_id].username).trim()
-                    : null;
-                  const oldAchNameLower = a.player_name ? String(a.player_name).trim().toLowerCase() : '';
-                  let resolvedEarnedBy: string[] = Array.isArray(a.earned_with) ? [...a.earned_with] : [];
-
-                  if (achProfileUsername) {
-                    if (!a.earned_together) {
-                      resolvedEarnedBy = [achProfileUsername];
-                    } else if (resolvedEarnedBy.length > 0 && oldAchNameLower) {
-                      resolvedEarnedBy = resolvedEarnedBy.map((n: string) =>
-                        String(n || '').trim().toLowerCase() === oldAchNameLower ? achProfileUsername : n
-                      );
-                    } else if (resolvedEarnedBy.length === 0) {
-                      resolvedEarnedBy = [achProfileUsername];
-                    }
+              const rPlayerLower = String(r.player_name || r.playerName || r.name || '').trim().toLowerCase();
+              const entryAchs = resolvedDbAchs
+                .filter(a => {
+                  if (!a || a.date !== r.date) return false;
+                  const modeMatches =
+                    matchesGameMode(a.game_mode, canonicalMode) ||
+                    (Boolean(r.tournament_name) && String(a.game_mode || '').toLowerCase().includes('turnier'));
+                  if (!modeMatches) return false;
+                  if (r.user_id && a.user_id) return a.user_id === r.user_id;
+                  if (!r.user_id && !a.user_id) {
+                    const aPlayerLower = String(a.player_name || '').trim().toLowerCase();
+                    if (aPlayerLower && rPlayerLower && aPlayerLower === rPlayerLower) return true;
                   }
-
-                  return {
-                    id: a.achievement_id,
-                    title: a.title,
-                    icon: a.icon,
-                    rarity: a.rarity,
-                    earnedBy: resolvedEarnedBy,
-                    earnedTogether: a.earned_together
-                  };
-                });
+                  return false;
+                })
+                .map(a => ({
+                  id: a.achievement_id,
+                  title: a.title,
+                  icon: a.icon,
+                  rarity: a.rarity,
+                  earnedBy: a.player_name ? [a.player_name] : [],
+                  earnedTogether: a.earned_together
+                }));
 
               const avgVal = Number(r.avg) || 0;
               const schnaepseVal = Number(r.schnaepse !== undefined && r.schnaepse !== null
@@ -6240,9 +6789,12 @@ const App: React.FC = () => {
     }
   };
 
-  // Auto-fill player 1 name from Supabase account if signed in
+  // Auto-fill player 1 name from Supabase account if signed in (only if slot 0 is still blank & untouched)
   useEffect(() => {
     if (isSignedIn && supabaseUser && gameState === GameState.PLAYER_NAMES && players.length > 0) {
+      const p0 = players[0];
+      if (p0.name?.trim() || p0.userId || p0.isGuest === true || playerAccountLinks[p0.id]) return;
+
       const username = supabaseUser.user_metadata?.username || supabaseUser.email || '';
       const avatarUrl = supabaseUser.user_metadata?.avatar_url || null;
 
@@ -6250,15 +6802,16 @@ const App: React.FC = () => {
         setPlayers(prev => prev.map((p, i) =>
           i === 0 ? {
             ...p,
-            name: p.name || username,
-            userId: p.userId || supabaseUser.id,
-            avatar_url: p.avatar_url || avatarUrl,
-            imageUrl: p.imageUrl || avatarUrl
+            name: username,
+            userId: supabaseUser.id,
+            isGuest: false,
+            avatar_url: avatarUrl,
+            imageUrl: avatarUrl
           } : p
         ));
         setPlayerAccountLinks(prev => ({
           ...prev,
-          [players[0].id]: {
+          [p0.id]: {
             userId: supabaseUser.id,
             userName: username,
             imageUrl: avatarUrl,
@@ -6275,8 +6828,16 @@ const App: React.FC = () => {
 
   return (
     <StandardPodiumProvider value={standardPodiumMap}>
-    <div className={`min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300 ${darkMode ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'}`}>
-      <header className="flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
+    <>
+      <SeasonalBackgroundCanvas
+        theme={resolvedSeasonal.primaryTheme}
+        auroraActive={resolvedSeasonal.auroraActive}
+        rainActive={resolvedSeasonal.rainActive}
+        isDarkMode={darkMode}
+        enabled={seasonalEnabled}
+      />
+      <div className={`relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300 ${darkMode ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'}`}>
+      <header className="relative z-10 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
           <img src={LOGO_URL} alt="Logo" className="w-10 h-10 object-contain" />
           <h1 className="text-2xl font-black tracking-tighter" style={{ color: BRAND_COLOR }}>1. Bundeswiega</h1>
@@ -6388,7 +6949,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto relative pb-36 md:pb-12">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto pb-36 md:pb-12">
         {gameState === GameState.START && (
           <div className="text-center animate-in fade-in duration-700">
             <img src={LOGO_URL} className="w-64 h-64 mx-auto mb-12 drop-shadow-2xl" alt="Bundeswiega Logo" />
@@ -6701,7 +7262,7 @@ const App: React.FC = () => {
                   <input
                     type="text"
                     value={p.name}
-                    onChange={e => setPlayers(players.map(x => x.id === p.id ? { ...x, name: e.target.value } : x))}
+                    onChange={e => handlePlayerNameInputChange(p.id, e.target.value)}
                     placeholder={`Spieler ${i+1} (Gast)`}
                     className={`w-full p-3 rounded-xl border-2 bg-transparent font-bold ${darkMode ? 'text-white border-white/20' : 'text-black border-black/20'}`}
                     style={{ borderColor: p.name ? BRAND_COLOR : '' }}
@@ -6931,7 +7492,7 @@ const App: React.FC = () => {
                           <input
                             type="text"
                             value={p?.name || ''}
-                            onChange={e => setPlayers(players.map(x => x.id === pid ? { ...x, name: e.target.value } : x))}
+                            onChange={e => handleTeamMemberNameInputChange(pid, e.target.value)}
                             className="w-full p-2.5 rounded-xl border-2 bg-transparent font-bold text-sm"
                             placeholder="Spieler Name (Gast)"
                             style={{ borderColor: p?.name ? BRAND_COLOR : '' }}
@@ -7389,12 +7950,46 @@ const App: React.FC = () => {
                     value={speedPlayerName}
                     onChange={e => {
                       setSpeedAccountTouched(true);
+                      setSpeedGuestOverride(false);
                       setSpeedPlayerName(e.target.value);
                     }}
                     className="w-full p-3.5 rounded-xl border-2 bg-transparent font-bold text-center"
-                    placeholder="Gastname eingeben"
+                    placeholder="Name oder Gastname eingeben"
                     style={{ borderColor: speedPlayerName.trim() ? BRAND_COLOR : '' }}
                   />
+                  {(() => {
+                    const matchedTypedSpeed = findRegisteredUserByName(speedPlayerName);
+                    if (!matchedTypedSpeed) return null;
+                    if (!speedGuestOverride) {
+                      return (
+                        <div className="flex items-center justify-between gap-2 text-xs text-emerald-500 font-bold p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                          <span className="truncate">
+                            <i className="fas fa-check-circle mr-1.5"></i>
+                            Account erkannt: {matchedTypedSpeed.name} (XP &amp; Quests aktiv)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSpeedGuestOverride(true)}
+                            className="text-[11px] text-red-400 hover:text-red-500 font-bold cursor-pointer flex-shrink-0"
+                          >
+                            Als Gast
+                          </button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex items-center justify-between gap-2 text-xs text-amber-500 font-bold p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                        <span className="truncate">👤 Spielt als Gast (Account ignoriert)</span>
+                        <button
+                          type="button"
+                          onClick={() => setSpeedGuestOverride(false)}
+                          className="text-[11px] text-emerald-500 hover:underline font-bold cursor-pointer flex-shrink-0"
+                        >
+                          Account nutzen
+                        </button>
+                      </div>
+                    );
+                  })()}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -7451,7 +8046,7 @@ const App: React.FC = () => {
                     </select>
                   </div>
                   <p className="text-[11px] opacity-60 font-medium text-center">
-                    Gastspiel — optional oben einen Account für automatische XP &amp; Statistiken wählen.
+                    Gib einen registrierten Benutzernamen ein oder wähle oben einen Account für automatische XP &amp; Quests.
                   </p>
                 </div>
               )}
@@ -7684,7 +8279,7 @@ const App: React.FC = () => {
           const speedXpRecord = speedUserId ? (roundPlayerXp[speedPlayerName] || roundPlayerXp[speedUserId]) : undefined;
           const speedEarnedXp = speedXpRecord?.xpEarned ?? calculateGameXp({
             isSpeedMode: true,
-            avg: avgDistance
+            avg: Number(avgDistance.toFixed(2))
           }).totalXp;
           const speedDisplayLevel = speedXpRecord?.newLevel ?? getPlayerLevel(speedUserId || speedPlayerName);
           const speedTotalXp = speedXpRecord?.newXp ?? getPlayerXp(speedUserId || speedPlayerName);
@@ -8095,7 +8690,7 @@ const App: React.FC = () => {
                        );
                        const tournamentRank = isFinalTournamentTable && !p.isDisqualified ? pRank : undefined;
                        const gameXp = roundPlayerXp[p.name]?.xpEarned ?? calculateGameXp({
-                         avg: pAvg,
+                         avg: Number(pAvg.toFixed(2)),
                          schnaepse: p.schnaepse,
                          isWinner,
                          rank: pRank,
@@ -8289,7 +8884,7 @@ const App: React.FC = () => {
         )}
       </main>
 
-      <footer className="mt-auto pt-16 pb-8 relative flex flex-col md:block items-center justify-center">
+      <footer className="relative z-10 mt-auto pt-16 pb-8 flex flex-col md:block items-center justify-center">
         <div className={`text-center text-[10px] font-black uppercase tracking-widest transition-opacity duration-500 ${showModeFooter ? 'opacity-40' : 'opacity-0'} mb-4 md:mb-0`}>
           {isShortMode ? '0,33 L Modus' : '500 ml Modus'}
         </div>
@@ -8314,10 +8909,12 @@ const App: React.FC = () => {
 
       {/* --- MODALS --- */}
       {showExitWithoutSaveConfirm && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 ${
-            darkMode ? 'bg-slate-900 border-amber-500/40 text-white' : 'bg-white border-amber-500/40 text-gray-900'
-          }`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 animate-in fade-in">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 ${
+              darkMode ? 'bg-slate-900 border-amber-500/40 text-white' : 'bg-white border-amber-500/40 text-gray-900'
+            }`}>
             <div className="flex items-center justify-between border-b pb-4 border-amber-500/20">
               <h3 className="text-xl font-black uppercase flex items-center tracking-tight text-amber-500">
                 <span className="mr-2.5 text-2xl">⚠️</span>
@@ -8381,13 +8978,16 @@ const App: React.FC = () => {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {showSaveModal && (
-        <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
-            darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
-          }`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
+              darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
+            }`}>
             <div className="flex items-center justify-between border-b pb-4 border-gray-500/20">
               <div>
                 <h3 className="text-2xl font-black uppercase flex items-center tracking-tight" style={{ color: BRAND_COLOR }}>
@@ -8571,6 +9171,7 @@ const App: React.FC = () => {
             )}
           </div>
         </div>
+        </>
       )}
 
       {showStartPlayerModal && (() => {
@@ -8596,8 +9197,10 @@ const App: React.FC = () => {
       })()}
 
       {showSummary && summaryData && (
-        <div className="fixed inset-0 z-[400] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain pb-safe">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900 border-gray-200'}`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[400] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900 border-gray-200'}`}>
             <h3 className="text-3xl font-black mb-6 text-center uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>Rundenergebnis</h3>
 
             {summaryData.isTeamSummary ? (
@@ -8669,11 +9272,14 @@ const App: React.FC = () => {
             <button onClick={handleModalSequence} className="w-full mt-10 text-white font-black py-5 rounded-2xl shadow-xl uppercase active:scale-95" style={{ backgroundColor: BRAND_COLOR }}>Weiter</button>
           </div>
         </div>
+        </>
       )}
 
       {showAchievements && (
-        <div className="fixed inset-0 z-[450] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain pb-safe">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[450] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
             <div className="flex items-center justify-center space-x-3 mb-6">
               <i className="fas fa-trophy text-3xl text-amber-500 animate-bounce"></i>
               <h3 className="text-3xl font-black uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>
@@ -8728,95 +9334,116 @@ const App: React.FC = () => {
             </button>
           </div>
         </div>
+        </>
       )}
 
       {showFinalIntro && (
-        <div className="fixed inset-0 z-[420] flex items-center justify-center p-4 bg-black/95 backdrop-blur-2xl text-center">
-          <div className="max-w-lg w-full">
-            <h2 className="text-5xl font-black mb-6 uppercase text-yellow-500 italic animate-pulse">Das Finale</h2>
-            <div className={`bg-white/5 border ${darkMode ? 'border-white/10' : 'border-black/10'} p-8 rounded-3xl mb-12 text-white text-left`}>
-              <p className="text-xs font-bold opacity-50 uppercase mb-4 tracking-widest">Die letzte Runde wurde ausgelöst:</p>
-              <ul className="space-y-4 mb-8">
-                {triggeringPlayers.map((p, i) => (
-                  <li key={i} className="flex flex-col border-l-4 border-yellow-500 pl-4">
-                    <span className="font-black text-xl uppercase">{p.name}</span>
-                    <span className="text-xs opacity-60">Füllstand: {p.weight}g <span className="mx-2">|</span> Grenzwert: {p.limit}g</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-sm font-bold leading-relaxed border-t border-white/10 pt-4">Trinkt eure Gläser leer und schätzt anschließend euer individuelles <span className="text-yellow-400 uppercase">Leergewicht!</span></p>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/75 backdrop-blur-sm animate-in fade-in" />
+          <div className="fixed inset-0 z-[420] flex items-center justify-center p-4 text-center">
+            <div className="max-w-lg w-full rounded-3xl p-6 sm:p-8 bg-slate-900 border border-yellow-500/30 shadow-2xl">
+              <h2 className="text-5xl font-black mb-6 uppercase text-yellow-500 italic animate-pulse">Das Finale</h2>
+              <div className={`bg-slate-800 border ${darkMode ? 'border-white/10' : 'border-white/15'} p-8 rounded-3xl mb-8 text-white text-left`}>
+                <p className="text-xs font-bold opacity-50 uppercase mb-4 tracking-widest">Die letzte Runde wurde ausgelöst:</p>
+                <ul className="space-y-4 mb-8">
+                  {triggeringPlayers.map((p, i) => (
+                    <li key={i} className="flex flex-col border-l-4 border-yellow-500 pl-4">
+                      <span className="font-black text-xl uppercase">{p.name}</span>
+                      <span className="text-xs opacity-60">Füllstand: {p.weight}g <span className="mx-2">|</span> Grenzwert: {p.limit}g</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm font-bold leading-relaxed border-t border-white/10 pt-4">Trinkt eure Gläser leer und schätzt anschließend euer individuelles <span className="text-yellow-400 uppercase">Leergewicht!</span></p>
+              </div>
+              <button onClick={startFinalSequence} className="w-full text-white font-black py-6 rounded-3xl text-2xl uppercase shadow-2xl active:scale-95 transition-all" style={{ backgroundColor: GOLD_COLOR }}>OK</button>
             </div>
-            <button onClick={startFinalSequence} className="w-full text-white font-black py-6 rounded-3xl text-2xl uppercase shadow-2xl active:scale-95 transition-all" style={{ backgroundColor: GOLD_COLOR }}>OK</button>
           </div>
-        </div>
+        </>
       )}
 
       {disqualifiedNotice && (
-        <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-black/85 backdrop-blur-lg">
-          <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 shadow-2xl text-center`}>
-            <i className="fas fa-skull-crossbones text-5xl text-red-500 mb-6"></i>
-            <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ausgeschieden!</h3>
-            <div className="space-y-2 mb-8">
-              {disqualifiedNotice.map((n, i) => (
-                <div key={i} className="font-black text-lg">{n.name} <span className="opacity-50 text-xs">({n.diff}g Abstand)</span></div>
-              ))}
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 shadow-2xl text-center`}>
+              <i className="fas fa-skull-crossbones text-5xl text-red-500 mb-6"></i>
+              <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ausgeschieden!</h3>
+              <div className="space-y-2 mb-8">
+                {disqualifiedNotice.map((n, i) => (
+                  <div key={i} className="font-black text-lg">{n.name} <span className="opacity-50 text-xs">({n.diff}g Abstand)</span></div>
+                ))}
+              </div>
+              <p className="opacity-70 text-sm mb-10">Ein Abstand von mehr als 50 Gramm zum Zielgewicht bedeutet das sofortige Aus.</p>
+              <button onClick={() => { setDisqualifiedNotice(null); triggerNextStep(); }} className="w-full py-4 rounded-xl bg-red-500 text-white font-bold uppercase active:scale-95 shadow-lg">OK</button>
             </div>
-            <p className="opacity-70 text-sm mb-10">Ein Abstand von mehr als 50 Gramm zum Zielgewicht bedeutet das sofortige Aus.</p>
-            <button onClick={() => { setDisqualifiedNotice(null); triggerNextStep(); }} className="w-full py-4 rounded-xl bg-red-500 text-white font-bold uppercase active:scale-95 shadow-lg">OK</button>
           </div>
-        </div>
+        </>
       )}
 
       {showAutoTargetModal && (
-        <div className="fixed inset-0 z-[430] flex items-center justify-center p-4 bg-black/85 backdrop-blur-lg">
-          <div className={`rounded-3xl p-8 max-md w-full shadow-2xl border-2 border-emerald-500 ${darkMode ? 'bg-gray-800' : 'bg-white'} text-center`}>
-            <h3 className="text-2xl font-black mb-4 uppercase text-emerald-500">Auto-Zielgewicht</h3>
-            <p className="opacity-80 mb-6 text-sm leading-relaxed">{showAutoTargetModal.reason}</p>
-            <div className={`p-6 rounded-2xl mb-8 ${darkMode ? 'bg-gray-700' : 'bg-black/5'}`}>
-              <p className="text-[10px] font-bold opacity-50 mb-1 uppercase tracking-widest">Neues Ziel</p>
-              <p className="text-5xl font-black" style={{ color: BRAND_COLOR }}>{showAutoTargetModal.target}g</p>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[430] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-md w-full shadow-2xl border-2 border-emerald-500 ${darkMode ? 'bg-gray-800' : 'bg-white'} text-center`}>
+              <h3 className="text-2xl font-black mb-4 uppercase text-emerald-500">Auto-Zielgewicht</h3>
+              <p className="opacity-80 mb-6 text-sm leading-relaxed">{showAutoTargetModal.reason}</p>
+              <div className={`p-6 rounded-2xl mb-8 ${darkMode ? 'bg-gray-700' : 'bg-black/5'}`}>
+                <p className="text-[10px] font-bold opacity-50 mb-1 uppercase tracking-widest">Neues Ziel</p>
+                <p className="text-5xl font-black" style={{ color: BRAND_COLOR }}>{showAutoTargetModal.target}g</p>
+              </div>
+              <button onClick={() => { handleTargetWeightConfirm(showAutoTargetModal.target); setShowAutoTargetModal(null); }} className="w-full text-white font-bold py-4 rounded-xl shadow-lg active:scale-95" style={{ backgroundColor: GOLD_COLOR }}>OK</button>
             </div>
-            <button onClick={() => { handleTargetWeightConfirm(showAutoTargetModal.target); setShowAutoTargetModal(null); }} className="w-full text-white font-bold py-4 rounded-xl shadow-lg active:scale-95" style={{ backgroundColor: GOLD_COLOR }}>OK</button>
           </div>
-        </div>
+        </>
       )}
 
       {targetWeightError && (
-        <div className="fixed inset-0 z-[700] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
-            <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ungültig</h3>
-            <p className="opacity-80 mb-8 text-sm leading-relaxed">{targetWeightError.message}</p>
-            <button onClick={() => { setNextTargetInput(targetWeightError.correction.toString()); setTargetWeightError(null); }} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: '#ef4444' }}>Korrigieren</button>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
+              <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ungültig</h3>
+              <p className="opacity-80 mb-8 text-sm leading-relaxed">{targetWeightError.message}</p>
+              <button onClick={() => { setNextTargetInput(targetWeightError.correction.toString()); setTargetWeightError(null); }} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: '#ef4444' }}>Korrigieren</button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {startWeightError && (
-        <div className="fixed inset-0 z-[700] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
-            <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Eingabefehler</h3>
-            <p className="opacity-80 mb-8 text-sm leading-relaxed">{startWeightError}</p>
-            <button onClick={() => setStartWeightError(null)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: '#ef4444' }}>OK</button>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
+              <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Eingabefehler</h3>
+              <p className="opacity-80 mb-8 text-sm leading-relaxed">{startWeightError}</p>
+              <button onClick={() => setStartWeightError(null)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: '#ef4444' }}>OK</button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {showResetConfirm && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className={`rounded-3xl p-8 max-sm w-full shadow-2xl text-center border-2 border-red-500 ${darkMode ? 'bg-slate-900' : 'bg-white'}`}>
-            <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Abbrechen?</h3>
-            <p className="opacity-70 mb-8 text-sm">Der aktuelle Spielstand geht verloren.</p>
-            <div className="flex flex-col space-y-3">
-              <button onClick={resetToStart} className="py-4 rounded-xl bg-red-600 text-white font-bold uppercase active:scale-95">Bestätigen</button>
-              <button onClick={() => setShowResetConfirm(false)} className="py-4 rounded-xl border-2 font-bold uppercase active:scale-95">Zurück</button>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-sm w-full shadow-2xl text-center border-2 border-red-500 ${darkMode ? 'bg-slate-900' : 'bg-white'}`}>
+              <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Abbrechen?</h3>
+              <p className="opacity-70 mb-8 text-sm">Der aktuelle Spielstand geht verloren.</p>
+              <div className="flex flex-col space-y-3">
+                <button onClick={resetToStart} className="py-4 rounded-xl bg-red-600 text-white font-bold uppercase active:scale-95">Bestätigen</button>
+                <button onClick={() => setShowResetConfirm(false)} className="py-4 rounded-xl border-2 font-bold uppercase active:scale-95">Zurück</button>
+              </div>
             </div>
           </div>
-        </div>
+        </>
       )}
 
       {showRecords && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto overscroll-contain pb-safe">
-          <div className={`rounded-3xl p-4 sm:p-6 md:p-8 max-w-4xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border-2 flex flex-col pb-36 sm:pb-8 relative ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-black'}`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
+            <div className={`rounded-3xl p-4 sm:p-6 md:p-8 max-w-4xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border-2 flex flex-col pb-36 sm:pb-8 relative ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-black'}`}>
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-2xl font-black uppercase flex items-center" style={{ color: BRAND_COLOR }}>
                 <i className="fas fa-trophy mr-3 text-yellow-500"></i>Rekorde & Statistiken
@@ -9103,79 +9730,208 @@ const App: React.FC = () => {
                       };
                     });
 
-                    const seenKeys: Record<string, Set<string>> = {};
-
-                    const addAward = (ach: any, date: string, fallbackPlayerName: string) => {
-                      const achId = ach.id;
-                      if (!achId) return;
-
+                    const ensureAchGroup = (achId: string, achMeta?: any) => {
                       if (!achGroupMap[achId]) {
                         const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === achId);
                         achGroupMap[achId] = {
                           id: achId,
-                          title: mDef?.title || ach.title || achId,
-                          description: mDef?.description || ach.description || '',
-                          icon: mDef?.icon || ach.icon || '🏆',
-                          rarity: mDef?.rarity || ach.rarity || 'common',
-                          earnedTogether: typeof ach.earnedTogether === 'boolean' ? ach.earnedTogether : TOGETHER_ACHIEVEMENT_IDS.includes(achId),
+                          title: mDef?.title || achMeta?.title || achId,
+                          description: mDef?.description || achMeta?.description || '',
+                          icon: mDef?.icon || achMeta?.icon || '🏆',
+                          rarity: mDef?.rarity || achMeta?.rarity || 'common',
+                          earnedTogether: Boolean(mDef?.earnedTogether || achMeta?.earnedTogether || achMeta?.earned_together || TOGETHER_ACHIEVEMENT_IDS.includes(achId)),
                           awards: []
                         };
                       }
-
-                      if (!seenKeys[achId]) {
-                        seenKeys[achId] = new Set();
-                      }
-
-                      const isTogether = typeof ach.earnedTogether === 'boolean'
-                        ? ach.earnedTogether
-                        : TOGETHER_ACHIEVEMENT_IDS.includes(achId);
-
-                      const earnedByPlayers = Array.isArray(ach.earnedBy) && ach.earnedBy.length > 0
-                        ? ach.earnedBy
-                        : (fallbackPlayerName ? [fallbackPlayerName] : []);
-
-                      if (earnedByPlayers.length === 0) return;
-
-                      if (isTogether) {
-                        const sortedPlayers = [...earnedByPlayers].sort();
-                        const dedupKey = `${date}|${sortedPlayers.join(',')}`;
-                        if (!seenKeys[achId].has(dedupKey)) {
-                          seenKeys[achId].add(dedupKey);
-                          achGroupMap[achId].awards.push({
-                            date,
-                            players: sortedPlayers,
-                            earnedTogether: true
-                          });
-                        }
-                      } else {
-                        earnedByPlayers.forEach((pName: string) => {
-                          const dedupKey = `${date}|${pName}`;
-                          if (!seenKeys[achId].has(dedupKey)) {
-                            seenKeys[achId].add(dedupKey);
-                            achGroupMap[achId].awards.push({
-                              date,
-                              players: [pName],
-                              earnedTogether: false
-                            });
-                          }
-                        });
-                      }
+                      return achGroupMap[achId];
                     };
 
-                    // 1. Current Session
-                    const todayStr = new Date().toLocaleDateString('de-DE');
-                    earnedAchievements.forEach(ach => {
-                      addAward(ach, todayStr, '');
-                    });
+                    // Pro-Inhaber-Deduplizierung anhand user_id (Accounts) bzw. player_name (Gäste) mit 5-Minuten-Regel;
+                    // earned_with wird vollständig ignoriert, damit Championswiegtabelle und Profil exakt übereinstimmen.
+                    const eventsByAchAndOwner: Record<string, Array<{ date: string; mode: string; createdAtMs: number }>> = {};
 
-                    // 2. CSV Records
-                    list.forEach(item => {
-                      if (item.achievements && Array.isArray(item.achievements)) {
-                        item.achievements.forEach(ach => {
-                          addAward(ach, item.date, item.playerName);
+                    const addPerGameAward = (
+                      achId: string,
+                      achMeta: any,
+                      date: string,
+                      mode: string,
+                      ownerNameRaw: string,
+                      isTogetherFlag: boolean,
+                      createdAtMs: number,
+                      ownerUserId?: string | null
+                    ) => {
+                      if (!achId) return;
+                      const ownerName = String(ownerNameRaw || '').trim();
+                      if (!ownerName || ownerName.toLowerCase() === 'und andere') return;
+
+                      const canonicalId = resolveCanonicalAchievementId({ id: achId, title: achMeta?.title }) || achId;
+                      const group = ensureAchGroup(canonicalId, achMeta);
+                      const normMode = normalizeGameMode(mode || '').toLowerCase();
+                      const ownerKey = ownerUserId
+                        ? `uid:${String(ownerUserId)}`
+                        : `guest:${ownerName.toLowerCase()}`;
+                      const evKey = `${canonicalId}|${ownerKey}`;
+
+                      if (!eventsByAchAndOwner[evKey]) eventsByAchAndOwner[evKey] = [];
+                      const prevEvents = eventsByAchAndOwner[evKey];
+
+                      const isDuplicate = createdAtMs > 0
+                        ? prevEvents.some(ev => ev.createdAtMs > 0 && Math.abs(createdAtMs - ev.createdAtMs) <= ACHIEVEMENT_DUPLICATE_WINDOW_MS)
+                        : prevEvents.some(ev => ev.createdAtMs === 0 && ev.date === date && ev.mode === normMode);
+
+                      if (isDuplicate) return;
+
+                      prevEvents.push({ date, mode: normMode, createdAtMs });
+                      group.awards.push({
+                        date,
+                        players: [ownerName],
+                        earnedTogether: isTogetherFlag
+                      });
+                    };
+
+                    if (allDbAchievements.length > 0) {
+                      const sortedDbAchs = [...allDbAchievements].sort((a, b) => {
+                        const ta = getAchievementTimestampMs(a.created_at);
+                        const tb = getAchievementTimestampMs(b.created_at);
+                        if (ta !== tb) return ta - tb;
+                        const ida = a.id !== undefined && a.id !== null ? String(a.id) : '';
+                        const idb = b.id !== undefined && b.id !== null ? String(b.id) : '';
+                        return ida.localeCompare(idb);
+                      });
+
+                      const seenDbRowIds = new Set<string>();
+                      sortedDbAchs.forEach(a => {
+                        if (!a) return;
+                        const rowIdStr = a.id !== undefined && a.id !== null ? String(a.id) : undefined;
+                        if (rowIdStr) {
+                          if (seenDbRowIds.has(rowIdStr)) return;
+                          seenDbRowIds.add(rowIdStr);
+                        }
+                        const achId = a.achievement_id || a.id;
+                        if (!achId) return;
+                        const ownerName = String(a.player_name || '').trim();
+                        if (!ownerName) return;
+
+                        const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === achId);
+                        const isTogether = Boolean(
+                          typeof a.earned_together === 'boolean'
+                            ? (a.earned_together || mDef?.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(achId))
+                            : (mDef?.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(achId))
+                        );
+                        const dateStr = formatAchievementDate(a.date, a.created_at);
+                        const createdAtMs = getAchievementTimestampMs(a.created_at);
+
+                        addPerGameAward(
+                          achId,
+                          a,
+                          dateStr,
+                          a.game_mode || '',
+                          ownerName,
+                          isTogether,
+                          createdAtMs,
+                          a.user_id || null
+                        );
+                      });
+                    } else {
+                      // Fallback auf Bestenlisten-Records, falls offline/keine direkte DB-Verbindung
+                      list.forEach(item => {
+                        if (item.playerName && item.achievements && Array.isArray(item.achievements)) {
+                          item.achievements.forEach(ach => {
+                            const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === ach.id);
+                            const isTogether = Boolean(
+                              typeof ach.earnedTogether === 'boolean'
+                                ? (ach.earnedTogether || mDef?.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(ach.id))
+                                : (mDef?.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(ach.id))
+                            );
+                            addPerGameAward(
+                              ach.id,
+                              ach,
+                              item.date,
+                              item.game_mode || item.gameMode || '',
+                              item.playerName,
+                              isTogether,
+                              0,
+                              null
+                            );
+                          });
+                        }
+                      });
+                    }
+
+                    // Ungespeicherte Achievements der laufenden Session nur ergänzen, wenn der jeweilige Spieler noch nicht gespeichert wurde
+                    if (gameState === GameState.RESULT_SCREEN || gameState === GameState.SPEED_RESULT) {
+                      const todayStr = new Date().toLocaleDateString('de-DE');
+                      const nowMs = Date.now();
+                      const isSpeedResultScreen = gameState === GameState.SPEED_RESULT;
+                      earnedAchievements.forEach(ach => {
+                        const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === ach.id);
+                        const isTogether = Boolean(ach.earnedTogether || mDef?.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(ach.id));
+                        const rawPlayers = Array.isArray(ach.earnedBy) ? ach.earnedBy : [];
+                        const unsavedPlayers = rawPlayers.filter(pName => {
+                          const lower = String(pName || '').trim().toLowerCase();
+                          if (!lower || lower === 'und andere') return false;
+                          if (resultsSaved) return false;
+                          if (isSpeedResultScreen) {
+                            if (speedUserId && accountResultsSaved.includes(speedUserId)) return false;
+                            if (savedGuestItemIds.includes('speed_player')) return false;
+                          } else {
+                            const matchingPlayer = players.find(pl => pl.name.trim().toLowerCase() === lower);
+                            const linkedUid = matchingPlayer?.userId
+                              || (matchingPlayer ? playerAccountLinks[matchingPlayer.id]?.userId : undefined)
+                              || (matchingPlayer ? teamMemberAccountLinks[matchingPlayer.id]?.userId : undefined);
+                            if (linkedUid && accountResultsSaved.includes(linkedUid)) return false;
+                            if (matchingPlayer && savedGuestItemIds.includes(matchingPlayer.id)) return false;
+                          }
+                          const matchingPl = !isSpeedResultScreen
+                            ? players.find(pl => pl.name.trim().toLowerCase() === lower)
+                            : null;
+                          const linkedUid = isSpeedResultScreen
+                            ? (speedUserId || undefined)
+                            : (matchingPl?.userId
+                                || (matchingPl ? playerAccountLinks[matchingPl.id]?.userId : undefined)
+                                || (matchingPl ? teamMemberAccountLinks[matchingPl.id]?.userId : undefined));
+                          const alreadyInDbRecently = allDbAchievements.some(dbAch => {
+                            if ((dbAch.achievement_id || dbAch.id) !== ach.id) return false;
+                            if (formatAchievementDate(dbAch.date, dbAch.created_at) !== todayStr) return false;
+                            const dbMs = getAchievementTimestampMs(dbAch.created_at);
+                            if (!dbMs || Math.abs(nowMs - dbMs) > 30 * 60 * 1000) return false;
+                            if (linkedUid && dbAch.user_id) return dbAch.user_id === linkedUid;
+                            const dbNameLower = String(dbAch.player_name || '').trim().toLowerCase();
+                            return !dbAch.user_id && dbNameLower === lower;
+                          });
+                          return !alreadyInDbRecently;
                         });
-                      }
-                    });
+
+                        if (unsavedPlayers.length > 0) {
+                          const currentSessionMode = isSpeedResultScreen
+                            ? (speedIsShortMode ? 'Speedwiegen (0,33L)' : 'Speedwiegen (500ml)')
+                            : teams.length > 0
+                            ? 'Teamwiegen'
+                            : (isShortMode ? 'Standardspiel (0,33L)' : 'Standardspiel (500ml)');
+                          unsavedPlayers.forEach(uName => {
+                            const matchingPl = !isSpeedResultScreen
+                              ? players.find(pl => pl.name.trim().toLowerCase() === String(uName || '').trim().toLowerCase())
+                              : null;
+                            const linkedUid = isSpeedResultScreen
+                              ? (speedUserId || null)
+                              : (matchingPl?.userId
+                                  || (matchingPl ? playerAccountLinks[matchingPl.id]?.userId : null)
+                                  || (matchingPl ? teamMemberAccountLinks[matchingPl.id]?.userId : null)
+                                  || null);
+                            addPerGameAward(
+                              ach.id,
+                              ach,
+                              todayStr,
+                              currentSessionMode,
+                              uName,
+                              isTogether,
+                              nowMs,
+                              linkedUid
+                            );
+                          });
+                        }
+                      });
+                    }
 
                     const allGroups = Object.values(achGroupMap);
 
@@ -9209,8 +9965,8 @@ const App: React.FC = () => {
                     const unlockedGroups = filteredGroups.filter(g => g.awards.length > 0);
                     const totalUniqueUnlocked = unlockedGroups.length;
 
-                    // Player stats
-                    const playerCounts: Record<string, number> = {};
+                    // Player stats (case-insensitiv aggregiert)
+                    const playerCountsByLower: Record<string, { displayName: string; count: number }> = {};
                     const playerUniqueAchSets: Record<string, { displayName: string; achIds: Set<string> }> = {};
                     let mostFrequentAch: { title: string; icon: string; count: number } | null = null;
                     let maxAchCount = 0;
@@ -9227,15 +9983,18 @@ const App: React.FC = () => {
                       g.awards.forEach(aw => {
                         aw.players.forEach(p => {
                           if (!p) return;
-                          playerCounts[p] = (playerCounts[p] || 0) + 1;
-                          const normalized = p.trim().toLowerCase();
-                          if (normalized) {
-                            uniquePlayersForAch.add(normalized);
-                            if (!playerUniqueAchSets[normalized]) {
-                              playerUniqueAchSets[normalized] = { displayName: p.trim(), achIds: new Set<string>() };
-                            }
-                            playerUniqueAchSets[normalized].achIds.add(g.id);
+                          const display = p.trim();
+                          const normalized = display.toLowerCase();
+                          if (!normalized) return;
+                          if (!playerCountsByLower[normalized]) {
+                            playerCountsByLower[normalized] = { displayName: display, count: 0 };
                           }
+                          playerCountsByLower[normalized].count += 1;
+                          uniquePlayersForAch.add(normalized);
+                          if (!playerUniqueAchSets[normalized]) {
+                            playerUniqueAchSets[normalized] = { displayName: display, achIds: new Set<string>() };
+                          }
+                          playerUniqueAchSets[normalized].achIds.add(g.id);
                         });
                       });
 
@@ -9259,12 +10018,12 @@ const App: React.FC = () => {
 
                     let topPlayerName = '';
                     let topPlayerCount = 0;
-                    Object.entries(playerCounts).forEach(([name, cnt]) => {
+                    Object.values(playerCountsByLower).forEach(({ displayName, count: cnt }) => {
                       if (cnt > topPlayerCount) {
                         topPlayerCount = cnt;
-                        topPlayerName = name;
+                        topPlayerName = displayName;
                       } else if (cnt === topPlayerCount && cnt > 0) {
-                        topPlayerName += `, ${name}`;
+                        topPlayerName += `, ${displayName}`;
                       }
                     });
 
@@ -9393,10 +10152,7 @@ const App: React.FC = () => {
                                 legendary: "bg-amber-500/20 text-amber-400 border-amber-500/30"
                               }[ach.rarity] || "bg-gray-500/20 text-gray-400 border-gray-500/30";
 
-                              // Calculate Top 10 players/teams for this achievement
-                              const isTeamAch = ach.id.startsWith('team_') || (ach.awards.length > 0 && ach.awards[0].players.some(p => p.startsWith('Team ')));
-                              const isTogetherAch = !isTeamAch && (ach.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(ach.id) || (ach.awards.length > 0 && ach.awards[0].earnedTogether));
-
+                              // Calculate Top 10 players for this achievement (nur echte Inhaber)
                               const playerRankingMap: Record<string, {
                                 name: string;
                                 players: string[];
@@ -9405,28 +10161,19 @@ const App: React.FC = () => {
                                 isTeam: boolean;
                               }> = {};
 
-                              if (isTeamAch) {
-                                ach.awards.forEach(aw => {
-                                  const sorted = [...aw.players].sort();
-                                  const key = sorted.join(' & ');
-                                  if (!playerRankingMap[key]) {
-                                    playerRankingMap[key] = { name: key, players: sorted, count: 0, dates: [], isTeam: true };
+                              ach.awards.forEach(aw => {
+                                aw.players.forEach(pName => {
+                                  if (!pName) return;
+                                  const clean = pName.trim();
+                                  const keyLower = clean.toLowerCase();
+                                  if (!keyLower) return;
+                                  if (!playerRankingMap[keyLower]) {
+                                    playerRankingMap[keyLower] = { name: clean, players: [clean], count: 0, dates: [], isTeam: false };
                                   }
-                                  playerRankingMap[key].count++;
-                                  playerRankingMap[key].dates.push(aw.date);
+                                  playerRankingMap[keyLower].count++;
+                                  playerRankingMap[keyLower].dates.push(aw.date);
                                 });
-                              } else {
-                                ach.awards.forEach(aw => {
-                                  aw.players.forEach(pName => {
-                                    if (!pName) return;
-                                    if (!playerRankingMap[pName]) {
-                                      playerRankingMap[pName] = { name: pName, players: [pName], count: 0, dates: [], isTeam: false };
-                                    }
-                                    playerRankingMap[pName].count++;
-                                    playerRankingMap[pName].dates.push(aw.date);
-                                  });
-                                });
-                              }
+                              });
 
                               const top10Ranking = Object.values(playerRankingMap)
                                 .sort((a, b) => b.count - a.count)
@@ -11718,14 +12465,19 @@ const App: React.FC = () => {
             <div className="h-28 sm:h-8 w-full flex-shrink-0 pointer-events-none" aria-hidden="true" />
           </div>
         </div>
+        </>
       )}
 
       {/* Lightbox für Profilbild in Großansicht (wie bei Wiegschaften) */}
       {isPlayerAvatarFullscreen && selectedPlayerForDetails && (
         <div
-          className="fixed inset-0 z-[950] flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-in fade-in duration-200"
+          className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={() => setIsPlayerAvatarFullscreen(false)}
         >
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 -z-10 bg-slate-950/60 backdrop-blur-[1px]"
+          />
           <div className="absolute top-4 right-4 flex items-center space-x-2 z-10">
             {getPlayerAvatarUrl(selectedPlayerForDetails) && getPlayerAvatarUrl(selectedPlayerForDetails).startsWith('http') && (
               <a
@@ -11798,33 +12550,41 @@ const App: React.FC = () => {
       />
 
       {showModeInfo && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
-            <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>0,33 L Modus</h3>
-            <p className="text-sm opacity-80 mb-8 text-center leading-relaxed">Aktiviert diesen Modus, wenn ihr mit 0,33 Liter Gefäßen spielt. Das Mindest-Startgewicht beträgt hier 333g und die Ausscheide-Grenzen sind entsprechend angepasst.</p>
-            <button onClick={() => setShowModeInfo(false)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Verstanden</button>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
+              <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>0,33 L Modus</h3>
+              <p className="text-sm opacity-80 mb-8 text-center leading-relaxed">Aktiviert diesen Modus, wenn ihr mit 0,33 Liter Gefäßen spielt. Das Mindest-Startgewicht beträgt hier 333g und die Ausscheide-Grenzen sind entsprechend angepasst.</p>
+              <button onClick={() => setShowModeInfo(false)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Verstanden</button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {showTournamentInfo && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
-            <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>Turnier Modus</h3>
-            <p className="text-sm opacity-80 mb-8 text-center leading-relaxed">
-              Im Turnier-Modus scheidet ein Spieler aus, wenn sein Abstand in einer Runde zum Zielgewicht 50g oder Höher ist.<br/><br/>
-              Ist der Turniermodus deaktiviert, so können Spieler nicht ausscheiden, egal wie groß der Abstand ist.
-            </p>
-            <button onClick={() => setShowTournamentInfo(false)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Verstanden</button>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
+            <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
+              <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>Turnier Modus</h3>
+              <p className="text-sm opacity-80 mb-8 text-center leading-relaxed">
+                Im Turnier-Modus scheidet ein Spieler aus, wenn sein Abstand in einer Runde zum Zielgewicht 50g oder Höher ist.<br/><br/>
+                Ist der Turniermodus deaktiviert, so können Spieler nicht ausscheiden, egal wie groß der Abstand ist.
+              </p>
+              <button onClick={() => setShowTournamentInfo(false)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Verstanden</button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {showSpeedKlassischModal && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
-            darkMode ? 'bg-slate-900 border-yellow-500/30 text-white' : 'bg-white border-yellow-500/30 text-gray-900'
-          }`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
+              darkMode ? 'bg-slate-900 border-yellow-500/30 text-white' : 'bg-white border-yellow-500/30 text-gray-900'
+            }`}>
             <div className="flex items-center justify-between border-b pb-4 border-yellow-500/20">
               <h3 className="text-xl font-black uppercase flex items-center tracking-tight text-[#D4AF37]">
                 <i className="fas fa-crown mr-2.5"></i>
@@ -11993,13 +12753,44 @@ const App: React.FC = () => {
                           value={speedPlayerName}
                           onChange={e => {
                             setSpeedAccountTouched(true);
+                            setSpeedGuestOverride(false);
                             setSpeedPlayerName(e.target.value);
                           }}
-                          placeholder="Gastname eingeben"
+                          placeholder="Name oder Gastname eingeben"
                           className={`w-full p-3 rounded-xl border-2 text-xs font-bold ${
                             darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-gray-300 text-gray-900'
                           }`}
                         />
+                        {(() => {
+                          const matchedTypedSpeed = findRegisteredUserByName(speedPlayerName);
+                          if (!matchedTypedSpeed) return null;
+                          if (!speedGuestOverride) {
+                            return (
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-500 font-bold p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                                <span className="truncate">✓ Account: {matchedTypedSpeed.name} (XP &amp; Quests)</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSpeedGuestOverride(true)}
+                                  className="text-red-400 hover:text-red-500 cursor-pointer flex-shrink-0"
+                                >
+                                  Als Gast
+                                </button>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-amber-500 font-bold p-2 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                              <span className="truncate">👤 Als Gast</span>
+                              <button
+                                type="button"
+                                onClick={() => setSpeedGuestOverride(false)}
+                                className="text-emerald-500 hover:underline cursor-pointer flex-shrink-0"
+                              >
+                                Account nutzen
+                              </button>
+                            </div>
+                          );
+                        })()}
                         <select
                           value=""
                           onChange={e => assignAccountToSpeedPlayer(e.target.value)}
@@ -12036,6 +12827,17 @@ const App: React.FC = () => {
                     alert("Bitte zuerst einen Spielernamen eingeben oder einen Account wählen.");
                     return;
                   }
+                  let resolvedUid = speedUserId;
+                  let resolvedName = speedPlayerName;
+                  if (!resolvedUid && !speedGuestOverride) {
+                    const matched = findRegisteredUserByName(speedPlayerName);
+                    if (matched?.id) {
+                      resolvedUid = matched.id;
+                      resolvedName = matched.name;
+                      setSpeedUserId(matched.id);
+                      setSpeedPlayerName(matched.name);
+                    }
+                  }
                   const parsedStartW = parseInt(speedKlassischStartWeight, 10);
                   const effectiveStartWeight = (!isNaN(parsedStartW) && parsedStartW > 0) ? parsedStartW : KLASSISCH_CAN_START_WEIGHT;
                   const finalTargets = getKlassischTargetsForStartWeight(effectiveStartWeight);
@@ -12045,7 +12847,7 @@ const App: React.FC = () => {
                   setSpeedTargets({ ...finalTargets });
                   setSpeedResults({});
                   setShowSpeedKlassischModal(false);
-                  startSpeedCountdown();
+                  startSpeedCountdown(resolvedUid, resolvedName);
                 }}
                 className="flex-1 py-3.5 rounded-2xl text-white font-black text-xs uppercase tracking-wider shadow-lg hover:brightness-110 active:scale-95 transition-all cursor-pointer"
                 style={{ backgroundColor: '#D4AF37' }}
@@ -12055,14 +12857,17 @@ const App: React.FC = () => {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* PWA Install Instructions Modal */}
       {showInstallModal && (
-        <div className="fixed inset-0 z-[900] flex items-end md:items-center justify-center bg-black/80 backdrop-blur-md">
-          <div className={`w-full md:max-w-sm rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] shadow-2xl ${
-            darkMode ? 'bg-slate-900 text-white' : 'bg-white text-gray-900'
-          }`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[900] flex items-end md:items-center justify-center">
+            <div className={`w-full md:max-w-sm rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] shadow-2xl ${
+              darkMode ? 'bg-slate-900 text-white' : 'bg-white text-gray-900'
+            }`}>
 
             {/* Header */}
             <div className="flex items-center justify-between p-6 pb-4 border-b border-gray-500/20">
@@ -12200,37 +13005,43 @@ const App: React.FC = () => {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {showRules && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
-          <div className={`rounded-3xl p-8 max-w-lg w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
-            <h3 className="text-2xl font-black mb-6 text-center uppercase" style={{ color: BRAND_COLOR }}>Die Regeln</h3>
-            <div className="space-y-4 text-sm opacity-90 mb-8 max-h-[60vh] overflow-y-auto pr-2">
-              <p><strong>1. Spielprinzip:</strong> Ziel ist es, in jeder Runde das vorgegebene Zielgewicht möglichst genau zu treffen.</p>
-              <p><strong>2. Zielgewicht:</strong> Es muss unter dem niedrigsten Füllstand liegen und darf maximal 100g unter dem höchsten liegen.</p>
-              <p><strong>3. Ausscheiden:</strong> {tournamentMode ? 'Wer 50g oder mehr vom Zielgewicht abweicht, ist sofort ausgeschieden (💀).' : 'Deaktiviert (Kein Ausscheiden in diesem Spiel).'}</p>
-              <p><strong>4. Punkte (Schnäpse):</strong>
-                <ul className="list-disc ml-5 mt-2 space-y-1">
-                  <li><strong>Der Letzte:</strong> Der Spieler, der am weitesten vom Ziel weg ist {tournamentMode ? '(aber &le; 50g)' : ''}, bekommt einen Punkt.</li>
-                  <li><strong>Volltreffer:</strong> Exaktes Treffen des Ziels gibt einen Punkt.</li>
-                  <li><strong>Schnappszahl:</strong> Treffen einer Schnappszahl (z.B. 111g, 222g) gibt einen Punkt.</li>
-                  <li><strong>Wiegezwillinge:</strong> Haben zwei Spieler das gleiche Gewicht, bekommen beide einen Punkt.</li>
-                </ul>
-              </p>
-              <p><strong>5. Das Finale:</strong> Erreicht ein Spieler den Schwellenwert, wird das Finale ausgelöst. Alle trinken leer und schätzen ihr Leergewicht.</p>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 overflow-y-auto">
+            <div className={`rounded-3xl p-8 max-w-lg w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
+              <h3 className="text-2xl font-black mb-6 text-center uppercase" style={{ color: BRAND_COLOR }}>Die Regeln</h3>
+              <div className="space-y-4 text-sm opacity-90 mb-8 max-h-[60vh] overflow-y-auto pr-2">
+                <p><strong>1. Spielprinzip:</strong> Ziel ist es, in jeder Runde das vorgegebene Zielgewicht möglichst genau zu treffen.</p>
+                <p><strong>2. Zielgewicht:</strong> Es muss unter dem niedrigsten Füllstand liegen und darf maximal 100g unter dem höchsten liegen.</p>
+                <p><strong>3. Ausscheiden:</strong> {tournamentMode ? 'Wer 50g oder mehr vom Zielgewicht abweicht, ist sofort ausgeschieden (💀).' : 'Deaktiviert (Kein Ausscheiden in diesem Spiel).'}</p>
+                <p><strong>4. Punkte (Schnäpse):</strong>
+                  <ul className="list-disc ml-5 mt-2 space-y-1">
+                    <li><strong>Der Letzte:</strong> Der Spieler, der am weitesten vom Ziel weg ist {tournamentMode ? '(aber &le; 50g)' : ''}, bekommt einen Punkt.</li>
+                    <li><strong>Volltreffer:</strong> Exaktes Treffen des Ziels gibt einen Punkt.</li>
+                    <li><strong>Schnappszahl:</strong> Treffen einer Schnappszahl (z.B. 111g, 222g) gibt einen Punkt.</li>
+                    <li><strong>Wiegezwillinge:</strong> Haben zwei Spieler das gleiche Gewicht, bekommen beide einen Punkt.</li>
+                  </ul>
+                </p>
+                <p><strong>5. Das Finale:</strong> Erreicht ein Spieler den Schwellenwert, wird das Finale ausgelöst. Alle trinken leer und schätzen ihr Leergewicht.</p>
+              </div>
+              <button onClick={() => setShowRules(false)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Alles klar!</button>
             </div>
-            <button onClick={() => setShowRules(false)} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Alles klar!</button>
           </div>
-        </div>
+        </>
       )}
 
       {/* Tournament Overview Modal */}
       {showTournamentOverview && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-2xl w-full shadow-2xl border flex flex-col max-h-[85vh] ${
-            darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
-          }`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 animate-in fade-in">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-2xl w-full shadow-2xl border flex flex-col max-h-[85vh] ${
+              darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
+            }`}>
             <div className="flex items-center justify-between border-b pb-4 border-[#238183]/20 mb-6">
               <h3 className="text-2xl font-black uppercase flex items-center tracking-tight text-[#238183]">
                 <i className="fas fa-trophy mr-3 text-amber-400"></i>
@@ -12346,12 +13157,14 @@ const App: React.FC = () => {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* Create Tournament Modal */}
       {showCreateTournamentModal && (
-        <div className="fixed inset-0 z-[650] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-lg rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+        <div className="fixed inset-0 z-[650] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full md:max-w-lg rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
             darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
           }`}>
             {/* Header */}
@@ -12534,8 +13347,9 @@ const App: React.FC = () => {
 
       {/* Tournament Detail Modal */}
       {showTournamentDetailModal && (
-        <div className="fixed inset-0 z-[600] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-3xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+        <div className="fixed inset-0 z-[620] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full md:max-w-3xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
             darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
           }`}>
             <div className="flex items-center justify-between p-6 pb-4 border-b border-[#238183]/20 flex-shrink-0">
@@ -12833,8 +13647,9 @@ const App: React.FC = () => {
 
       {/* Standings Modal */}
       {showTournamentStandings && (
-        <div className="fixed inset-0 z-[650] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-2xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+        <div className="fixed inset-0 z-[650] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full md:max-w-2xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
             darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
           }`}>
             {/* Header */}
@@ -13109,8 +13924,9 @@ const App: React.FC = () => {
 
       {/* Dedicated Tournament Delete Modal */}
       {showDeleteTournamentModal && (
-        <div className="fixed inset-0 z-[700] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+        <div className="fixed inset-0 z-[700] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
             darkMode ? 'bg-slate-900 border-red-500/30 text-white' : 'bg-white border-red-500/30 text-gray-900'
           }`}>
             <div className="flex items-center justify-between p-6 pb-4 border-b border-red-500/20 flex-shrink-0">
@@ -13203,8 +14019,10 @@ const App: React.FC = () => {
       )}
 
       {showStats && (
-        <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 bg-black/95 backdrop-blur-2xl overflow-y-auto overscroll-contain pb-safe">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-5xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border flex flex-col pb-24 sm:pb-8 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-black/10 text-black'}`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/75 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
+            <div className={`rounded-3xl p-6 md:p-8 max-w-5xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border flex flex-col pb-24 sm:pb-8 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-black/10 text-black'}`}>
             <h3 className="text-3xl font-black mb-6 text-center uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>Abstandsverlauf</h3>
             <div ref={statsAreaRef} className={`relative p-8 rounded-2xl border ${darkMode ? 'border-white/20 bg-black/20' : 'border-black/10 bg-black/5'} flex-1 min-h-[350px]`}>
               {gameState === GameState.SPEED_RESULT ? (
@@ -13282,12 +14100,14 @@ const App: React.FC = () => {
             <button onClick={() => setShowStats(false)} className="w-full mt-8 py-4 rounded-xl text-white font-black shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Schließen</button>
           </div>
         </div>
+        </>
       )}
 
       {/* Participant Management Modal */}
       {showParticipantsModal && (
-        <div className="fixed inset-0 z-[650] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-2xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+        <div className="fixed inset-0 z-[650] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full md:max-w-2xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
             darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
           }`}>
             <div className="flex items-center justify-between p-6 pb-4 border-b border-[#238183]/20 flex-shrink-0">
@@ -13505,8 +14325,9 @@ const App: React.FC = () => {
 
       {/* Second Chance Selection Modal */}
       {showSecondChancePlayerSelect && (
-        <div className="fixed inset-0 z-[700] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-lg rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+        <div className="fixed inset-0 z-[700] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full md:max-w-lg rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
             darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
           }`}>
             <div className="flex items-center justify-between p-6 pb-4 border-b border-[#238183]/20 flex-shrink-0">
@@ -13617,10 +14438,12 @@ const App: React.FC = () => {
 
       {/* Leertrinken Modal */}
       {showEmptyWeightModal && (
-        <div className="fixed inset-0 z-[750] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
-            darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
-          }`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[750] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+            <div className={`w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+              darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
+            }`}>
             <div className="flex items-center justify-between p-6 pb-4 border-b border-[#238183]/20 flex-shrink-0">
               <h3 className="text-xl font-black uppercase flex items-center tracking-tight text-[#238183]">
                 <i className="fas fa-glass-whiskey mr-2.5"></i>
@@ -13698,12 +14521,15 @@ const App: React.FC = () => {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* 👑 Admin Panel Modal */}
       {showAdminPanel && (
-        <div className="fixed inset-0 z-[700] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto overscroll-contain pb-safe animate-in fade-in">
-          <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl space-y-6 pb-24 sm:pb-8 ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[700] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe animate-in fade-in">
+            <div className={`rounded-3xl p-6 md:p-8 ${showAdminSeasonalView ? 'max-w-2xl' : 'max-w-lg'} w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl space-y-6 pb-24 sm:pb-8 transition-all ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
             <div className="flex justify-between items-center">
               <h3 className="text-xl font-black uppercase tracking-tight flex items-center space-x-2 text-red-500">
                 <i className="fas fa-shield-alt"></i>
@@ -13791,6 +14617,35 @@ const App: React.FC = () => {
                 </div>
                 <i className="fas fa-chevron-right opacity-60"></i>
               </button>
+
+              {/* 🌦️ Saisonale Hintergrund-Animationen */}
+              <button
+                type="button"
+                onClick={() => setShowAdminSeasonalView(prev => !prev)}
+                className="w-full p-4 rounded-2xl text-white font-bold text-sm flex items-center justify-between shadow-md transition-all cursor-pointer hover:opacity-95"
+                style={{ backgroundColor: '#0284C7' }}
+              >
+                <div className="flex items-center space-x-3">
+                  <span className="text-lg">🌦️</span>
+                  <span>Saisonale Hintergrund-Animationen</span>
+                </div>
+                <i className={`fas ${showAdminSeasonalView ? 'fa-chevron-up' : 'fa-chevron-down'} opacity-60`}></i>
+              </button>
+
+              {showAdminSeasonalView && (
+                <AdminSeasonalControl
+                  selectedTheme={seasonalThemeOverride}
+                  auroraOverride={seasonalAuroraOverride}
+                  rainOverride={seasonalRainOverride}
+                  enabled={seasonalEnabled}
+                  resolved={resolvedSeasonal}
+                  darkMode={darkMode}
+                  onChangeTheme={setSeasonalThemeOverride}
+                  onChangeAuroraOverride={setSeasonalAuroraOverride}
+                  onChangeRainOverride={setSeasonalRainOverride}
+                  onToggleEnabled={setSeasonalEnabled}
+                />
+              )}
 
               {/* 3. 👥 Alle Nutzer anzeigen */}
               <button
@@ -13895,6 +14750,7 @@ const App: React.FC = () => {
             </button>
           </div>
         </div>
+        </>
       )}
 
       {/* 🔐 AUTH MODAL (Anmelden / Registrieren) */}
@@ -14184,25 +15040,29 @@ const App: React.FC = () => {
 
       {/* 🔔 PUSH-BENACHRICHTIGUNGEN MODAL (für Gäste & eingeloggte Nutzer) */}
       {showPushModal && (
-        <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
-          <div className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
-            <PushNotificationPanel
-              userId={supabaseUser?.id || null}
-              darkMode={darkMode}
-              compact={true}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPushModal(false)}
-              className={`w-full py-3 rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer ${darkMode ? 'bg-slate-800 hover:bg-slate-700 text-gray-200' : 'bg-gray-100 hover:bg-gray-200 text-gray-800'}`}
-            >
-              Schließen
-            </button>
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in">
+            <div className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
+              <PushNotificationPanel
+                userId={supabaseUser?.id || null}
+                darkMode={darkMode}
+                compact={true}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPushModal(false)}
+                className={`w-full py-3 rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer ${darkMode ? 'bg-slate-800 hover:bg-slate-700 text-gray-200' : 'bg-gray-100 hover:bg-gray-200 text-gray-800'}`}
+              >
+                Schließen
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
     </div>
+    </>
     </StandardPodiumProvider>
   );
 }

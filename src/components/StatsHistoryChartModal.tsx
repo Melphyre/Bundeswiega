@@ -369,11 +369,12 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[800] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in"
+      className="fixed inset-0 z-[800] flex items-center justify-center p-3 sm:p-5 animate-in fade-in"
       onClick={onClose}
     >
+      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
       <div
-        className={`w-full max-w-4xl max-h-[92dvh] rounded-3xl border-2 shadow-2xl flex flex-col overflow-hidden ${
+        className={`relative z-10 w-full max-w-4xl max-h-[92dvh] rounded-3xl border-2 shadow-2xl flex flex-col overflow-hidden ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-gray-900'
         }`}
         onClick={(e) => e.stopPropagation()}

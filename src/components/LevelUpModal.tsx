@@ -27,12 +27,14 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
     : [unlockedTitle || reward?.unlockedTitle || getTitleForLevel(newLevel)].filter(Boolean) as string[];
 
   return (
-    <div
-      className="fixed inset-0 z-[960] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div
+        className="fixed inset-0 z-[960] flex items-center justify-center p-4 animate-in fade-in"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
       <div
         className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-5 border-2 text-center relative animate-in zoom-in-95 ${
           darkMode
@@ -402,5 +404,6 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
         </button>
       </div>
     </div>
+    </>
   );
 };

@@ -61,13 +61,14 @@ export const AdminTitlesModal: React.FC<AdminTitlesModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[950] flex items-center justify-center p-3 md:p-6 bg-black/85 backdrop-blur-md animate-in fade-in"
+      className="fixed inset-0 z-[950] flex items-center justify-center p-3 md:p-6 animate-in fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
       <div
-        className={`rounded-3xl p-5 md:p-7 max-w-5xl w-full shadow-2xl space-y-5 border-2 max-h-[92vh] flex flex-col ${
+        className={`relative z-10 rounded-3xl p-5 md:p-7 max-w-5xl w-full shadow-2xl space-y-5 border-2 max-h-[92vh] flex flex-col ${
           darkMode
             ? 'bg-slate-900 border-slate-700 text-white'
             : 'bg-white border-slate-200 text-gray-900'

@@ -159,9 +159,10 @@ export const LiveSpectatorPresence: React.FC<LiveSpectatorPresenceProps> = ({
 
       {/* Zuschauer-Modal / Popup */}
       {showViewersModal && (
-        <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
           <div
-            className={`w-full max-w-sm rounded-3xl p-6 shadow-2xl border ${
+            className={`relative z-10 w-full max-w-sm rounded-3xl p-6 shadow-2xl border ${
               darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
             }`}
           >

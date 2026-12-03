@@ -842,8 +842,9 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
 
       {/* DETAIL MODAL: Mitglieder einer Wiegschaft ansehen (Kader-Liste) */}
       {selectedGuild && (
-        <div className="fixed inset-0 z-[700] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className={`p-6 rounded-3xl max-w-xl w-full border shadow-2xl space-y-4 max-h-[85vh] flex flex-col ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
+        <div className="fixed inset-0 z-[700] flex items-center justify-center p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 p-6 rounded-3xl max-w-xl w-full border shadow-2xl space-y-4 max-h-[85vh] flex flex-col ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
             {/* Modal Header */}
             {selectedGuild.isVirtual ? (
               <div className="space-y-3 pb-3 border-b border-gray-500/15">
@@ -1170,7 +1171,7 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-[750] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+            className="fixed inset-0 z-[750] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200"
             onClick={() => {
               if (isImageFullscreen) {
                 setIsImageFullscreen(false);
@@ -1179,15 +1180,17 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
               }
             }}
           >
+            <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
             {/* FULLSCREEN LIGHTBOX OVERLAY */}
             {isImageFullscreen && isHttp && (
               <div 
-                className="fixed inset-0 z-[800] bg-black/95 backdrop-blur-lg flex flex-col items-center justify-center p-4 animate-in zoom-in-95 duration-200"
+                className="fixed inset-0 z-[800] flex flex-col items-center justify-center p-4 animate-in zoom-in-95 duration-200"
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsImageFullscreen(false);
                 }}
               >
+                <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/70 backdrop-blur-[1px]" />
                 <div className="absolute top-4 right-4 flex items-center space-x-3 z-10">
                   <a
                     href={logoUrl}

@@ -149,7 +149,7 @@ export const NAME_BG_COLORS: NameBgColorOption[] = [
     textCssClasses: 'text-white font-black',
     requiredLevel: 2,
     requiredQuestId: 'l2_royal_blue',
-    unlockConditionText: 'Quest: Erreiche 3x einen Durchschnitt < 3 Gramm'
+    unlockConditionText: 'Quest: Erreiche 3x einen Durchschnitt < 5 Gramm'
   },
   {
     id: 'deep_purple',
@@ -287,7 +287,7 @@ export const NAME_BG_ANIMATIONS: NameBgAnimationOption[] = [
     cssClass: 'name-anim-cyberpunk',
     requiredLevel: 3,
     requiredQuestId: 'l3_pattern_cyberpunk',
-    unlockConditionText: 'Quest: Erreiche 5x einen Durchschnitt unter 3 Gramm'
+    unlockConditionText: 'Quest: Erreiche 5x einen Durchschnitt unter 5 Gramm'
   },
   {
     id: 'glitter',

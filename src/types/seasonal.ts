@@ -1,0 +1,131 @@
+export type SeasonThemeId =
+  | 'none'
+  | 'snow'
+  | 'christmas'
+  | 'fireworks'
+  | 'carnival'
+  | 'sakura'
+  | 'summer_day'
+  | 'summer_night'
+  | 'autumn'
+  | 'halloween';
+
+export type SeasonalThemeOverride = SeasonThemeId | 'auto';
+export type AuroraOverride = 'auto' | 'on' | 'off';
+export type RainOverride = 'auto' | 'on' | 'off';
+
+export interface ThemeDefinition {
+  id: SeasonThemeId;
+  label: string;
+  icon: string;
+  periodLabel: string;
+  description: string;
+}
+
+export const SEASON_THEMES: Record<SeasonThemeId, ThemeDefinition> = {
+  none: {
+    id: 'none',
+    label: 'Kein Effekt',
+    icon: '🚫',
+    periodLabel: 'Außerhalb der definierten Zeiträume / Deaktiviert',
+    description: 'Ruhiger Hintergrund ohne saisonale Partikel.',
+  },
+  snow: {
+    id: 'snow',
+    label: 'Schneeanimation',
+    icon: '❄️',
+    periodLabel: '01.12. – 20.12. & 06.01. – 31.01.',
+    description: 'Sanft fallende Schneeflocken mit leichter Sinus-Drift, Tiefenebenen und Glanzpunkten.',
+  },
+  christmas: {
+    id: 'christmas',
+    label: 'Weihnachten',
+    icon: '🎄',
+    periodLabel: '21.12. – 28.12.',
+    description: 'Weihnachtsmützen, klingelnde Glöckchen, Tannenzweige, Sterne, Kerzen-Funkeln & Goldstaub.',
+  },
+  fireworks: {
+    id: 'fireworks',
+    label: 'Feuerwerk',
+    icon: '🎆',
+    periodLabel: '29.12. – 05.01.',
+    description: 'Aufsteigende Leuchtraketen & funkelnde Sternen-Explosionen (auch gezielt per Klick/Tap).',
+  },
+  carnival: {
+    id: 'carnival',
+    label: 'Karneval',
+    icon: '🎭',
+    periodLabel: '01.02. – 28.02.',
+    description: 'Bunte Karnevalshüte und wild tanzendes Konfetti mit Rotation und Flip.',
+  },
+  sakura: {
+    id: 'sakura',
+    label: 'Kirschblüten',
+    icon: '🌸',
+    periodLabel: '01.03. – 15.04.',
+    description: 'Zarte rosa/weiße Kirschblütenblätter, die im Frühlingswind taumeln und rotieren.',
+  },
+  summer_day: {
+    id: 'summer_day',
+    label: 'Sommer (Tag)',
+    icon: '🫧',
+    periodLabel: '01.07. – 30.08. (Tag: 07:00 – 19:59 Uhr)',
+    description: 'Seifenblasen mit schimmerndem Rand und leichtes Hitzeflimmern.',
+  },
+  summer_night: {
+    id: 'summer_night',
+    label: 'Sommer (Nacht)',
+    icon: '✨',
+    periodLabel: '01.07. – 30.08. (Nacht: 20:00 – 06:59 Uhr)',
+    description: 'Langsam schwebende Glühwürmchen, die weich an- und abschwellen.',
+  },
+  autumn: {
+    id: 'autumn',
+    label: 'Herbst',
+    icon: '🍁',
+    periodLabel: '15.09. – 19.10.',
+    description: 'Rot-goldene Ahornblätter, die im Wind segeln, sich drehen und leicht schaukeln.',
+  },
+  halloween: {
+    id: 'halloween',
+    label: 'Halloween',
+    icon: '🎃',
+    periodLabel: '20.10. – 05.11.',
+    description: 'Wabernder Bodennebel, flatternde Fledermäuse und leuchtende Kürbisse.',
+  },
+};
+
+export const AURORA_CONFIG = {
+  id: 'aurora' as const,
+  label: 'Polarlichter (Grün/Rot)',
+  icon: '🌌',
+  periodLabel: '15.11. – 31.01. (25 % Tages-Chance, additiv)',
+  description: 'Grün-rote Schleier von oben (zusätzlich zu Schnee, Weihnachten oder Feuerwerk).',
+  probability: 0.25,
+};
+
+export const RAIN_CONFIG = {
+  id: 'rain' as const,
+  label: 'Regenanimation',
+  icon: '🌧️',
+  springSummerPeriod: '20.04. – 05.09. (10 % Tages-Chance, additiv)',
+  autumnPeriod: '06.09. – 15.10. (50 % Tages-Chance, additiv)',
+  springSummerProb: 0.1,
+  autumnProb: 0.5,
+};
+
+export interface ResolvedSeasonalState {
+  primaryTheme: SeasonThemeId;
+  detectedTheme: SeasonThemeId;
+  auroraActive: boolean;
+  naturalAurora: boolean;
+  inAuroraSeason: boolean;
+  auroraRollValue: number;
+  rainActive: boolean;
+  naturalRain: boolean;
+  inRainSeason: boolean;
+  rainProb: number;
+  rainRollValue: number;
+  dateKey: string;
+  matchedPeriods: string[];
+}

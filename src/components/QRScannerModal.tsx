@@ -277,7 +277,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[850] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+      <div className="fixed inset-0 z-[850] flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div
         className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border flex flex-col items-center relative overflow-hidden transition-all ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
@@ -428,6 +430,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         </div>
       </div>
     </div>
+    </>
   );
 };
 export default QRScannerModal;

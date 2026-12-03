@@ -484,8 +484,12 @@ export const checkAchievements = (
     let roundsWithAnyTwin = 0;
     completedRounds.forEach(r => {
       const w = r.results[p.id];
-      if (w === undefined) return;
-      const hasTwinInRound = players.some(other => other.id !== p.id && r.results[other.id] === w);
+      if (typeof w !== 'number' || Number.isNaN(w)) return;
+      const hasTwinInRound = players.some(other => {
+        if (other.id === p.id) return false;
+        const otherW = r.results[other.id];
+        return typeof otherW === 'number' && !Number.isNaN(otherW) && otherW === w;
+      });
       if (hasTwinInRound) {
         roundsWithAnyTwin++;
       }
@@ -503,8 +507,10 @@ export const checkAchievements = (
 
       let sameWeightRoundsCount = 0;
       completedRounds.forEach(r => {
-        if (r.results[p1.id] !== undefined && r.results[p2.id] !== undefined) {
-          if (r.results[p1.id] === r.results[p2.id]) {
+        const w1 = r.results[p1.id];
+        const w2 = r.results[p2.id];
+        if (typeof w1 === 'number' && !Number.isNaN(w1) && typeof w2 === 'number' && !Number.isNaN(w2)) {
+          if (w1 === w2) {
             sameWeightRoundsCount++;
           }
         }
@@ -518,7 +524,7 @@ export const checkAchievements = (
       completedRounds.forEach(r => {
         const w1 = r.results[p1.id];
         const w2 = r.results[p2.id];
-        if (w1 !== undefined && w2 !== undefined) {
+        if (typeof w1 === 'number' && !Number.isNaN(w1) && typeof w2 === 'number' && !Number.isNaN(w2)) {
           const s1 = String(w1);
           const s2 = String(w2);
           if (s1.length > 1 && s1 !== s2 && s1 === s2.split('').reverse().join('')) {
@@ -532,7 +538,7 @@ export const checkAchievements = (
         const isShadowAll = completedRounds.every(r => {
           const w1 = r.results[p1.id];
           const w2 = r.results[p2.id];
-          if (w1 === undefined || w2 === undefined) return false;
+          if (typeof w1 !== 'number' || Number.isNaN(w1) || typeof w2 !== 'number' || Number.isNaN(w2)) return false;
           return Math.abs(w1 - w2) <= 2;
         });
         if (isShadowAll) {
@@ -639,14 +645,19 @@ export const checkAchievements = (
     const alreadyEarnedNames = new Set<string>();
     previouslyEarned.forEach(prev => {
       if (prev.id === def.id && prev.earnedBy) {
-        prev.earnedBy.forEach(name => alreadyEarnedNames.add(name));
+        prev.earnedBy.forEach(name => {
+          const clean = String(name || '').trim().toLowerCase();
+          if (clean) alreadyEarnedNames.add(clean);
+        });
       }
     });
 
-    const brandNewEarnedNames = Array.from(def.earnedBy).filter(name => !alreadyEarnedNames.has(name));
+    const brandNewEarnedNames = Array.from(def.earnedBy).filter(
+      name => !alreadyEarnedNames.has(String(name || '').trim().toLowerCase())
+    );
 
     if (brandNewEarnedNames.length > 0) {
-      const isTogether = Boolean(def.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(def.id));
+      const isTogether = Boolean((def.earnedTogether || TOGETHER_ACHIEVEMENT_IDS.includes(def.id)) && def.earnedBy.size > 1);
       newlyUnlockedAchievements.push({
         id: def.id,
         title: def.title,

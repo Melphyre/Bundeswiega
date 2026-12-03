@@ -91,7 +91,7 @@ export function calculateGameXp(params: GameXpParams): number {
 
     // 2. Special-Mode: Speedwiegen
     if (params.isSpeedMode) {
-        xp += 3; // Basis-XP Speedwiegen
+        xp += 7; // Basis-XP Speedwiegen
         if (params.avg !== undefined && params.avg !== null) {
             const avg = Number(params.avg);
             if (avg <= 1.0) xp += 4;
@@ -110,7 +110,7 @@ export function calculateGameXp(params: GameXpParams): number {
     }
 
     // 4. Standardspiel Basis-XP
-    xp += 5;
+    xp += 10;
 
     // 5. Präzisions-Bonus (Durchschnitt in Gramm)
     if (params.avg !== undefined && params.avg !== null) {
@@ -152,7 +152,7 @@ export function generateXpBreakdown(params: GameXpParams): { label: string; xp: 
     const items: { label: string; xp: number }[] = [];
 
     if (params.isSpeedMode) {
-        items.push({ label: 'Basis-XP (Speedwiegen)', xp: 3 });
+        items.push({ label: 'Basis-XP (Speedwiegen)', xp: 7 });
         if (params.avg !== undefined && params.avg !== null) {
             const avg = Number(params.avg);
             if (avg <= 1.0) items.push({ label: 'Speed-Präzision (≤ 1.0g)', xp: 4 });
@@ -169,7 +169,7 @@ export function generateXpBreakdown(params: GameXpParams): { label: string; xp: 
         return items;
     }
 
-    items.push({ label: 'Basis-XP (Standardspiel)', xp: 5 });
+    items.push({ label: 'Basis-XP (Standardspiel)', xp: 10 });
 
     if (params.avg !== undefined && params.avg !== null) {
         const avg = Number(params.avg);
@@ -376,6 +376,39 @@ function parseBody(req: VercelRequest): any {
   }
 }
 
+async function fetchAllSupabaseRows(table: string, orderCol?: string): Promise<any[]> {
+  if (!supabaseAdmin) return [];
+  const PAGE_SIZE = 1000;
+  const all: any[] = [];
+  const seenIds = new Set<string>();
+  let from = 0;
+  while (true) {
+    let query = supabaseAdmin.from(table).select('*').range(from, from + PAGE_SIZE - 1);
+    if (orderCol) {
+      query = query.order(orderCol, { ascending: false }).order('id', { ascending: false });
+    } else {
+      query = query.order('id', { ascending: true });
+    }
+    const { data, error } = await query;
+    if (error) {
+      console.warn(`fetchAllSupabaseRows(${table}) warning:`, error.message);
+      break;
+    }
+    if (!data || data.length === 0) break;
+    data.forEach((row: any) => {
+      if (row && row.id !== undefined && row.id !== null) {
+        const idStr = String(row.id);
+        if (seenIds.has(idStr)) return;
+        seenIds.add(idStr);
+      }
+      all.push(row);
+    });
+    if (data.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+  return all;
+}
+
 // ─── 1. RECORDS HANDLER (GET /api/records) ───
 async function handleRecords(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json');
@@ -386,43 +419,41 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const [resultsRes, profilesRes, achRes] = await Promise.all([
-      supabaseAdmin.from('game_results').select('*').order('created_at', { ascending: false }),
-      supabaseAdmin.from('profiles').select('*'),
-      supabaseAdmin.from('achievements').select('*')
+    const [safeResults, safeProfiles, safeAchs] = await Promise.all([
+      fetchAllSupabaseRows('game_results', 'created_at'),
+      fetchAllSupabaseRows('profiles'),
+      fetchAllSupabaseRows('achievements', 'created_at')
     ]);
-
-    const safeResults = resultsRes?.data || [];
-    const safeProfiles = profilesRes?.data || [];
-    const safeAchs = achRes?.data || [];
 
     const profileMap: Record<string, any> = {};
     safeProfiles.forEach((p: any) => { if (p?.id) profileMap[p.id] = p; });
 
     const achByGame: Record<string, any[]> = {};
     safeAchs.forEach((a: any) => {
-      const k = a.game_result_id || `${a.user_id || a.player_name || ''}_${a.date || ''}`;
-      if (!achByGame[k]) achByGame[k] = [];
-      const resolvedAchUsername = a.user_id && profileMap[a.user_id]?.username ? String(profileMap[a.user_id].username).trim() : null;
-      const oldAchNameLower = a.player_name ? String(a.player_name).trim().toLowerCase() : '';
-      let earnedByList: string[] = Array.isArray(a.earned_with) ? [...a.earned_with] : [];
-      if (resolvedAchUsername) {
-        if (!a.earned_together) {
-          earnedByList = [resolvedAchUsername];
-        } else if (earnedByList.length > 0 && oldAchNameLower) {
-          earnedByList = earnedByList.map((n: string) =>
-            String(n || '').trim().toLowerCase() === oldAchNameLower ? resolvedAchUsername : n
-          );
-        }
-      }
-      achByGame[k].push({
+      const resolvedAchUsername = a.user_id && profileMap[a.user_id]?.username
+        ? String(profileMap[a.user_id].username).trim()
+        : null;
+      const ownerName = resolvedAchUsername || String(a.player_name || '').trim();
+      const ownerLower = ownerName.toLowerCase();
+      const achPayload = {
         id: a.achievement_id,
         title: a.title,
         icon: a.icon,
         rarity: a.rarity,
-        earnedBy: earnedByList,
+        earnedBy: ownerName ? [ownerName] : [],
         earnedTogether: !!a.earned_together
-      });
+      };
+
+      const dateStr = a.date || '';
+      if (a.user_id) {
+        const k = `uid:${a.user_id}_${dateStr}`;
+        if (!achByGame[k]) achByGame[k] = [];
+        achByGame[k].push(achPayload);
+      } else if (ownerLower && ownerLower !== 'und andere') {
+        const k = `guest:${ownerLower}_${dateStr}`;
+        if (!achByGame[k]) achByGame[k] = [];
+        achByGame[k].push(achPayload);
+      }
     });
 
     const rows = safeResults
@@ -438,7 +469,10 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
         const playerName = r.team_name || (r.user_id && profileMap[r.user_id]?.username) || r.player_name || r.playerName || (r.is_guest ? 'Gast' : 'Unbekannt');
         const canonicalMode = r.game_mode || 'Standardspiel';
         const isSpeed = canonicalMode.toLowerCase().includes('speed') || !!r.is_speed_mode || (r.time_seconds !== undefined && r.time_seconds !== null && Number(r.time_seconds) > 0);
-        const k = r.id || `${r.user_id || r.player_name || ''}_${r.date || ''}`;
+        const dateStr = r.date || '';
+        const k = r.user_id
+          ? `uid:${r.user_id}_${dateStr}`
+          : `guest:${String(r.player_name || r.playerName || '').trim().toLowerCase()}_${dateStr}`;
         const achievementsList = achByGame[k] || [];
         const achievementsParam = achievementsList.length > 0 ? encodeURIComponent(JSON.stringify(achievementsList)) : '';
 
@@ -574,22 +608,79 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
         if (insertErr) {
           console.warn("handleUpload game_results insert warning:", insertErr);
         }
-      }
 
-      if (Array.isArray(achievements) && achievements.length > 0) {
-        const achInserts = achievements.map((ach: any) => ({
-          achievement_id: ach.id,
-          title: ach.title || ach.id,
-          description: ach.description || '',
-          icon: ach.icon || '🏆',
-          rarity: ach.rarity || 'common',
-          earned_with: ach.earnedBy || [],
-          earned_together: !!ach.earnedTogether,
-          date: safeDate,
-          is_guest: true,
-          game_mode: gameMode || 'Standardspiel'
-        }));
-        await supabaseAdmin.from('achievements').insert(achInserts);
+        if (Array.isArray(achievements) && achievements.length > 0) {
+          const achInserts: any[] = [];
+          const fallbackGuestName = freshInserts[0]?.player_name || 'Gast';
+          const uploadedGuestNamesLower = new Set<string>(
+            freshInserts.map((ins: any) => String(ins.player_name || '').trim().toLowerCase()).filter(Boolean)
+          );
+          const hasTeamUploadRows = freshInserts.some((ins: any) => Boolean(ins.team_name));
+          const isTeamGameUpload = String(gameMode || '').toLowerCase().includes('team');
+
+          achievements.forEach((ach: any) => {
+            const rawEarnedBy: string[] = Array.isArray(ach.earnedBy)
+              ? ach.earnedBy.map((n: any) => String(n || '').trim()).filter((n: string) => n && n.toLowerCase() !== 'und andere')
+              : [];
+            const uniqueEarnedBy: string[] = [];
+            const seenRaw = new Set<string>();
+            rawEarnedBy.forEach((n: string) => {
+              const lower = n.toLowerCase();
+              if (!seenRaw.has(lower)) {
+                seenRaw.add(lower);
+                uniqueEarnedBy.push(n);
+              }
+            });
+
+            const isTogether = Boolean(ach.earnedTogether && uniqueEarnedBy.length > 1);
+
+            if (uniqueEarnedBy.length > 0) {
+              // Nur Spieler speichern, die in diesem Gast-Upload tatsächlich hochgeladen wurden
+              // (verhindert Gast-Dubletten für bereits über save-game-result gespeicherte Accounts)
+              const matchedUploadedGuests = uploadedGuestNamesLower.size > 0
+                ? uniqueEarnedBy.filter((pName: string) => uploadedGuestNamesLower.has(pName.toLowerCase()))
+                : uniqueEarnedBy;
+
+              const targetNames =
+                matchedUploadedGuests.length > 0
+                  ? matchedUploadedGuests
+                  : (isTeamGameUpload && !hasTeamUploadRows ? uniqueEarnedBy : []);
+
+              targetNames.forEach((pName: string) => {
+                achInserts.push({
+                  achievement_id: ach.id,
+                  title: ach.title || ach.id,
+                  description: ach.description || '',
+                  icon: ach.icon || '🏆',
+                  rarity: ach.rarity || 'common',
+                  earned_with: [pName],
+                  earned_together: isTogether,
+                  date: safeDate,
+                  is_guest: true,
+                  player_name: pName,
+                  game_mode: gameMode || 'Standardspiel'
+                });
+              });
+            } else {
+              achInserts.push({
+                achievement_id: ach.id,
+                title: ach.title || ach.id,
+                description: ach.description || '',
+                icon: ach.icon || '🏆',
+                rarity: ach.rarity || 'common',
+                earned_with: [fallbackGuestName],
+                earned_together: false,
+                date: safeDate,
+                is_guest: true,
+                player_name: fallbackGuestName,
+                game_mode: gameMode || 'Standardspiel'
+              });
+            }
+          });
+          if (achInserts.length > 0) {
+            await supabaseAdmin.from('achievements').insert(achInserts);
+          }
+        }
       }
     }
 
@@ -648,13 +739,13 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l2_teamwiegen_4', level: 2, title: 'Nimm an 4 Teamwiegen teil', xpReward: 10, metric: 'teamwiegen_count', targetValue: 4, targetCount: 4 },
   { id: 'l2_tournament_2', level: 2, title: 'Nimm an 2 Turnieren teil', xpReward: 15, metric: 'tournament_count', targetValue: 2, targetCount: 2 },
   { id: 'l2_5x_avg_sub5', level: 2, title: 'Erreiche 5x einen Durchschnitt < 5 Gramm', xpReward: 10, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 5 },
-  { id: 'l2_5x_total_sub7', level: 2, title: 'Erreiche 5x ein Total < 7 Gramm', xpReward: 10, metric: 'total_less_than', targetValue: 7.0, threshold: 7.0, targetCount: 5 },
+  { id: 'l2_5x_total_sub7', level: 2, title: 'Erreiche 5x ein Total < 9 Gramm', xpReward: 10, metric: 'total_less_than', targetValue: 9.0, threshold: 9.0, targetCount: 5 },
   { id: 'l2_5x_sub4_schnaepse', level: 2, title: 'Spiele 5 Spiele mit weniger als 4 Schnäppse', xpReward: 10, metric: 'max_schnaepse', targetValue: 3, threshold: 3, targetCount: 5 },
   { id: 'l2_50_achievements', level: 2, title: 'Sammle 50 Achievements', xpReward: 20, metric: 'achievements_count', targetValue: 50, targetCount: 50, colorReward: 'pink', rewardDescription: 'Hintergrundfarbe Rosa' },
   { id: 'l2_5_wins_standard', level: 2, title: 'Gewinne 5 Standardspiele', xpReward: 20, metric: 'wins_count', targetValue: 5, targetCount: 5, gameMode: 'Standardspiel', colorReward: 'turquoise', rewardDescription: 'Hintergrundfarbe Türkis' },
   // Neue Level-2 Quests:
   { id: 'l2_neon_orange', level: 2, title: 'Spiele 8 Standardspiele', xpReward: 15, metric: 'games_count', targetValue: 8, targetCount: 8, gameMode: 'Standardspiel' },
-  { id: 'l2_royal_blue', level: 2, title: 'Erreiche 3x einen Durchschnitt < 3 Gramm', xpReward: 15, metric: 'avg_less_than', targetValue: 3.0, threshold: 3.0, targetCount: 3, colorReward: 'royal_blue', rewardDescription: 'Hintergrundfarbe Königsblau' },
+  { id: 'l2_royal_blue', level: 2, title: 'Erreiche 3x einen Durchschnitt < 5 Gramm', xpReward: 15, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 3, colorReward: 'royal_blue', rewardDescription: 'Hintergrundfarbe Königsblau' },
   { id: 'l2_deep_purple', level: 2, title: 'Nimm an 5 Teamwiegen teil', xpReward: 15, metric: 'teamwiegen_count', targetValue: 5, targetCount: 5, colorReward: 'deep_purple', rewardDescription: 'Hintergrundfarbe Purpur' },
   { id: 'l2_toxic_green', level: 2, title: 'Spiele 5 Speedwiegen', xpReward: 20, metric: 'games_count', targetValue: 5, targetCount: 5, gameMode: 'Speedwiegen', colorReward: 'toxic_green', rewardDescription: 'Hintergrundfarbe Giftgrün' },
   { id: 'l2_gold_solid', level: 2, title: 'Gewinne 3 Turniere', xpReward: 25, metric: 'tournament_count', targetValue: 3, targetCount: 3, colorReward: 'gold_solid', rewardDescription: 'Hintergrundfarbe Gold-Gelb' },
@@ -668,7 +759,7 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l3_5x_sub2_schnaepse', level: 3, title: 'Spiele 5 Spiele mit maximal 2 Schnäpsen', xpReward: 15, metric: 'max_schnaepse', targetValue: 2, threshold: 2, targetCount: 5 },
   // Neue Level-3 Quests (Gemusterte & effektvolle Hintergründe):
   { id: 'l3_pattern_carbon', level: 3, title: 'Absolviere 20 Spiele', xpReward: 20, metric: 'games_count', targetValue: 20, targetCount: 20, colorReward: 'pattern_carbon', rewardDescription: 'Hintergrundmuster Carbon-Faser' },
-  { id: 'l3_pattern_cyberpunk', level: 3, title: 'Erreiche 5x einen Durchschnitt unter 3 Gramm', xpReward: 25, metric: 'avg_less_than', targetValue: 3.0, threshold: 3.0, targetCount: 5, colorReward: 'pattern_cyberpunk', rewardDescription: 'Hintergrund Cyberpunk-Glitch' },
+  { id: 'l3_pattern_cyberpunk', level: 3, title: 'Erreiche 5x einen Durchschnitt unter 5 Gramm', xpReward: 25, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 5, colorReward: 'pattern_cyberpunk', rewardDescription: 'Hintergrund Cyberpunk-Glitch' },
   { id: 'l3_pattern_gold_glitter', level: 3, title: 'Nimm an 8 Teamwiegen teil', xpReward: 25, metric: 'teamwiegen_count', targetValue: 8, targetCount: 8, colorReward: 'pattern_gold_glitter', rewardDescription: 'Hintergrund Goldener Glitter' },
   { id: 'l3_pattern_matrix', level: 3, title: 'Spiele 10 Speedwiegen', xpReward: 20, metric: 'games_count', targetValue: 10, targetCount: 10, gameMode: 'Speedwiegen', colorReward: 'pattern_matrix', rewardDescription: 'Hintergrund Matrix-Digital' },
   { id: 'l3_pattern_tartan', level: 3, title: 'Sammle 50 Achievements', xpReward: 25, metric: 'achievements_count', targetValue: 50, targetCount: 50, colorReward: 'pattern_tartan', rewardDescription: 'Hintergrund Tartan / Karo' },
@@ -1010,7 +1101,7 @@ function getServerEventTimestampMs(record: any): number | null {
 async function serverEvaluateQuestsForUser(
   userId: string,
   roundIncrements: Record<string, number> = {},
-  options?: { eventTimestampIso?: string | null; isDuplicateGame?: boolean }
+  options?: { eventTimestampIso?: string | null; isDuplicateGame?: boolean; isWinner?: boolean; eventGameMode?: string | null }
 ): Promise<{ updatedQuestProgress: any[]; bonusXpEarned: number; unlockedTitles: string[] }> {
   const resultPayload = { updatedQuestProgress: [] as any[], bonusXpEarned: 0, unlockedTitles: [] as string[] };
   if (!userId || !supabaseAdmin) return resultPayload;
@@ -1021,10 +1112,10 @@ async function serverEvaluateQuestsForUser(
       supabaseAdmin.from('teamwiegen_players').select('game_id').eq('user_id', userId),
       supabaseAdmin.from('user_quest_progress').select('*').eq('user_id', userId),
       supabaseAdmin.from('user_titles').select('title').eq('user_id', userId),
-      supabaseAdmin.from('achievements').select('name, achievement_id, created_at').eq('user_id', userId)
+      supabaseAdmin.from('achievements').select('achievement_id, title, created_at').eq('user_id', userId)
     ]);
 
-    const allAchRows: Array<{ name?: string; achievement_id?: string; created_at?: string | null }> = Array.isArray(achRes?.data) ? achRes.data : [];
+    const allAchRows: Array<{ achievement_id?: string; title?: string; created_at?: string | null }> = Array.isArray(achRes?.data) ? achRes.data : [];
 
     const profile = profRes?.data;
     const userLevel = profile ? Number(profile.level) || 1 : 1;
@@ -1138,7 +1229,7 @@ async function serverEvaluateQuestsForUser(
         const ms = getServerEventTimestampMs(a);
         return ms !== null && ms >= questCreatedAtMs;
       });
-      const questAchievementIds = new Set(questAchRows.map(a => a.achievement_id || a.name));
+      const questAchievementIds = new Set(questAchRows.map(a => a.achievement_id || a.title));
 
       const isEventEligible = !options?.isDuplicateGame && !isNaN(eventTsMs) && eventTsMs >= questCreatedAtMs;
       const metricInc = isEventEligible ? Number(roundIncrements[q.metric] || 0) : 0;
@@ -1270,7 +1361,17 @@ async function serverEvaluateQuestsForUser(
             }
             return r.is_winner === true || r.rank === 1 || r.won === true;
           }).length;
-          progress = Math.max(progress, wins);
+          let count = storedProgress;
+          if (isEventEligible) {
+            const eventModeNorm = options?.eventGameMode ? normalizeMode(options.eventGameMode) : null;
+            const targetNorm = q.gameMode ? normalizeMode(q.gameMode) : null;
+            const modeMatches = !targetNorm || !eventModeNorm || eventModeNorm === targetNorm;
+            if (modeMatches) {
+              const winInc = Number(roundIncrements.wins_count || (options?.isWinner ? 1 : 0));
+              count += winInc;
+            }
+          }
+          progress = Math.max(progress, wins, count);
           break;
         }
 
@@ -1620,6 +1721,20 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
           : Math.round((avgVal + schnapsVal) * 100) / 100);
 
     // 1. Nutzdaten für game_results zusammenbauen
+    let resolvedOwnerName: string | null = gameResultData.player_name || payload.playerName || null;
+    if (!resolvedOwnerName && userId) {
+      try {
+        const { data: ownerProf } = await supabaseAdmin
+          .from('profiles')
+          .select('username')
+          .eq('id', userId)
+          .maybeSingle();
+        if (ownerProf?.username) {
+          resolvedOwnerName = String(ownerProf.username).trim();
+        }
+      } catch {}
+    }
+
     const insertPayload: Record<string, any> = {
       user_id: userId,
       game_mode: gameResultData.game_mode || 'Standardspiel',
@@ -1628,7 +1743,7 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
       schnaepse: isSpeedGame ? 0 : schnapsVal,
       total: totalVal,
       is_guest: !userId,
-      player_name: gameResultData.player_name || payload.playerName || null
+      player_name: resolvedOwnerName
     };
 
     // Optionale Felder explizit prüfen und korrekt zuweisen
@@ -1650,32 +1765,45 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
       insertPayload.tournament_table = String(gameResultData.tournament_table);
     }
 
-    // Speichern in game_results (mit Duplikatschutz innerhalb 2 Minuten)
+    // Speichern in game_results (mit Duplikatschutz innerhalb 2 Minuten für Accounts & Gäste)
     let savedGameId: string | null = null;
     let savedGameCreatedAt: string | null = null;
     let isDuplicateGame = false;
-    if (userId) {
-      try {
-        const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-        const { data: recentGames } = await supabaseAdmin
-          .from('game_results')
-          .select('id, created_at')
-          .eq('user_id', userId)
-          .eq('game_mode', insertPayload.game_mode)
-          .eq('avg', avgVal)
-          .eq('total', totalVal)
-          .gte('created_at', twoMinAgo)
-          .limit(1);
+    try {
+      const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+      let dupQuery = supabaseAdmin
+        .from('game_results')
+        .select('id, created_at')
+        .eq('game_mode', insertPayload.game_mode)
+        .eq('avg', avgVal)
+        .eq('total', totalVal)
+        .gte('created_at', twoMinAgo)
+        .limit(1);
 
+      if (userId) {
+        dupQuery = dupQuery.eq('user_id', userId);
+      } else if (insertPayload.player_name) {
+        dupQuery = dupQuery.eq('is_guest', true).eq('player_name', insertPayload.player_name);
+      }
+
+      if (insertPayload.tournament_name) {
+        dupQuery = dupQuery.eq('tournament_name', insertPayload.tournament_name);
+      }
+      if (insertPayload.tournament_table) {
+        dupQuery = dupQuery.eq('tournament_table', insertPayload.tournament_table);
+      }
+
+      if (userId || insertPayload.player_name) {
+        const { data: recentGames } = await dupQuery;
         if (recentGames && recentGames.length > 0) {
-          console.log(`[Duplikatschutz] Spiel für User ${userId} bereits erfasst (ID ${recentGames[0].id}), verwende bestehendes.`);
+          console.log(`[Duplikatschutz] Spiel für ${userId ? `User ${userId}` : `Gast ${insertPayload.player_name}`} bereits erfasst (ID ${recentGames[0].id}), verwende bestehendes.`);
           savedGameId = recentGames[0].id;
           savedGameCreatedAt = recentGames[0].created_at || null;
           isDuplicateGame = true;
         }
-      } catch (dupErr) {
-        console.warn('Duplikatschutz-Prüfung fehlgeschlagen:', dupErr);
       }
+    } catch (dupErr) {
+      console.warn('Duplikatschutz-Prüfung fehlgeschlagen:', dupErr);
     }
 
     if (!savedGameId) {
@@ -1725,8 +1853,11 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
             return true;
           })
           .map((ach: any) => {
+            const ownerName = insertPayload.player_name ? String(insertPayload.player_name).trim() : '';
             const rawEarnedWith = ach.earnedBy || ach.earned_with || [];
-            const earnedWithArr = Array.isArray(rawEarnedWith) ? rawEarnedWith : [String(rawEarnedWith)];
+            const earnedWithArr = ownerName
+              ? [ownerName]
+              : (Array.isArray(rawEarnedWith) ? rawEarnedWith : [String(rawEarnedWith)]);
 
             return {
               user_id: userId || null,
@@ -1776,7 +1907,7 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
     }
 
     if (isSpeedGame) {
-      if (avgVal > 0 && avgVal < 5.0) {
+      if (gameResultData.avg !== undefined && gameResultData.avg !== null && avgVal >= 0 && avgVal < 5.0) {
         derivedIncrements.speed_avg_sub5_count = (derivedIncrements.speed_avg_sub5_count || 0) + 1;
       }
       if (timeVal !== null && timeVal > 0 && timeVal < 100) {
@@ -1909,7 +2040,9 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
           try {
             const qRes = await serverEvaluateQuestsForUser(userId, roundIncrements, {
               eventTimestampIso: savedGameCreatedAt,
-              isDuplicateGame: false
+              isDuplicateGame: false,
+              isWinner: isWinner && !isDisqualified,
+              eventGameMode: insertPayload.game_mode
             });
             finalQuestProgress = qRes.updatedQuestProgress;
             if (qRes.bonusXpEarned > 0) {
@@ -2783,8 +2916,8 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
             icon: String(ach.icon || '🏆'),
             rarity: String(ach.rarity || 'common'),
             game_mode: 'Turnierspiel',
-            earned_with: earnedByList,
-            earned_together: Boolean(ach.earnedTogether),
+            earned_with: [pName],
+            earned_together: Boolean(ach.earnedTogether && earnedByList.length > 1),
             date: safeDate,
             is_guest: !matchedUserId,
             player_name: pName

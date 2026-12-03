@@ -205,12 +205,14 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div
-        className={`w-full max-w-2xl rounded-3xl shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 overflow-hidden ${
-          darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
-        }`}
-      >
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/65 backdrop-blur-xs animate-fadeIn" />
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fadeIn">
+        <div
+          className={`w-full max-w-2xl rounded-3xl shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 overflow-hidden ${
+            darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
+          }`}
+        >
         {/* Modal Header */}
         <div className="p-5 border-b border-gray-500/20 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center space-x-3">
@@ -467,9 +469,10 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       {/* Fallback-Lightbox für Profilbild in Großansicht falls kein übergeordneter Handler aktiv */}
       {isFriendAvatarFullscreen && selectedFriendPreview && (
         <div
-          className="fixed inset-0 z-[990] flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-in fade-in duration-200"
+          className="fixed inset-0 z-[990] flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={() => setIsFriendAvatarFullscreen(false)}
         >
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/60 backdrop-blur-[1px]" />
           <div className="absolute top-4 right-4 flex items-center space-x-2 z-10">
             {selectedFriendPreview.imageUrl && selectedFriendPreview.imageUrl.startsWith('http') && (
               <a
@@ -511,8 +514,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
       {/* Fallback Detail-Modal für Freund */}
       {selectedFriendPreview && !isFriendAvatarFullscreen && (
-        <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className={`p-6 rounded-3xl max-w-md w-full border shadow-2xl space-y-4 max-h-[85vh] flex flex-col ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
+        <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 p-6 rounded-3xl max-w-md w-full border shadow-2xl space-y-4 max-h-[85vh] flex flex-col ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
             <div className="flex items-center justify-between border-b border-gray-500/15 pb-3">
               <div className="flex items-center space-x-2.5">
                 <div className="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-500 flex items-center justify-center text-base font-black">
@@ -589,6 +593,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         </div>
       )}
     </div>
+    </>
   );
 };
 

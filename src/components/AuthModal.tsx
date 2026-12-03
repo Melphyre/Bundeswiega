@@ -74,12 +74,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[900] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
-    >
+    <>
+      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div
+        className="fixed inset-0 z-[900] flex items-center justify-center p-4 animate-in fade-in"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleClose();
+        }}
+      >
       <div
         className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-5 border-2 ${
           darkMode
@@ -423,6 +425,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </form>
       </div>
     </div>
+    </>
   );
 };
 

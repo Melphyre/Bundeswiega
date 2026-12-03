@@ -11,6 +11,8 @@ export interface Player {
   name_glow?: string | null;
   imageUrl?: string | null;
   avatar_url?: string | null;
+  avatar_frame?: string | null;
+  isGuest?: boolean;
 }
 
 export const GAME_MODES = [

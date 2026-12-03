@@ -191,8 +191,9 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[800] flex items-end md:items-center justify-center bg-black/80 backdrop-blur-md p-0 md:p-4 animate-in fade-in">
-      <div className={`w-full max-w-6xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[94dvh] shadow-2xl border ${
+    <div className="fixed inset-0 z-[800] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
+      <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+      <div className={`relative z-10 w-full max-w-6xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[94dvh] shadow-2xl border ${
         darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-slate-50 border-gray-300 text-gray-900'
       }`}>
         
@@ -567,8 +568,9 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
       {/* ✏️ EDIT MODAL DIALOG                                       */}
       {/* ========================================================= */}
       {editingAchievement && (
-        <div className="fixed inset-0 z-[850] flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in">
-          <div className={`w-full max-w-lg rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] ${
+        <div className="fixed inset-0 z-[850] flex items-center justify-center p-4 animate-in fade-in">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 w-full max-w-lg rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] ${
             darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-300 text-gray-900'
           }`}>
             

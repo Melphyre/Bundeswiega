@@ -1327,8 +1327,9 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
 
       {/* MODAL: Wiegschaft auflösen */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`p-6 rounded-2xl max-w-sm w-full space-y-4 ${darkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-black'}`}>
+        <div className="fixed inset-0 z-[850] flex items-center justify-center p-4">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 p-6 rounded-2xl max-w-sm w-full space-y-4 ${darkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-black'}`}>
             <h4 className="font-black text-base text-red-500">Wiegschaft auflösen?</h4>
             <p className="text-xs opacity-80 leading-relaxed">
               Möchtest du die Wiegschaft wirklich auflösen? Alle Mitglieder werden entfernt und der Name wird wieder frei.
@@ -1354,8 +1355,9 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
 
       {/* MODAL: Wiegschaft verlassen */}
       {showLeaveModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`p-6 rounded-2xl max-w-sm w-full space-y-4 ${darkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-black'}`}>
+        <div className="fixed inset-0 z-[850] flex items-center justify-center p-4">
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+          <div className={`relative z-10 p-6 rounded-2xl max-w-sm w-full space-y-4 ${darkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-black'}`}>
             <h4 className="font-black text-base text-amber-500">Wiegschaft verlassen?</h4>
             <p className="text-xs opacity-80 leading-relaxed">
               Möchtest du diese Wiegschaft wirklich verlassen?

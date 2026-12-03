@@ -10,6 +10,7 @@ import { PlayerLevelBadge } from './PlayerLevelBadge';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import { Friend, ParsedRecord } from '../../types';
 import { MASTER_ACHIEVEMENTS_DEFINITIONS } from '../achievementsData';
+import { groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
 
 export type GameModeContextTab = 'Standard' | 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen';
 
@@ -95,6 +96,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
 
   // DB Achievements & Games state (primär anhand user_id abrufen, mit Gast-Fallback)
   const [dbAchievements, setDbAchievements] = useState<any[]>([]);
+  const [dbAchievementsLoaded, setDbAchievementsLoaded] = useState<boolean>(false);
   const [selectedAchRarity, setSelectedAchRarity] = useState<string>('all');
   const [achSearchQuery, setAchSearchQuery] = useState<string>('');
   const [resolvedTargetProfile, setResolvedTargetProfile] = useState<{ id: string; username: string } | null>(null);
@@ -105,6 +107,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   useEffect(() => {
     if (!isOpen || !playerName) {
       setDbAchievements([]);
+      setDbAchievementsLoaded(false);
       setDbPlayerGames([]);
       setResolvedTargetProfile(null);
       return;
@@ -163,70 +166,90 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
         setResolvedTargetProfile(uid ? { id: uid, username: resolvedUsername } : null);
       }
 
-      // 3. Achievements & Spielhistorie anhand user_id abrufen (Gast-Einträge ohne user_id weiterhin über player_name)
+      // 3. Achievements & Spielhistorie anhand user_id abrufen (Gast-Einträge ohne user_id über player_name; earned_with wird ignoriert)
       try {
         if (uid) {
-          const [achByUidRes, achGuestRes, gamesByUidRes, gamesTeamRes] = await Promise.all([
+          const [achByUidRes, gamesByUidRes, gamesGuestRes, gamesTeamRes] = await Promise.all([
             supabase
               .from('achievements')
-              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
-              .eq('user_id', uid),
-            supabase
-              .from('achievements')
-              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
-              .is('user_id', null)
-              .ilike('player_name', cleanName),
+              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name, earned_together')
+              .eq('user_id', uid)
+              .range(0, 9999),
             supabase
               .from('game_results')
               .select('*')
-              .eq('user_id', uid),
+              .eq('user_id', uid)
+              .range(0, 9999),
+            supabase
+              .from('game_results')
+              .select('*')
+              .is('user_id', null)
+              .ilike('player_name', cleanName)
+              .range(0, 9999),
             supabase
               .from('game_results')
               .select('*')
               .ilike('team_name', cleanName)
+              .range(0, 9999)
           ]);
 
-          const mergedAchs = [...(achByUidRes.data || []), ...(achGuestRes.data || [])].filter(
+          const mergedAchs = [...(achByUidRes.data || [])].filter(
             (item: any, idx: number, self: any[]) =>
               idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
           );
-          const mergedGames = [...(gamesByUidRes.data || []), ...(gamesTeamRes.data || [])].filter(
+          const mergedGames = [
+            ...(gamesByUidRes.data || []),
+            ...(gamesGuestRes.data || []),
+            ...(gamesTeamRes.data || [])
+          ].filter(
             (item: any, idx: number, self: any[]) =>
               idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
           );
 
           if (isMounted) {
             setDbAchievements(mergedAchs);
+            setDbAchievementsLoaded(true);
             setDbPlayerGames(mergedGames);
           }
         } else {
           const [achRes, gamesByNameRes, gamesByTeamRes] = await Promise.all([
             supabase
               .from('achievements')
-              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name')
-              .ilike('player_name', cleanName),
+              .select('id, user_id, achievement_id, title, description, icon, rarity, game_mode, date, created_at, player_name, earned_together')
+              .is('user_id', null)
+              .ilike('player_name', cleanName)
+              .range(0, 9999),
             supabase
               .from('game_results')
               .select('*')
-              .ilike('player_name', cleanName),
+              .is('user_id', null)
+              .ilike('player_name', cleanName)
+              .range(0, 9999),
             supabase
               .from('game_results')
               .select('*')
               .ilike('team_name', cleanName)
+              .range(0, 9999)
           ]);
 
+          const mergedAchs = [...(achRes.data || [])].filter(
+            (item: any, idx: number, self: any[]) =>
+              idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
+          );
           const mergedGames = [...(gamesByNameRes.data || []), ...(gamesByTeamRes.data || [])].filter(
             (item: any, idx: number, self: any[]) =>
               idx === self.findIndex((t: any) => (t.id && item.id ? t.id === item.id : t === item))
           );
 
           if (isMounted) {
-            setDbAchievements(achRes.data || []);
+            setDbAchievements(mergedAchs);
+            setDbAchievementsLoaded(true);
             setDbPlayerGames(mergedGames);
           }
         }
       } catch (err) {
         console.warn('Could not load player db records/achievements:', err);
+        if (isMounted) setDbAchievementsLoaded(false);
       }
     }
 
@@ -369,39 +392,35 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       }
     };
 
-    // 1. Aus den archivierten Spielaufzeichnungen (allParsed)
-    allParsed.forEach(rec => {
-      const isPlayerRecord = rec.playerName?.trim().toLowerCase() === target ||
-        (rec.game_mode?.includes('Teamwiegen') && rec.playerName?.toLowerCase().includes(target));
+    // Primär direkt aus der Datenbank zählen (mit Pro-Spiel-Deduplizierung ohne Doppelzählung)
+    if (dbAchievementsLoaded) {
+      const groundedDbAchs = groundAndDeduplicatePlayerAchievements(dbAchievements, dbPlayerGames);
+      groundedDbAchs.forEach(dba => {
+        registerAch(
+          dba.achievement_id || dba.id,
+          dba.title,
+          dba.description,
+          dba.icon,
+          dba.rarity,
+          dba.date || (dba.created_at ? new Date(dba.created_at).toLocaleDateString('de-DE') : ''),
+          dba.game_mode
+        );
+      });
+    } else {
+      allParsed.forEach(rec => {
+        const isPlayerRecord = rec.playerName?.trim().toLowerCase() === target ||
+          (rec.game_mode?.includes('Teamwiegen') && rec.playerName?.toLowerCase().includes(target));
 
-      if (rec.achievements && Array.isArray(rec.achievements)) {
-        rec.achievements.forEach((ach: any) => {
-          const isEarnedByPlayer = !ach.earnedBy || !Array.isArray(ach.earnedBy) || ach.earnedBy.length === 0 ||
-            ach.earnedBy.some((p: string) => p.trim().toLowerCase() === target) ||
-            (isPlayerRecord && ach.earnedBy.includes(rec.playerName));
-
-          if (isPlayerRecord && isEarnedByPlayer) {
+        if (isPlayerRecord && rec.achievements && Array.isArray(rec.achievements)) {
+          rec.achievements.forEach((ach: any) => {
             registerAch(ach.id, ach.title, ach.description, ach.icon, ach.rarity, rec.date, rec.game_mode);
-          }
-        });
-      }
-    });
-
-    // 2. Aus der SQL-Datenbank (dbAchievements)
-    dbAchievements.forEach(dba => {
-      registerAch(
-        dba.achievement_id || dba.id,
-        dba.title,
-        dba.description,
-        dba.icon,
-        dba.rarity,
-        dba.date || (dba.created_at ? new Date(dba.created_at).toLocaleDateString('de-DE') : ''),
-        dba.game_mode
-      );
-    });
+          });
+        }
+      });
+    }
 
     return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [allParsed, playerName, dbAchievements]);
+  }, [allParsed, playerName, dbAchievements, dbAchievementsLoaded]);
 
   // Speed-Helper für Stufennormierung
   const getSpeedNormalized = (item: any) => {
@@ -749,9 +768,10 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       {/* Fullscreen Lightbox für Avatar */}
       {isFullscreenAvatar && (
         <div
-          className="fixed inset-0 z-[950] flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-in fade-in duration-200"
+          className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in duration-200"
           onClick={() => setIsFullscreenAvatar(false)}
         >
+          <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/60 backdrop-blur-[1px]" />
           <div className="absolute top-4 right-4 flex items-center space-x-2 z-10">
             {avatarUrl && avatarUrl.startsWith('http') && (
               <a
@@ -792,8 +812,9 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       )}
 
       {/* Haupt-Modal */}
-      <div className="fixed inset-0 z-[850] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
-        <div className={`rounded-3xl p-5 sm:p-7 max-w-xl w-full border shadow-2xl space-y-5 max-h-[92dvh] min-h-0 overflow-y-auto pb-16 flex flex-col ${
+      <div className="fixed inset-0 z-[850] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
+        <div className={`relative z-10 rounded-3xl p-5 sm:p-7 max-w-xl w-full border shadow-2xl space-y-5 max-h-[92dvh] min-h-0 overflow-y-auto pb-16 flex flex-col ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
         }`}>
           {/* Header */}

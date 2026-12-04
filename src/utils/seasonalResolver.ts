@@ -94,6 +94,7 @@ export function resolveSeasonalState(
   }
 
   const auroraRollValue = getDailyAuroraRoll(now);
+  const isAuroraNightWindow = hour >= 20 || hour < 6;
   const inAuroraSeason = isInMonthDayRange(md, 1115, 131);
   const inAuroraPeak = isInMonthDayRange(md, 1201, 1220);
   const auroraProb = !inAuroraSeason
@@ -101,7 +102,7 @@ export function resolveSeasonalState(
     : inAuroraPeak
       ? AURORA_CONFIG.peakProbability
       : AURORA_CONFIG.probability;
-  const naturalAurora = inAuroraSeason && auroraRollValue < auroraProb;
+  const naturalAurora = inAuroraSeason && isAuroraNightWindow && auroraRollValue < auroraProb;
 
   if (inAuroraSeason) {
     const activeAuroraLabel = inAuroraPeak
@@ -137,7 +138,7 @@ export function resolveSeasonalState(
     override?.theme && override.theme !== 'auto' ? override.theme : detectedTheme;
 
   let auroraActive = naturalAurora;
-  if (override?.auroraOverride === 'on') auroraActive = true;
+  if (override?.auroraOverride === 'on') auroraActive = isAuroraNightWindow;
   if (override?.auroraOverride === 'off') auroraActive = false;
 
   let rainActive = naturalRain;
@@ -165,6 +166,7 @@ export function resolveSeasonalState(
     auroraActive,
     naturalAurora,
     inAuroraSeason,
+    isAuroraNightWindow,
     auroraProb,
     auroraRollValue,
     rainActive,

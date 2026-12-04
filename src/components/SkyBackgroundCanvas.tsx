@@ -1,10 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { resolveSkyCycleState } from '../utils/skyCycle';
+import { lerpColor, resolveSkyCycleState } from '../utils/skyCycle';
 
 interface Props {
   simulatedDate?: Date | null;
   cloudTriggerCount?: number;
   forcedThemeMode?: 'light' | 'dark' | null;
+  rainActive?: boolean;
+  lightningTriggerCount?: number;
 }
 
 interface CloudPuff {
@@ -22,24 +24,49 @@ interface CloudCluster {
   puffs: CloudPuff[];
 }
 
+interface LightningSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+interface LightningBolt {
+  framesLeft: number;
+  totalFrames: number;
+  segments: LightningSegment[];
+  branches: LightningSegment[][];
+}
+
 export const SkyBackgroundCanvas: React.FC<Props> = ({
   simulatedDate = null,
   cloudTriggerCount = 0,
   forcedThemeMode = null,
+  rainActive = false,
+  lightningTriggerCount = 0,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const manualCloudQueueRef = useRef<number>(0);
+  const manualLightningQueueRef = useRef<number>(0);
   const simulatedDateRef = useRef<Date | null>(simulatedDate);
   const forcedThemeModeRef = useRef<'light' | 'dark' | null>(forcedThemeMode);
+  const rainActiveRef = useRef<boolean>(rainActive);
 
   simulatedDateRef.current = simulatedDate;
   forcedThemeModeRef.current = forcedThemeMode;
+  rainActiveRef.current = rainActive;
 
   useEffect(() => {
     if (cloudTriggerCount > 0) {
       manualCloudQueueRef.current += 1;
     }
   }, [cloudTriggerCount]);
+
+  useEffect(() => {
+    if (lightningTriggerCount > 0) {
+      manualLightningQueueRef.current += 1;
+    }
+  }, [lightningTriggerCount]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -105,6 +132,96 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     let animId = 0;
     let tick = 0;
     let lastTs = performance.now();
+    let rainBlend = rainActiveRef.current ? 1 : 0;
+    let wasRainActive = rainActiveRef.current;
+    let activeBolt: LightningBolt | null = null;
+    // Alle 4 bis 8 Minuten (240s..480s bei ~60fps -> 14400..28800 Ticks)
+    let nextThunderCheckInFrames = Math.floor((240 + Math.random() * 240) * 60);
+
+    const createLightningBolt = (w: number, h: number): LightningBolt => {
+      const startX = w * (0.14 + Math.random() * 0.58);
+      const steps = 9 + Math.floor(Math.random() * 6);
+      const totalDrop = h * (0.52 + Math.random() * 0.28);
+      const segmentH = totalDrop / steps;
+
+      const segments: LightningSegment[] = [];
+      const branches: LightningSegment[][] = [];
+
+      let currX = startX;
+      let currY = 0;
+
+      for (let i = 0; i < steps; i++) {
+        const nextX = currX + (Math.random() - 0.5) * (isMobile ? 34 : 52);
+        const nextY = currY + segmentH * (0.8 + Math.random() * 0.4);
+        segments.push({ x1: currX, y1: currY, x2: nextX, y2: nextY });
+
+        // Zick-Zack-Verästelung aus dem Hauptstrang
+        if (i >= 1 && i <= steps - 3 && Math.random() < 0.34 && branches.length < 3) {
+          const branchSegs: LightningSegment[] = [];
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          let bx = nextX;
+          let by = nextY;
+          const bSteps = 3 + Math.floor(Math.random() * 3);
+          for (let b = 0; b < bSteps; b++) {
+            const nbx = bx + dir * (12 + Math.random() * 24);
+            const nby = by + segmentH * (0.65 + Math.random() * 0.45);
+            branchSegs.push({ x1: bx, y1: by, x2: nbx, y2: nby });
+            bx = nbx;
+            by = nby;
+          }
+          branches.push(branchSegs);
+        }
+
+        currX = nextX;
+        currY = nextY;
+      }
+
+      const totalFrames = Math.random() < 0.5 ? 2 : 3;
+      return {
+        framesLeft: totalFrames,
+        totalFrames,
+        segments,
+        branches,
+      };
+    };
+
+    const drawLightningBolt = (bolt: LightningBolt) => {
+      const intensity = Math.max(0.35, bolt.framesLeft / bolt.totalFrames);
+      ctx.save();
+
+      // Aufleuchten des Himmels (2–3 Frames)
+      ctx.fillStyle = `rgba(241, 245, 249, ${(0.45 * intensity).toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+
+      // Hauptstrang
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.96 * intensity).toFixed(3)})`;
+      ctx.lineWidth = isMobile ? 2.2 : 2.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = 'rgba(56, 189, 248, 0.9)';
+      ctx.shadowBlur = 14;
+
+      ctx.beginPath();
+      for (const seg of bolt.segments) {
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+      }
+      ctx.stroke();
+
+      // Verästelungen
+      ctx.lineWidth = isMobile ? 1.2 : 1.5;
+      ctx.strokeStyle = `rgba(224, 242, 254, ${(0.85 * intensity).toFixed(3)})`;
+      ctx.beginPath();
+      for (const branch of bolt.branches) {
+        for (const seg of branch) {
+          ctx.moveTo(seg.x1, seg.y1);
+          ctx.lineTo(seg.x2, seg.y2);
+        }
+      }
+      ctx.stroke();
+
+      ctx.restore();
+    };
 
     const drawSkyAndHorizon = (
       skyTop: string,
@@ -409,7 +526,14 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       ctx.restore();
     };
 
-    const drawClouds = (allowSpawn: boolean, isDaylight: boolean, dt: number) => {
+    const drawClouds = (
+      allowSpawn: boolean,
+      keepAlive: boolean,
+      isRaining: boolean,
+      rainFactor: number,
+      isDarkSky: boolean,
+      dt: number
+    ) => {
       if (manualCloudQueueRef.current > 0) {
         manualCloudQueueRef.current -= 1;
         spawnCloudEvent();
@@ -417,16 +541,25 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         nextCloudInFrames -= dt;
         if (nextCloudInFrames <= 0) {
           spawnCloudEvent();
-          nextCloudInFrames = Math.floor((180 + Math.random() * 120) * 60);
+          // Bei Regen spawnen Wolken 3- bis 4-mal häufiger
+          const divisor = isRaining ? 3.5 : 1;
+          nextCloudInFrames = Math.floor(((180 + Math.random() * 120) / divisor) * 60);
         }
       }
 
-      if (!isDaylight && clouds.length === 0) return;
+      if (!keepAlive && clouds.length === 0) return;
+
+      const cloudColor =
+        rainFactor > 0.05
+          ? isDarkSky
+            ? 'rgba(71, 85, 105, 0.68)'
+            : 'rgba(148, 163, 184, 0.82)'
+          : 'rgba(255, 255, 255, 0.85)';
 
       for (let i = clouds.length - 1; i >= 0; i--) {
         const c = clouds[i];
         c.x += c.vx * dt;
-        if (!isDaylight) {
+        if (!keepAlive) {
           c.alpha -= 0.004 * dt;
         }
         if (c.x > width + 220 || c.alpha <= 0) {
@@ -436,7 +569,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
 
         ctx.save();
         ctx.globalAlpha = Math.max(0, c.alpha);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillStyle = cloudColor;
         for (const p of c.puffs) {
           ctx.beginPath();
           ctx.arc(c.x + p.ox, c.y + p.oy, p.r, 0, Math.PI * 2);
@@ -475,25 +608,89 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         tick += dt;
       }
 
+      const isRaining = rainActiveRef.current;
+      if (isRaining && !wasRainActive) {
+        // Beim Einsetzen des Regens sofort Wolkenintervall verkürzen & Startwolke spawnen
+        nextCloudInFrames = Math.min(nextCloudInFrames, Math.floor((45 + Math.random() * 35) * 60));
+        if (clouds.length === 0 && !motionQuery?.matches) {
+          spawnCloudEvent();
+        }
+      }
+      wasRainActive = isRaining;
+
+      const targetRainBlend = isRaining ? 1 : 0;
+      rainBlend += (targetRainBlend - rainBlend) * Math.min(1, 0.045 * dt);
+
       const sky = resolveSkyCycleState(getEffectiveDate());
+      const isDarkSky = sky.starAlpha > 0.35 || sky.minutesOfDay >= 1155 || sky.minutesOfDay < 380;
+
+      const skyTop =
+        rainBlend > 0.005
+          ? lerpColor(
+              sky.skyTopHex,
+              isDarkSky ? '#0f172a' : '#1e293b',
+              rainBlend * (isDarkSky ? 0.58 : 0.72)
+            )
+          : sky.skyTopHex;
+      const skyMid =
+        rainBlend > 0.005
+          ? lerpColor(
+              sky.skyMidHex,
+              isDarkSky ? '#1e293b' : '#334155',
+              rainBlend * (isDarkSky ? 0.58 : 0.78)
+            )
+          : sky.skyMidHex;
+      const skyBottom =
+        rainBlend > 0.005
+          ? lerpColor(
+              sky.skyBottomHex,
+              isDarkSky ? '#1e293b' : '#475569',
+              rainBlend * (isDarkSky ? 0.58 : 0.72)
+            )
+          : sky.skyBottomHex;
 
       drawSkyAndHorizon(
-        sky.skyTopHex,
-        sky.skyMidHex,
-        sky.skyBottomHex,
+        skyTop,
+        skyMid,
+        skyBottom,
         sky.horizonGlowColor,
-        sky.horizonGlowAlpha
+        sky.horizonGlowAlpha * (1 - rainBlend * 0.55)
       );
-      drawStars(sky.starAlpha, tick);
-      drawMoon(sky.moonProgress);
-      drawSun(sky.sunProgress, tick);
+      drawStars(sky.starAlpha * (1 - rainBlend * 0.78), tick);
+      drawMoon(sky.moonProgress * (1 - rainBlend * 0.45));
+      drawSun(sky.sunProgress * (1 - rainBlend * 0.65), tick);
 
       const isDaytime = sky.minutesOfDay >= 480 && sky.minutesOfDay < 1080;
       drawClouds(
-        isDaytime,
-        isDaytime || (sky.minutesOfDay >= 1080 && sky.minutesOfDay < 1125),
+        isDaytime || isRaining,
+        isDaytime || isRaining || (sky.minutesOfDay >= 1080 && sky.minutesOfDay < 1125),
+        isRaining,
+        rainBlend,
+        isDarkSky,
         dt
       );
+
+      // Seltene Gewitter-Blitze während Regenschauern (alle 4–8 Min, 16 % Chance) oder manuell im Admin
+      if (manualLightningQueueRef.current > 0) {
+        manualLightningQueueRef.current -= 1;
+        activeBolt = createLightningBolt(width, height);
+      } else if (isRaining && !motionQuery?.matches) {
+        nextThunderCheckInFrames -= dt;
+        if (nextThunderCheckInFrames <= 0) {
+          nextThunderCheckInFrames = Math.floor((240 + Math.random() * 240) * 60);
+          if (Math.random() < 0.16) {
+            activeBolt = createLightningBolt(width, height);
+          }
+        }
+      }
+
+      if (activeBolt && activeBolt.framesLeft > 0) {
+        drawLightningBolt(activeBolt);
+        activeBolt.framesLeft -= 1;
+        if (activeBolt.framesLeft <= 0) {
+          activeBolt = null;
+        }
+      }
 
       animId = window.requestAnimationFrame(render);
     };

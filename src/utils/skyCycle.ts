@@ -22,15 +22,20 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * clamp01(t);
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
+function parseColorToRgb(color: string): [number, number, number] {
+  const rgbMatch = color.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/i);
+  if (rgbMatch) {
+    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
+  }
+  const clean = color.replace('#', '');
   const num = parseInt(clean, 16);
+  if (Number.isNaN(num)) return [15, 23, 42];
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function lerpColor(hexA: string, hexB: string, t: number): string {
-  const [r1, g1, b1] = hexToRgb(hexA);
-  const [r2, g2, b2] = hexToRgb(hexB);
+export function lerpColor(colorA: string, colorB: string, t: number): string {
+  const [r1, g1, b1] = parseColorToRgb(colorA);
+  const [r2, g2, b2] = parseColorToRgb(colorB);
   const r = Math.round(lerp(r1, r2, t));
   const g = Math.round(lerp(g1, g2, t));
   const b = Math.round(lerp(b1, b2, t));
@@ -46,9 +51,9 @@ const DAWN_DUSK_TOP = '#7c2d12';
 const DAWN_DUSK_MID = '#c2410c';
 const DAWN_DUSK_BOT = '#ea580c';
 
-const DAY_TOP = '#38bdf8';
-const DAY_MID = '#7dd3fc';
-const DAY_BOT = '#bae6fd';
+const DAY_TOP = '#075985';
+const DAY_MID = '#0369a1';
+const DAY_BOT = '#0284c7';
 
 export function resolveSkyCycleState(now: Date = new Date()): SkyCycleState {
   const minutesOfDay = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;

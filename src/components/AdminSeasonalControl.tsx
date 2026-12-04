@@ -51,6 +51,7 @@ interface Props {
   onChangeThemePreference: (pref: AppThemePreference) => void;
   onChangeSimulatedSkyMinutes: (minutes: number | null) => void;
   onTriggerCloud: () => void;
+  onTriggerLightning: () => void;
   onToggleEnabled: (enabled: boolean) => void;
 }
 
@@ -74,6 +75,7 @@ export const AdminSeasonalControl: React.FC<Props> = ({
   onChangeThemePreference,
   onChangeSimulatedSkyMinutes,
   onTriggerCloud,
+  onTriggerLightning,
   onToggleEnabled,
 }) => {
   const allThemes = Object.values(SEASON_THEMES);
@@ -222,7 +224,10 @@ export const AdminSeasonalControl: React.FC<Props> = ({
             {resolved.inAuroraSeason
               ? ` (< ${Math.round(resolved.auroraProb * 100)} % = aktiv)`
               : ''}{' '}
-            • Natürlich: <strong>{resolved.naturalAurora ? 'AKTIV' : 'INAKTIV'}</strong>
+            • Natürlich: <strong>{resolved.naturalAurora ? 'AKTIV' : 'INAKTIV'}</strong> • Nachtfenster (20:00–06:00):{' '}
+            <strong className={resolved.isAuroraNightWindow ? 'text-emerald-400' : 'text-amber-400'}>
+              {resolved.isAuroraNightWindow ? 'OFFEN' : 'GESPERRT (Tag)'}
+            </strong>
           </div>
         </div>
 
@@ -267,7 +272,15 @@ export const AdminSeasonalControl: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onTriggerLightning}
+            className="rounded-lg bg-amber-400/20 border border-amber-400/40 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/30 cursor-pointer transition"
+          >
+            ⚡ Blitz auslösen
+          </button>
+
           {(['auto', 'on', 'off'] as const).map((mode) => (
             <button
               key={mode}

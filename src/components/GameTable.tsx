@@ -55,7 +55,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   onOpenQuestlog
 }) => {
   return (
-    <div className={`p-2 md:p-4 rounded-3xl ${darkMode ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'} border shadow-sm overflow-x-auto w-full mb-6`}>
+    <div className={`p-2 md:p-4 rounded-3xl ${darkMode ? 'bg-slate-900/85 border-black text-white' : 'bg-white/90 border-black text-gray-900'} backdrop-blur-md border-2 shadow-lg overflow-x-auto w-full mb-6`}>
       {/* World of Wiegen Live Status Banner */}
       {worldOfWiegenActive && (
         <div className="mb-3 p-2.5 px-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between flex-wrap gap-2 text-xs">

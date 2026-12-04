@@ -2275,4 +2275,98 @@ html, body {
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
 }
 
+/* ═══════════════════════════════════════════════════════════
+   GLOBALE SCHWARZE KONTUREN FÜR TEXTE & BOXEN (LIGHT + DARK)
+   ═══════════════════════════════════════════════════════════ */
 
+.bw-text-contour {
+  text-shadow:
+    -1px -1px 0 #000000,
+     1px -1px 0 #000000,
+    -1px  1px 0 #000000,
+     1px  1px 0 #000000,
+     0    1px 3px rgba(0, 0, 0, 0.8) !important;
+}
+
+.bw-text-contour-lg {
+  text-shadow:
+    -1.5px -1.5px 0 #000000,
+     1.5px -1.5px 0 #000000,
+    -1.5px  1.5px 0 #000000,
+     1.5px  1.5px 0 #000000,
+     0      2px   6px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* Transparente Haupt-Karten lesbar einfrieren + schwarzer Rahmen */
+.bw-app-shell.bw-light [class*="rounded-3xl"][class*="bg-black/5"] {
+  background-color: rgba(255, 255, 255, 0.90) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #0f172a !important;
+  border-color: #000000 !important;
+}
+
+.bw-app-shell.bw-dark [class*="rounded-3xl"][class*="bg-black/5"],
+.bw-app-shell.bw-dark [class*="rounded-3xl"][class*="bg-white/5"] {
+  background-color: rgba(15, 23, 42, 0.84) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff !important;
+  border-color: #000000 !important;
+}
+
+/* Schwarze Box-Kontur um Buttons, Karten, Modals, Badges & Eingabefelder */
+.bw-app-shell :is(
+  button[class*="rounded"],
+  a[class*="rounded"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea,
+  .rounded-lg,
+  .rounded-xl,
+  .rounded-2xl,
+  .rounded-3xl
+):not([aria-hidden="true"]):not(.pointer-events-none):not([class*="name-frame-"]):not([class*="avatar-frame-"]):not([class*="name-anim-"]):not([class*="border-gold"]):not([class*="border-ruby"]):not([class*="border-diamond"]):not([class*="border-laurel"]):not([class*="border-silver"]):not([class*="border-bronze"]):not([class*="border-wood"]):not(.bw-no-box-contour) {
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.92), var(--tw-shadow, 0 2px 6px rgba(0, 0, 0, 0.28));
+}
+
+/* Schwarze Text-Kontur im Darkmode (außer auf explizit dunkler Schrift) */
+.bw-app-shell.bw-dark {
+  text-shadow:
+    -1px -1px 0 #000000,
+     1px -1px 0 #000000,
+    -1px  1px 0 #000000,
+     1px  1px 0 #000000;
+}
+
+.bw-app-shell.bw-dark :is(
+  [class*="text-black"],
+  [class*="text-gray-8"],
+  [class*="text-gray-9"],
+  [class*="text-slate-8"],
+  [class*="text-slate-9"],
+  .bw-no-text-contour
+) {
+  text-shadow: none;
+}
+
+/* Schwarze Text-Kontur im Lightmode für alle hellen/farbigen Texte, Buttons & Sky-Überschriften */
+.bw-app-shell.bw-light :is(
+  header h1,
+  header h2,
+  footer > div,
+  button[class~="text-white"],
+  button[class~="text-white"] *,
+  a[class~="text-white"],
+  a[class~="text-white"] *,
+  [class~="text-white"],
+  .bw-text-contour,
+  .bw-text-contour-lg
+):not([class*="name-anim-"]):not(.bw-no-text-contour):not([class*="text-gray-9"]):not([class*="text-slate-9"]):not([class*="text-black"]) {
+  text-shadow:
+    -1px -1px 0 #000000,
+     1px -1px 0 #000000,
+    -1px  1px 0 #000000,
+     1px  1px 0 #000000,
+     0    1px 2px rgba(0, 0, 0, 0.65);
+}

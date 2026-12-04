@@ -100,9 +100,9 @@ export const AURORA_CONFIG = {
   id: 'aurora' as const,
   label: 'Polarlichter (Grün/Rot)',
   icon: '🌌',
-  periodLabel: '15.11. – 31.01. (33 % Tages-Chance, additiv)',
-  peakPeriodLabel: '01.12. – 20.12. (66 % Tages-Chance, additiv)',
-  description: 'Grün-rote Schleier von oben (zusätzlich zu Schnee, Weihnachten oder Feuerwerk).',
+  periodLabel: '15.11. – 31.01. • nur nachts 20:00–06:00 Uhr (33 % Tages-Chance, additiv)',
+  peakPeriodLabel: '01.12. – 20.12. • nur nachts 20:00–06:00 Uhr (66 % Tages-Chance, additiv)',
+  description: 'Grün-rote Schleier von oben (ausschließlich 20:00–06:00 Uhr, zusätzlich zu Schnee, Weihnachten oder Feuerwerk).',
   probability: 0.33,
   peakProbability: 0.66,
 };
@@ -131,6 +131,7 @@ export interface ResolvedSeasonalState {
   auroraActive: boolean;
   naturalAurora: boolean;
   inAuroraSeason: boolean;
+  isAuroraNightWindow: boolean;
   auroraProb: number;
   auroraRollValue: number;
   rainActive: boolean;

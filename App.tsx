@@ -1928,6 +1928,7 @@ const App: React.FC = () => {
   });
   const [simulatedSkyMinutes, setSimulatedSkyMinutes] = useState<number | null>(null);
   const [cloudTriggerCount, setCloudTriggerCount] = useState<number>(0);
+  const [lightningTriggerCount, setLightningTriggerCount] = useState<number>(0);
   const [gameState, setGameState] = useState<GameState>(GameState.START);
 
   // Saisonale Hintergrund-Animationen (Admin-Override + automatische Datum/Uhrzeit-Auswertung)
@@ -2049,13 +2050,14 @@ const App: React.FC = () => {
 
   const resolvedSeasonal = useMemo(
     () =>
-      resolveSeasonalState(seasonalClock, {
+      resolveSeasonalState(simulatedSkyDate ?? seasonalClock, {
         theme: seasonalThemeOverride,
         auroraOverride: seasonalAuroraOverride,
         rainOverride: seasonalRainOverride,
         snowGroundOverride: seasonalSnowGroundOverride,
       }),
     [
+      simulatedSkyDate,
       seasonalClock,
       seasonalThemeOverride,
       seasonalAuroraOverride,
@@ -6909,6 +6911,8 @@ const App: React.FC = () => {
       <SkyBackgroundCanvas
         simulatedDate={simulatedSkyDate}
         cloudTriggerCount={cloudTriggerCount}
+        rainActive={resolvedSeasonal.rainActive && seasonalEnabled}
+        lightningTriggerCount={lightningTriggerCount}
         forcedThemeMode={
           simulatedSkyDate
             ? null
@@ -6925,12 +6929,13 @@ const App: React.FC = () => {
         snowDriftEnabled={snowDriftEnabled}
         isDarkMode={darkMode}
         enabled={seasonalEnabled}
+        referenceDate={simulatedSkyDate ?? seasonalClock}
       />
-      <div className={`relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300 ${darkMode ? 'bg-transparent text-white' : 'bg-transparent text-gray-900'}`}>
+      <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
       <header className="relative z-10 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
-          <img src={LOGO_URL} alt="Logo" className="w-10 h-10 object-contain" />
-          <h1 className="text-2xl font-black tracking-tighter" style={{ color: BRAND_COLOR }}>1. Bundeswiega</h1>
+          <img src={LOGO_URL} alt="Logo" className="w-10 h-10 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
+          <h1 className="text-2xl font-black tracking-tighter bw-text-contour" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
         </div>
         <div className="flex items-center space-x-2">
           {/* Host Spectator Presence während eines laufenden Spiels */}
@@ -6960,7 +6965,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="px-2.5 sm:px-3.5 py-2 rounded-xl border border-teal-500/40 text-teal-600 dark:text-teal-400 font-bold text-xs flex items-center justify-center sm:gap-1.5 cursor-pointer hover:bg-teal-500/10 shadow-sm transition-all active:scale-95"
+              className={`px-2.5 sm:px-3.5 py-2 rounded-xl border-2 border-black font-bold text-xs flex items-center justify-center sm:gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95 ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-teal-800 hover:bg-white'}`}
               title="1. Bundeswiega teilen"
               aria-label="1. Bundeswiega teilen"
             >
@@ -6974,8 +6979,7 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => { setAuthMode('login'); setAuthError(null); setShowAuthModal(true); }}
-                  className="px-4 py-2 rounded-xl border-2 font-bold text-sm cursor-pointer hover:opacity-80 transition-all active:scale-95"
-                  style={{ borderColor: BRAND_COLOR, color: BRAND_COLOR }}
+                  className={`px-4 py-2 rounded-xl border-2 border-black font-bold text-sm cursor-pointer transition-all active:scale-95 ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                 >
                   Anmelden
                 </button>
@@ -7015,7 +7019,7 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="px-3 py-2 rounded-xl border border-gray-500/30 font-bold text-xs opacity-60 hover:opacity-100 cursor-pointer"
+                  className={`px-3 py-2 rounded-xl border-2 border-black font-bold text-xs cursor-pointer transition-colors ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                 >
                   <i className="fas fa-sign-out-alt"></i>
                 </button>
@@ -7026,7 +7030,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPushModal(true)}
-              className="p-2 rounded-full border border-gray-700/30 cursor-pointer hover:bg-teal-500/10 text-[#238183] transition-colors"
+              className={`p-2 rounded-full border-2 border-black cursor-pointer transition-colors ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-teal-800 hover:bg-white'}`}
               title="Push-Benachrichtigungen verwalten"
               aria-label="Push-Benachrichtigungen verwalten"
             >
@@ -7038,7 +7042,7 @@ const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setThemePreference('auto')}
-                className="px-2 py-1 rounded-full border border-gray-500/30 text-[10px] font-bold uppercase opacity-75 hover:opacity-100 cursor-pointer transition"
+                className={`px-2.5 py-1 rounded-full border-2 border-black text-[10px] font-bold uppercase cursor-pointer transition ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                 title="Automatisches Tag/Nacht-Theme wiederherstellen"
               >
                 Auto
@@ -7047,14 +7051,14 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setThemePreference(darkMode ? 'light' : 'dark')}
-              className="p-2 rounded-full border border-gray-700/30 cursor-pointer"
+              className={`p-2 rounded-full border-2 border-black cursor-pointer transition-colors ${darkMode ? 'bg-slate-900/85 hover:bg-slate-800' : 'bg-white/90 hover:bg-white'}`}
               title={
                 themePreference === 'auto'
                   ? 'Theme-Modus fest umschalten'
                   : `Aktuell fest (${darkMode ? 'Dunkel' : 'Hell'}) – zum Umschalten klicken`
               }
             >
-              <i className={`fas ${darkMode ? 'fa-sun text-yellow-400' : 'fa-moon text-indigo-600'}`}></i>
+              <i className={`fas ${darkMode ? 'fa-sun text-yellow-400' : 'fa-moon text-indigo-700'}`}></i>
             </button>
           </div>
         </div>
@@ -7064,17 +7068,17 @@ const App: React.FC = () => {
         {gameState === GameState.START && (
           <div className="text-center animate-in fade-in duration-700">
             <img src={LOGO_URL} className="w-64 h-64 mx-auto mb-12 drop-shadow-2xl" alt="Bundeswiega Logo" />
-            <h1 className="text-5xl font-black mb-12 tracking-tighter uppercase" style={{ color: BRAND_COLOR }}>1. Bundeswiega</h1>
+            <h1 className="text-5xl font-black mb-12 tracking-tighter uppercase bw-text-contour-lg" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
             <div className="flex flex-col space-y-3 w-full max-w-sm sm:max-w-md mx-auto px-4">
               {/* 1. OBERER BEREICH: 2 Spalten (Links: Standardspiel hochkant, Rechts: Teamwiegen + Speedwiegen übereinander) */}
               <div className="grid grid-cols-2 gap-3 w-full">
                 {/* Links: Große vertikale Kachel "Standardspiel starten" */}
                 <button
                   onClick={startGame}
-                  className="flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl shadow-xl active:scale-95 transition-transform text-white font-black text-center cursor-pointer min-h-[160px] sm:min-h-[180px] h-full"
+                  className="flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl shadow-xl active:scale-95 transition-transform text-white font-black text-center cursor-pointer min-h-[160px] sm:min-h-[180px] h-full border-2 border-black"
                   style={{ backgroundColor: BRAND_COLOR }}
                 >
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 flex items-center justify-center mb-2.5 sm:mb-3 shadow-inner">
+                  <div className="bw-no-box-contour w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 flex items-center justify-center mb-2.5 sm:mb-3 shadow-inner">
                     <i className="fas fa-play text-xl sm:text-2xl text-white ml-0.5"></i>
                   </div>
                   <span className="text-base sm:text-xl leading-tight font-extrabold tracking-tight">
@@ -7206,8 +7210,7 @@ const App: React.FC = () => {
                         setShowInstallModal(true);
                       }
                     }}
-                    className="w-full py-3.5 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center space-x-2 border-2 transition-all active:scale-95 cursor-pointer bg-white/5 hover:bg-white/10"
-                    style={{ borderColor: BRAND_COLOR, color: BRAND_COLOR }}
+                    className={`w-full py-3.5 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center space-x-2 border-2 border-black transition-all active:scale-95 cursor-pointer shadow-lg ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                   >
                     <i className="fas fa-download"></i>
                     <span>📱 App auf Handy installieren</span>
@@ -7217,7 +7220,7 @@ const App: React.FC = () => {
 
               {/* Bereits installiert – kleiner Hinweis */}
               {isAppInstalled && gameState === GameState.START && (
-                <p className="text-center text-xs opacity-40 mt-4">
+                <p className="text-center text-xs font-bold text-white bw-text-contour mt-4">
                   ✅ App ist installiert
                 </p>
               )}
@@ -7527,7 +7530,7 @@ const App: React.FC = () => {
         {/* GAMEPLAY SCREEN */}
         {gameState === GameState.GAMEPLAY && (
           <div className="w-full space-y-4 animate-in fade-in pb-40 flex flex-col items-center">
-             <h2 className="text-2xl font-black uppercase text-center" style={{ color: BRAND_COLOR }}>Runde {rounds.length}</h2>
+             <h2 className="text-2xl font-black uppercase text-center bw-text-contour" style={{ color: '#2dd4bf' }}>Runde {rounds.length}</h2>
              <GameTable 
                showInputs={true} 
                players={players} 
@@ -8990,13 +8993,13 @@ const App: React.FC = () => {
                 );
               })()}
 
-              <button onClick={handleExitToMainMenu} className={`w-full py-5 rounded-2xl border-2 font-black opacity-60 uppercase tracking-widest mt-4 ${darkMode ? 'border-white/20' : 'border-black/20'}`}>zurück zum Hauptmenü</button>
+              <button onClick={handleExitToMainMenu} className={`w-full py-5 rounded-2xl border-2 border-black font-black uppercase tracking-widest mt-4 transition-colors cursor-pointer ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}>zurück zum Hauptmenü</button>
           </div>
         )}
       </main>
 
       <footer className="relative z-10 mt-auto pt-16 pb-8 flex flex-col md:block items-center justify-center">
-        <div className={`text-center text-[10px] font-black uppercase tracking-widest transition-opacity duration-500 ${showModeFooter ? 'opacity-40' : 'opacity-0'} mb-4 md:mb-0`}>
+        <div className={`text-center text-[10px] font-black uppercase tracking-widest text-white bw-text-contour transition-opacity duration-500 ${showModeFooter ? 'opacity-95' : 'opacity-0'} mb-4 md:mb-0`}>
           {isShortMode ? '0,33 L Modus' : '500 ml Modus'}
         </div>
         {gameState === GameState.START && (
@@ -14764,6 +14767,7 @@ const App: React.FC = () => {
                   onChangeThemePreference={setThemePreference}
                   onChangeSimulatedSkyMinutes={setSimulatedSkyMinutes}
                   onTriggerCloud={() => setCloudTriggerCount(c => c + 1)}
+                  onTriggerLightning={() => setLightningTriggerCount(c => c + 1)}
                   onToggleEnabled={setSeasonalEnabled}
                 />
               )}

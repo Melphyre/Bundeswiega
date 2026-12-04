@@ -130,9 +130,19 @@ import {
   getEffectByCode
 } from './src/constants/worldOfWiegenEffects';
 import { SeasonalBackgroundCanvas } from './src/components/SeasonalBackgroundCanvas';
+import { SkyBackgroundCanvas } from './src/components/SkyBackgroundCanvas';
 import { AdminSeasonalControl } from './src/components/AdminSeasonalControl';
 import { resolveSeasonalState } from './src/utils/seasonalResolver';
-import { AuroraOverride, RainOverride, SeasonalThemeOverride } from './src/types/seasonal';
+import {
+  AppThemePreference,
+  resolveSkyCycleState,
+} from './src/utils/skyCycle';
+import {
+  AuroraOverride,
+  RainOverride,
+  SeasonalThemeOverride,
+  SnowGroundOverride,
+} from './src/types/seasonal';
 
 export const BUTTON_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/click-on-mouse.wav";
 export const WOW_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/Wow%21%5B1%5D.mp3";
@@ -1908,7 +1918,16 @@ const App: React.FC = () => {
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [showAdminUsersView, setShowAdminUsersView] = useState(false);
   const [showAdminSeasonalView, setShowAdminSeasonalView] = useState(false);
-  const [darkMode, setDarkMode] = useState(true);
+  const [themePreference, setThemePreference] = useState<AppThemePreference>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_theme_preference');
+      return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [simulatedSkyMinutes, setSimulatedSkyMinutes] = useState<number | null>(null);
+  const [cloudTriggerCount, setCloudTriggerCount] = useState<number>(0);
   const [gameState, setGameState] = useState<GameState>(GameState.START);
 
   // Saisonale Hintergrund-Animationen (Admin-Override + automatische Datum/Uhrzeit-Auswertung)
@@ -1936,6 +1955,22 @@ const App: React.FC = () => {
       return 'auto';
     }
   });
+  const [seasonalSnowGroundOverride, setSeasonalSnowGroundOverride] = useState<SnowGroundOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_snow_ground_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [snowDriftEnabled, setSnowDriftEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_snow_drift');
+      return saved !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [seasonalEnabled, setSeasonalEnabled] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('bundeswiega_seasonal_enabled');
@@ -1952,6 +1987,12 @@ const App: React.FC = () => {
     }, 60 * 1000);
     return () => window.clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_theme_preference', themePreference);
+    } catch {}
+  }, [themePreference]);
 
   useEffect(() => {
     try {
@@ -1973,9 +2014,38 @@ const App: React.FC = () => {
 
   useEffect(() => {
     try {
+      localStorage.setItem('bundeswiega_seasonal_snow_ground_override', seasonalSnowGroundOverride);
+    } catch {}
+  }, [seasonalSnowGroundOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_seasonal_snow_drift', String(snowDriftEnabled));
+    } catch {}
+  }, [snowDriftEnabled]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem('bundeswiega_seasonal_enabled', String(seasonalEnabled));
     } catch {}
   }, [seasonalEnabled]);
+
+  const simulatedSkyDate = useMemo(() => {
+    if (simulatedSkyMinutes === null) return null;
+    const d = new Date(seasonalClock);
+    d.setHours(Math.floor(simulatedSkyMinutes / 60), simulatedSkyMinutes % 60, 0, 0);
+    return d;
+  }, [simulatedSkyMinutes, seasonalClock]);
+
+  const skyCycleState = useMemo(
+    () => resolveSkyCycleState(simulatedSkyDate ?? seasonalClock),
+    [simulatedSkyDate, seasonalClock]
+  );
+
+  const darkMode =
+    themePreference === 'auto'
+      ? skyCycleState.suggestedTheme === 'dark'
+      : themePreference === 'dark';
 
   const resolvedSeasonal = useMemo(
     () =>
@@ -1983,8 +2053,15 @@ const App: React.FC = () => {
         theme: seasonalThemeOverride,
         auroraOverride: seasonalAuroraOverride,
         rainOverride: seasonalRainOverride,
+        snowGroundOverride: seasonalSnowGroundOverride,
       }),
-    [seasonalClock, seasonalThemeOverride, seasonalAuroraOverride, seasonalRainOverride]
+    [
+      seasonalClock,
+      seasonalThemeOverride,
+      seasonalAuroraOverride,
+      seasonalRainOverride,
+      seasonalSnowGroundOverride,
+    ]
   );
 
   // Live Spectator Mode States
@@ -6829,14 +6906,27 @@ const App: React.FC = () => {
   return (
     <StandardPodiumProvider value={standardPodiumMap}>
     <>
+      <SkyBackgroundCanvas
+        simulatedDate={simulatedSkyDate}
+        cloudTriggerCount={cloudTriggerCount}
+        forcedThemeMode={
+          simulatedSkyDate
+            ? null
+            : themePreference === 'auto'
+              ? null
+              : themePreference
+        }
+      />
       <SeasonalBackgroundCanvas
         theme={resolvedSeasonal.primaryTheme}
         auroraActive={resolvedSeasonal.auroraActive}
         rainActive={resolvedSeasonal.rainActive}
+        snowGroundActive={resolvedSeasonal.snowGroundActive}
+        snowDriftEnabled={snowDriftEnabled}
         isDarkMode={darkMode}
         enabled={seasonalEnabled}
       />
-      <div className={`relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300 ${darkMode ? 'bg-gray-900 text-white' : 'bg-white text-gray-900'}`}>
+      <div className={`relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300 ${darkMode ? 'bg-transparent text-white' : 'bg-transparent text-gray-900'}`}>
       <header className="relative z-10 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
           <img src={LOGO_URL} alt="Logo" className="w-10 h-10 object-contain" />
@@ -6943,9 +7033,30 @@ const App: React.FC = () => {
               <i className="fas fa-bell"></i>
             </button>
           )}
-          <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-full border border-gray-700/30 cursor-pointer">
-            <i className={`fas ${darkMode ? 'fa-sun text-yellow-400' : 'fa-moon text-indigo-600'}`}></i>
-          </button>
+          <div className="flex items-center space-x-1">
+            {themePreference !== 'auto' && (
+              <button
+                type="button"
+                onClick={() => setThemePreference('auto')}
+                className="px-2 py-1 rounded-full border border-gray-500/30 text-[10px] font-bold uppercase opacity-75 hover:opacity-100 cursor-pointer transition"
+                title="Automatisches Tag/Nacht-Theme wiederherstellen"
+              >
+                Auto
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setThemePreference(darkMode ? 'light' : 'dark')}
+              className="p-2 rounded-full border border-gray-700/30 cursor-pointer"
+              title={
+                themePreference === 'auto'
+                  ? 'Theme-Modus fest umschalten'
+                  : `Aktuell fest (${darkMode ? 'Dunkel' : 'Hell'}) – zum Umschalten klicken`
+              }
+            >
+              <i className={`fas ${darkMode ? 'fa-sun text-yellow-400' : 'fa-moon text-indigo-600'}`}></i>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -14637,12 +14748,22 @@ const App: React.FC = () => {
                   selectedTheme={seasonalThemeOverride}
                   auroraOverride={seasonalAuroraOverride}
                   rainOverride={seasonalRainOverride}
+                  snowGroundOverride={seasonalSnowGroundOverride}
+                  snowDriftEnabled={snowDriftEnabled}
                   enabled={seasonalEnabled}
                   resolved={resolvedSeasonal}
                   darkMode={darkMode}
+                  themePreference={themePreference}
+                  skyCycleState={skyCycleState}
+                  simulatedSkyMinutes={simulatedSkyMinutes}
                   onChangeTheme={setSeasonalThemeOverride}
                   onChangeAuroraOverride={setSeasonalAuroraOverride}
                   onChangeRainOverride={setSeasonalRainOverride}
+                  onChangeSnowGroundOverride={setSeasonalSnowGroundOverride}
+                  onToggleSnowDrift={setSnowDriftEnabled}
+                  onChangeThemePreference={setThemePreference}
+                  onChangeSimulatedSkyMinutes={setSimulatedSkyMinutes}
+                  onTriggerCloud={() => setCloudTriggerCount(c => c + 1)}
                   onToggleEnabled={setSeasonalEnabled}
                 />
               )}

@@ -8,18 +8,49 @@ import {
   SEASON_THEMES,
   SeasonalThemeOverride,
   SeasonThemeId,
+  SNOW_GROUND_CONFIG,
+  SnowGroundOverride,
 } from '../types/seasonal';
+import { AppThemePreference, SkyCycleState } from '../utils/skyCycle';
+
+const SKY_TIME_PRESETS: Array<{ label: string; minutes: number }> = [
+  { label: '06:20', minutes: 6 * 60 + 20 },
+  { label: '07:00', minutes: 7 * 60 },
+  { label: '07:40', minutes: 7 * 60 + 40 },
+  { label: '12:00', minutes: 12 * 60 },
+  { label: '18:20', minutes: 18 * 60 + 20 },
+  { label: '19:00', minutes: 19 * 60 },
+  { label: '19:40', minutes: 19 * 60 + 40 },
+  { label: '22:30', minutes: 22 * 60 + 30 },
+];
+
+function formatMinutesHHMM(totalMinutes: number): string {
+  const m = Math.max(0, Math.min(1439, Math.floor(totalMinutes)));
+  const h = Math.floor(m / 60);
+  const min = m % 60;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
 
 interface Props {
   selectedTheme: SeasonalThemeOverride;
   auroraOverride: AuroraOverride;
   rainOverride: RainOverride;
+  snowGroundOverride: SnowGroundOverride;
+  snowDriftEnabled: boolean;
   enabled: boolean;
   resolved: ResolvedSeasonalState;
   darkMode?: boolean;
+  themePreference: AppThemePreference;
+  skyCycleState: SkyCycleState;
+  simulatedSkyMinutes: number | null;
   onChangeTheme: (value: SeasonalThemeOverride) => void;
   onChangeAuroraOverride: (value: AuroraOverride) => void;
   onChangeRainOverride: (value: RainOverride) => void;
+  onChangeSnowGroundOverride: (value: SnowGroundOverride) => void;
+  onToggleSnowDrift: (enabled: boolean) => void;
+  onChangeThemePreference: (pref: AppThemePreference) => void;
+  onChangeSimulatedSkyMinutes: (minutes: number | null) => void;
+  onTriggerCloud: () => void;
   onToggleEnabled: (enabled: boolean) => void;
 }
 
@@ -27,12 +58,22 @@ export const AdminSeasonalControl: React.FC<Props> = ({
   selectedTheme,
   auroraOverride,
   rainOverride,
+  snowGroundOverride,
+  snowDriftEnabled,
   enabled,
   resolved,
   darkMode = true,
+  themePreference,
+  skyCycleState,
+  simulatedSkyMinutes,
   onChangeTheme,
   onChangeAuroraOverride,
   onChangeRainOverride,
+  onChangeSnowGroundOverride,
+  onToggleSnowDrift,
+  onChangeThemePreference,
+  onChangeSimulatedSkyMinutes,
+  onTriggerCloud,
   onToggleEnabled,
 }) => {
   const allThemes = Object.values(SEASON_THEMES);
@@ -81,6 +122,10 @@ export const AdminSeasonalControl: React.FC<Props> = ({
               onChangeTheme('auto');
               onChangeAuroraOverride('auto');
               onChangeRainOverride('auto');
+              onChangeSnowGroundOverride('auto');
+              onToggleSnowDrift(true);
+              onChangeThemePreference('auto');
+              onChangeSimulatedSkyMinutes(null);
               onToggleEnabled(true);
             }}
             className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
@@ -166,11 +211,18 @@ export const AdminSeasonalControl: React.FC<Props> = ({
             <span>{AURORA_CONFIG.label}</span>
           </div>
           <div className="text-[11px] opacity-70 mt-0.5">
-            Zeitraum: {AURORA_CONFIG.periodLabel}
+            Zeiträume: {AURORA_CONFIG.periodLabel} • {AURORA_CONFIG.peakPeriodLabel}
           </div>
           <div className="text-[10px] opacity-60 mt-0.5">
-            Heutiger Roll: {(resolved.auroraRollValue * 100).toFixed(1)} % (&lt; 25 % = aktiv) • Natürlich:{' '}
-            <strong>{resolved.naturalAurora ? 'AKTIV' : 'INAKTIV'}</strong>
+            Aktive Chance:{' '}
+            {resolved.inAuroraSeason
+              ? `${Math.round(resolved.auroraProb * 100)} %`
+              : '0 % (außerhalb Saison)'}{' '}
+            • Heutiger Roll: {(resolved.auroraRollValue * 100).toFixed(1)} %
+            {resolved.inAuroraSeason
+              ? ` (< ${Math.round(resolved.auroraProb * 100)} % = aktiv)`
+              : ''}{' '}
+            • Natürlich: <strong>{resolved.naturalAurora ? 'AKTIV' : 'INAKTIV'}</strong>
           </div>
         </div>
 
@@ -235,6 +287,161 @@ export const AdminSeasonalControl: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Schneedecke (Unten) & Verwehungen */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
+          darkMode ? 'border-slate-700/80 bg-slate-800/50' : 'border-gray-200 bg-white'
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="font-black text-cyan-400 flex items-center gap-1.5">
+            <span>{SNOW_GROUND_CONFIG.icon}</span>
+            <span>{SNOW_GROUND_CONFIG.label}</span>
+          </div>
+          <div className="text-[11px] opacity-70 mt-0.5">
+            Zeitraum: {SNOW_GROUND_CONFIG.periodLabel}
+          </div>
+          <div className="text-[10px] opacity-60 mt-0.5">
+            Saison: {resolved.inSnowGroundSeason ? 'Ja' : 'Nein'} • Natürlich:{' '}
+            <strong>{resolved.naturalSnowGround ? 'AKTIV' : 'INAKTIV'}</strong> • Verwehungen:{' '}
+            <strong>{snowDriftEnabled ? 'AN' : 'AUS'}</strong>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onToggleSnowDrift(!snowDriftEnabled)}
+            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition border ${
+              snowDriftEnabled
+                ? 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40'
+                : darkMode
+                  ? 'bg-slate-700 text-slate-300 border-slate-600 hover:bg-slate-600'
+                  : 'bg-gray-200 text-gray-700 border-gray-300 hover:bg-gray-300'
+            }`}
+          >
+            Verwehungen: {snowDriftEnabled ? 'AN' : 'AUS'}
+          </button>
+
+          {(['auto', 'on', 'off'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onChangeSnowGroundOverride(mode)}
+              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer transition ${
+                snowGroundOverride === mode
+                  ? 'bg-cyan-400 text-slate-950'
+                  : darkMode
+                    ? 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                    : 'bg-gray-200 text-gray-800 hover:bg-gray-300'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* SkyCycleEngine: Tageszeit, Auto-Theme & Himmel-Simulation */}
+      <div
+        className={`space-y-3 rounded-xl border p-3 ${
+          darkMode ? 'border-slate-700/80 bg-slate-800/50' : 'border-gray-200 bg-white'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="font-black text-sky-400 flex items-center gap-1.5">
+              <span>🌤️</span>
+              <span>SkyCycleEngine (Tageszeit &amp; Himmel)</span>
+            </div>
+            <div className="text-[11px] opacity-80 mt-0.5">
+              Phase: <strong>{skyCycleState.phaseLabel}</strong> ({formatMinutesHHMM(skyCycleState.minutesOfDay)} Uhr
+              {simulatedSkyMinutes !== null ? ' • Simulation' : ' • Live'})
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {(['auto', 'light', 'dark'] as const).map((pref) => (
+              <button
+                key={pref}
+                type="button"
+                onClick={() => onChangeThemePreference(pref)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer transition ${
+                  themePreference === pref
+                    ? 'bg-sky-400 text-slate-950'
+                    : darkMode
+                      ? 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                      : 'bg-gray-200 text-gray-800 hover:bg-gray-300'
+                }`}
+              >
+                {pref}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Uhrzeit-Slider */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] opacity-75">
+            <span>Uhrzeit-Simulation: {formatMinutesHHMM(simulatedSkyMinutes ?? skyCycleState.minutesOfDay)} Uhr</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onTriggerCloud}
+                className="rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1 text-[11px] font-bold text-sky-400 hover:bg-sky-500/30 cursor-pointer transition"
+              >
+                ☁️ Wolke jetzt auslösen
+              </button>
+              {simulatedSkyMinutes !== null && (
+                <button
+                  type="button"
+                  onClick={() => onChangeSimulatedSkyMinutes(null)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition ${
+                    darkMode
+                      ? 'border-slate-600 text-slate-200 hover:bg-slate-700'
+                      : 'border-gray-300 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  Live-Zeit
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1439}
+            step={5}
+            value={Math.floor(simulatedSkyMinutes ?? skyCycleState.minutesOfDay)}
+            onChange={(e) => onChangeSimulatedSkyMinutes(Number(e.target.value))}
+            className="w-full accent-sky-400 cursor-pointer"
+          />
+        </div>
+
+        {/* Presets */}
+        <div className="flex flex-wrap gap-1.5">
+          {SKY_TIME_PRESETS.map((preset) => {
+            const isSelected = simulatedSkyMinutes === preset.minutes;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => onChangeSimulatedSkyMinutes(preset.minutes)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer transition border ${
+                  isSelected
+                    ? 'bg-amber-400 text-slate-950 border-amber-400'
+                    : darkMode
+                      ? 'bg-slate-900/70 text-slate-200 border-slate-700 hover:bg-slate-700'
+                      : 'bg-gray-100 text-gray-800 border-gray-300 hover:bg-gray-200'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Übersicht aller hinterlegten Zeiträume */}
       <details
         className={`rounded-xl border p-3 ${
@@ -259,6 +466,12 @@ export const AdminSeasonalControl: React.FC<Props> = ({
             </strong>
             <span>{AURORA_CONFIG.periodLabel}</span>
           </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-emerald-500">
+            <strong className="font-bold">
+              {AURORA_CONFIG.icon} {AURORA_CONFIG.label} (Hochsaison):
+            </strong>
+            <span>{AURORA_CONFIG.peakPeriodLabel}</span>
+          </li>
           <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-sky-500">
             <strong className="font-bold">
               {RAIN_CONFIG.icon} {RAIN_CONFIG.label} (Frühling/Sommer):
@@ -270,6 +483,16 @@ export const AdminSeasonalControl: React.FC<Props> = ({
               {RAIN_CONFIG.icon} {RAIN_CONFIG.label} (Herbst):
             </strong>
             <span>{RAIN_CONFIG.autumnPeriod}</span>
+          </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-cyan-400">
+            <strong className="font-bold">
+              {SNOW_GROUND_CONFIG.icon} {SNOW_GROUND_CONFIG.label}:
+            </strong>
+            <span>{SNOW_GROUND_CONFIG.periodLabel}</span>
+          </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-sky-400">
+            <strong className="font-bold">🌤️ Tageshimmel &amp; Dämmerung:</strong>
+            <span>06:00–07:59 Morgenrot • 08:00–17:59 Himmelblau • 18:00–19:59 Abendrot • 20:00–05:59 Nacht</span>
           </li>
         </ul>
       </details>

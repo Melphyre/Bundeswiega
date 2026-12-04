@@ -5,6 +5,8 @@ interface Props {
   theme: SeasonThemeId;
   auroraActive: boolean;
   rainActive?: boolean;
+  snowGroundActive?: boolean;
+  snowDriftEnabled?: boolean;
   isDarkMode: boolean;
   enabled?: boolean;
 }
@@ -30,13 +32,140 @@ interface Particle {
   targetY?: number;
 }
 
+type AuroraPaletteMode = 'green_red_mix' | 'mostly_green' | 'mostly_red';
+
+function seededUnit(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function getDailyAuroraPaletteMode(date: Date): AuroraPaletteMode {
+  const daySeed =
+    date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+  const r = seededUnit(daySeed * 37 + 11);
+  if (r < 0.5) return 'green_red_mix';
+  if (r < 0.75) return 'mostly_green';
+  return 'mostly_red';
+}
+
+function hashDateToSeed(date: Date): number {
+  const key = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function seededRand(seed: number): number {
+  const x = Math.sin(seed * 91.3458 + 17.13) * 47453.5453;
+  return x - Math.floor(x);
+}
+
+const drawSnowGround = (
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  t: number,
+  isDarkMode: boolean,
+  isMobile: boolean,
+  snowDriftEnabled: boolean,
+  referenceDate: Date = new Date()
+) => {
+  ctx.save();
+
+  const seed = hashDateToSeed(referenceDate);
+  const r1 = seededRand(seed + 1);
+  const r2 = seededRand(seed + 2);
+  const r3 = seededRand(seed + 3);
+  const r4 = seededRand(seed + 4);
+
+  // Flache Basishöhe (bewusst niedrig gehalten)
+  const baseHeight = (isMobile ? 16 : 24) + r1 * (isMobile ? 10 : 16);
+  const ampA = (isMobile ? 5 : 8) + r2 * (isMobile ? 6 : 10);
+  const ampB = (isMobile ? 3 : 5) + r3 * (isMobile ? 4 : 6);
+  const freqA = 0.003 + r2 * 0.004;
+  const freqB = 0.008 + r3 * 0.007;
+  const phaseShift = r4 * Math.PI * 2;
+
+  // Statische, täglich per Seed variierende Kontur (ohne Wellen-/Waber-Bewegung)
+  const grad = ctx.createLinearGradient(0, height - baseHeight - ampA - ampB, 0, height);
+  if (isDarkMode) {
+    grad.addColorStop(0, 'rgba(226, 232, 240, 0.72)');
+    grad.addColorStop(0.65, 'rgba(241, 245, 249, 0.88)');
+    grad.addColorStop(1, 'rgba(248, 250, 252, 0.96)');
+  } else {
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+    grad.addColorStop(0.75, 'rgba(241, 245, 249, 0.96)');
+    grad.addColorStop(1, 'rgba(226, 232, 240, 1)');
+  }
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(0, height);
+
+  const step = isMobile ? 14 : 10;
+  for (let x = 0; x <= width + step; x += step) {
+    const hWave =
+      Math.sin(x * freqA + phaseShift) * ampA +
+      Math.cos(x * freqB - phaseShift * 0.7) * ampB;
+    const topY = height - Math.max(8, baseHeight + hWave);
+    ctx.lineTo(x, topY);
+  }
+
+  ctx.lineTo(width, height);
+  ctx.closePath();
+  ctx.fill();
+
+  // Zarte Konturlinie an der Schneekante für bessere Lesbarkeit im Lightmode
+  ctx.strokeStyle = isDarkMode
+    ? 'rgba(186, 230, 253, 0.45)'
+    : 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  for (let x = 0; x <= width + step; x += step) {
+    const hWave =
+      Math.sin(x * freqA + phaseShift) * ampA +
+      Math.cos(x * freqB - phaseShift * 0.7) * ampB;
+    const topY = height - Math.max(8, baseHeight + hWave);
+    if (x === 0) ctx.moveTo(x, topY);
+    else ctx.lineTo(x, topY);
+  }
+  ctx.stroke();
+
+  // Optional: Leichte flache Schnee-Verwehungen direkt über der Schneedecke
+  if (snowDriftEnabled) {
+    const streakCount = isMobile ? 6 : 12;
+    ctx.fillStyle = isDarkMode
+      ? 'rgba(248, 250, 252, 0.35)'
+      : 'rgba(255, 255, 255, 0.65)';
+    for (let i = 0; i < streakCount; i++) {
+      const sRand = seededRand(seed + 100 + i * 13);
+      const speed = 0.6 + sRand * 1.1;
+      const sx = ((i * 211 + t * speed) % (width + 140)) - 70;
+      const sy = height - (baseHeight * 0.55 + sRand * 10);
+      const w = 18 + sRand * 28;
+      const h = 2 + sRand * 2.5;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, w, h, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+};
+
 export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   theme,
   auroraActive,
   rainActive = false,
+  snowGroundActive = false,
+  snowDriftEnabled = true,
   isDarkMode,
   enabled = true,
 }) => {
+  const groundCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerRef = useRef<{ x: number; y: number; active: boolean }>({
     x: -9999,
@@ -82,7 +211,11 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
         : null;
 
-    if (!enabled || motionQuery?.matches || (theme === 'none' && !auroraActive && !rainActive)) {
+    if (
+      !enabled ||
+      motionQuery?.matches ||
+      (theme === 'none' && !auroraActive && !rainActive)
+    ) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
@@ -416,8 +549,8 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       ctx.globalCompositeOperation = isDarkMode ? 'screen' : 'source-over';
 
       const curtainCount = isMobile ? 2 : 3;
-      const rayStep = isMobile ? 8 : 5;
       const baseOpacity = isDarkMode ? 0.34 : 0.2;
+      const paletteMode = getDailyAuroraPaletteMode(new Date());
 
       for (let c = 0; c < curtainCount; c++) {
         const centerY = height * (0.24 + c * 0.085);
@@ -426,7 +559,19 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         const speed1 = 0.009 + c * 0.002;
         const speed2 = 0.015 - c * 0.0025;
 
-        for (let x = -40; x <= width + 40; x += rayStep) {
+        let x = -50;
+        let rayIndex = 0;
+
+        while (x <= width + 50) {
+          const n1 = seededUnit(rayIndex * 17 + c * 131 + 1);
+          const n2 = seededUnit(rayIndex * 31 + c * 257 + 2);
+          const n3 = seededUnit(rayIndex * 47 + c * 389 + 3);
+          const n4 = seededUnit(rayIndex * 61 + c * 521 + 4);
+
+          // Unregelmäßige Dicke und Abstände zwischen den Strahlen (kein Flackern)
+          const rayWidth = (isMobile ? 4 : 3) + n1 * (isMobile ? 10 : 9);
+          const gapStep = rayWidth * (0.65 + n2 * 0.85);
+
           // Geschwungene Vorhanglinie
           const curveY =
             centerY +
@@ -435,37 +580,46 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
 
           // Vorhanghöhe und Lichtintensität variieren entlang der X-Achse (Falten & Strahlen)
           const foldWave =
-            0.55 +
-            0.45 *
-              Math.sin(x * 0.022 + t * 0.018 + c * 1.4) *
+            0.5 +
+            0.5 *
+              Math.sin(x * 0.02 + t * 0.017 + c * 1.4) *
               Math.cos(x * 0.007 - t * 0.01);
 
-          const rayHeight = (isMobile ? 110 : 170) * (0.55 + foldWave * 0.75);
-          const topY = Math.max(-40, curveY - rayHeight);
+          const rayHeight = (isMobile ? 105 : 165) * (0.48 + foldWave * 0.72 + n4 * 0.25);
+          const topY = Math.max(-45, curveY - rayHeight);
           const bottomY = curveY + 24;
 
-          // Vertikaler Verlauf eines einzelnen Vorhang-Strahls:
-          // oben sanft auslaufend, unten am leuchtendsten, ganz unten weich verblendet
           const grad = ctx.createLinearGradient(x, topY, x, bottomY);
-          const peakAlpha = baseOpacity * (0.35 + foldWave * 0.65);
+          const peakAlpha = baseOpacity * (0.32 + foldWave * 0.58 + n4 * 0.18);
 
-          const hasRedAccent =
-            Math.sin(x * 0.008 + t * 0.007 + c * 2.7) > 0.35;
+          // Farbverteilung:
+          // 50% green_red_mix (ca. 50/50 grün/rot),
+          // 25% mostly_green (ca. 80% grün, 20% rote Nuancen),
+          // 25% mostly_red (ca. 80% rot, 20% grüne Nuancen)
+          const useRed =
+            paletteMode === 'green_red_mix'
+              ? n3 > 0.5
+              : paletteMode === 'mostly_green'
+                ? n3 > 0.8
+                : n3 > 0.2;
 
-          if (hasRedAccent) {
+          if (useRed) {
             grad.addColorStop(0, 'rgba(244, 63, 94, 0)');
-            grad.addColorStop(0.45, `rgba(244, 63, 94, ${peakAlpha * 0.45})`);
-            grad.addColorStop(0.82, `rgba(52, 211, 153, ${peakAlpha * 0.85})`);
-            grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+            grad.addColorStop(0.42, `rgba(244, 63, 94, ${peakAlpha * 0.5})`);
+            grad.addColorStop(0.82, `rgba(251, 113, 133, ${peakAlpha * 0.92})`);
+            grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
           } else {
             grad.addColorStop(0, 'rgba(16, 185, 129, 0)');
-            grad.addColorStop(0.45, `rgba(16, 185, 129, ${peakAlpha * 0.45})`);
+            grad.addColorStop(0.42, `rgba(16, 185, 129, ${peakAlpha * 0.48})`);
             grad.addColorStop(0.82, `rgba(74, 222, 128, ${peakAlpha})`);
             grad.addColorStop(1, 'rgba(52, 211, 153, 0)');
           }
 
           ctx.fillStyle = grad;
-          ctx.fillRect(x, topY, rayStep + 1.5, Math.max(10, bottomY - topY));
+          ctx.fillRect(x, topY, rayWidth, Math.max(12, bottomY - topY));
+
+          x += gapStep;
+          rayIndex++;
         }
       }
 
@@ -1061,11 +1215,105 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     };
   }, [theme, auroraActive, rainActive, isDarkMode, enabled]);
 
+  useEffect(() => {
+    const groundCanvas = groundCanvasRef.current;
+    if (!groundCanvas) return;
+    const gCtx = groundCanvas.getContext('2d');
+    if (!gCtx) return;
+
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+
+    if (!enabled || !snowGroundActive) {
+      gCtx.clearRect(0, 0, groundCanvas.width, groundCanvas.height);
+      return;
+    }
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let isMobile = width < 768;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resizeGround = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      isMobile = width < 768;
+      groundCanvas.width = Math.floor(width * dpr);
+      groundCanvas.height = Math.floor(height * dpr);
+      groundCanvas.style.width = `${width}px`;
+      groundCanvas.style.height = `${height}px`;
+      gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resizeGround();
+
+    const shouldAnimateDrift = snowDriftEnabled && !motionQuery?.matches;
+    let groundTick = 0;
+    let lastTs = performance.now();
+    let animId = 0;
+
+    const drawStaticGround = () => {
+      gCtx.clearRect(0, 0, width, height);
+      drawSnowGround(gCtx, width, height, 0, isDarkMode, isMobile, false);
+    };
+
+    const handleResize = () => {
+      resizeGround();
+      if (!shouldAnimateDrift) {
+        drawStaticGround();
+      }
+    };
+    window.addEventListener('resize', handleResize, { passive: true });
+
+    if (!shouldAnimateDrift) {
+      drawStaticGround();
+      return () => {
+        window.removeEventListener('resize', handleResize);
+      };
+    }
+
+    const renderGround = (nowTs: number) => {
+      const dt = Math.min(2.5, Math.max(0.5, (nowTs - lastTs) / 16.667));
+      lastTs = nowTs;
+      groundTick += dt;
+
+      gCtx.clearRect(0, 0, width, height);
+      drawSnowGround(gCtx, width, height, groundTick, isDarkMode, isMobile, true);
+
+      animId = window.requestAnimationFrame(renderGround);
+    };
+
+    animId = window.requestAnimationFrame(renderGround);
+
+    const onMotionChange = () => {
+      if (motionQuery?.matches) {
+        window.cancelAnimationFrame(animId);
+        drawStaticGround();
+      }
+    };
+    motionQuery?.addEventListener?.('change', onMotionChange);
+
+    return () => {
+      window.cancelAnimationFrame(animId);
+      window.removeEventListener('resize', handleResize);
+      motionQuery?.removeEventListener?.('change', onMotionChange);
+    };
+  }, [snowGroundActive, snowDriftEnabled, isDarkMode, enabled]);
+
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[35] select-none"
-    />
+    <>
+      <canvas
+        ref={groundCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[1] select-none"
+      />
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[35] select-none"
+      />
+    </>
   );
 };

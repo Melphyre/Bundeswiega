@@ -13,6 +13,7 @@ export type SeasonThemeId =
 export type SeasonalThemeOverride = SeasonThemeId | 'auto';
 export type AuroraOverride = 'auto' | 'on' | 'off';
 export type RainOverride = 'auto' | 'on' | 'off';
+export type SnowGroundOverride = 'auto' | 'on' | 'off';
 
 export interface ThemeDefinition {
   id: SeasonThemeId;
@@ -99,9 +100,11 @@ export const AURORA_CONFIG = {
   id: 'aurora' as const,
   label: 'Polarlichter (Grün/Rot)',
   icon: '🌌',
-  periodLabel: '15.11. – 31.01. (25 % Tages-Chance, additiv)',
+  periodLabel: '15.11. – 31.01. (33 % Tages-Chance, additiv)',
+  peakPeriodLabel: '01.12. – 20.12. (66 % Tages-Chance, additiv)',
   description: 'Grün-rote Schleier von oben (zusätzlich zu Schnee, Weihnachten oder Feuerwerk).',
-  probability: 0.25,
+  probability: 0.33,
+  peakProbability: 0.66,
 };
 
 export const RAIN_CONFIG = {
@@ -114,18 +117,30 @@ export const RAIN_CONFIG = {
   autumnProb: 0.5,
 };
 
+export const SNOW_GROUND_CONFIG = {
+  id: 'snow_ground' as const,
+  label: 'Schneedecke (Unten)',
+  icon: '🏔️',
+  periodLabel: '01.12. – 31.01. (bei Schnee, Weihnachten & Feuerwerk)',
+  description: 'Flache, täglich variierende Schneedecke am unteren Bildschirmrand mit optionalen Verwehungen.',
+};
+
 export interface ResolvedSeasonalState {
   primaryTheme: SeasonThemeId;
   detectedTheme: SeasonThemeId;
   auroraActive: boolean;
   naturalAurora: boolean;
   inAuroraSeason: boolean;
+  auroraProb: number;
   auroraRollValue: number;
   rainActive: boolean;
   naturalRain: boolean;
   inRainSeason: boolean;
   rainProb: number;
   rainRollValue: number;
+  snowGroundActive: boolean;
+  naturalSnowGround: boolean;
+  inSnowGroundSeason: boolean;
   dateKey: string;
   matchedPeriods: string[];
 }

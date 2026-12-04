@@ -7,6 +7,8 @@ import {
   SEASON_THEMES,
   SeasonalThemeOverride,
   SeasonThemeId,
+  SNOW_GROUND_CONFIG,
+  SnowGroundOverride,
 } from '../types/seasonal';
 
 function toMonthDay(date: Date): number {
@@ -41,12 +43,18 @@ export function getDailyAuroraRoll(date: Date): number {
   return getDailyRoll(date, 'aurora');
 }
 
+export function isSnowGroundSeason(date: Date): boolean {
+  const md = (date.getMonth() + 1) * 100 + date.getDate();
+  return isInMonthDayRange(md, 1201, 131);
+}
+
 export function resolveSeasonalState(
   now: Date = new Date(),
   override?: {
     theme?: SeasonalThemeOverride;
     auroraOverride?: AuroraOverride;
     rainOverride?: RainOverride;
+    snowGroundOverride?: SnowGroundOverride;
   }
 ): ResolvedSeasonalState {
   const md = toMonthDay(now);
@@ -87,11 +95,20 @@ export function resolveSeasonalState(
 
   const auroraRollValue = getDailyAuroraRoll(now);
   const inAuroraSeason = isInMonthDayRange(md, 1115, 131);
-  const naturalAurora = inAuroraSeason && auroraRollValue < AURORA_CONFIG.probability;
+  const inAuroraPeak = isInMonthDayRange(md, 1201, 1220);
+  const auroraProb = !inAuroraSeason
+    ? 0
+    : inAuroraPeak
+      ? AURORA_CONFIG.peakProbability
+      : AURORA_CONFIG.probability;
+  const naturalAurora = inAuroraSeason && auroraRollValue < auroraProb;
 
   if (inAuroraSeason) {
+    const activeAuroraLabel = inAuroraPeak
+      ? AURORA_CONFIG.peakPeriodLabel
+      : AURORA_CONFIG.periodLabel;
     matchedPeriods.push(
-      `${AURORA_CONFIG.periodLabel} -> Heute: ${naturalAurora ? 'AKTIV' : 'INAKTIV'} (${(auroraRollValue * 100).toFixed(1)}%)`
+      `${activeAuroraLabel} -> Heute: ${naturalAurora ? 'AKTIV' : 'INAKTIV'} (${(auroraRollValue * 100).toFixed(1)}%)`
     );
   }
 
@@ -127,18 +144,37 @@ export function resolveSeasonalState(
   if (override?.rainOverride === 'on') rainActive = true;
   if (override?.rainOverride === 'off') rainActive = false;
 
+  const inSnowGroundSeason = isSnowGroundSeason(now);
+  const isWinterGroundTheme =
+    primaryTheme === 'snow' || primaryTheme === 'christmas' || primaryTheme === 'fireworks';
+  const naturalSnowGround =
+    (inSnowGroundSeason && (!override?.theme || override.theme === 'auto')) ||
+    isWinterGroundTheme;
+
+  if (inSnowGroundSeason) {
+    matchedPeriods.push(SNOW_GROUND_CONFIG.periodLabel);
+  }
+
+  let snowGroundActive = naturalSnowGround;
+  if (override?.snowGroundOverride === 'on') snowGroundActive = true;
+  if (override?.snowGroundOverride === 'off') snowGroundActive = false;
+
   return {
     primaryTheme,
     detectedTheme,
     auroraActive,
     naturalAurora,
     inAuroraSeason,
+    auroraProb,
     auroraRollValue,
     rainActive,
     naturalRain,
     inRainSeason,
     rainProb,
     rainRollValue,
+    snowGroundActive,
+    naturalSnowGround,
+    inSnowGroundSeason,
     dateKey: formatDateKey(now),
     matchedPeriods,
   };

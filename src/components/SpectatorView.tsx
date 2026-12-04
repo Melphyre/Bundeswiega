@@ -125,18 +125,24 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
   const isFinished = game.status === 'finished';
 
   return (
-    <div className={`min-h-dvh flex flex-col p-3 md:p-6 pb-52 md:pb-24 transition-colors duration-300 ${
-      darkMode ? 'bg-gray-900 text-white' : 'bg-slate-50 text-gray-900'
+    <div className={`min-h-dvh flex flex-col p-3 md:p-6 pb-52 md:pb-24 bg-transparent transition-colors duration-300 ${
+      darkMode ? 'text-white' : 'text-gray-900'
     }`}>
       {/* Top Navigation & Status Bar */}
       <header className="max-w-5xl mx-auto w-full mb-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-3xl bg-black/10 dark:bg-white/5 border border-gray-500/20 shadow-md">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-3xl border backdrop-blur-sm shadow-md ${
+          darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-300/80'
+        }`}>
           {/* Linker Bereich: Zurück & Host */}
           <div className="flex items-center space-x-3">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 rounded-2xl border border-gray-500/30 hover:bg-white/10 active:scale-95 transition-all text-xs font-black flex items-center space-x-2 cursor-pointer shadow-xs"
+              className={`px-3.5 py-2 rounded-2xl border active:scale-95 transition-all text-xs font-black flex items-center space-x-2 cursor-pointer shadow-xs ${
+                darkMode
+                  ? 'border-slate-600/70 bg-slate-800/75 hover:bg-slate-700/85 text-white'
+                  : 'border-gray-300 bg-white/80 hover:bg-white text-gray-900'
+              }`}
             >
               <i className="fas fa-arrow-left"></i>
               <span>Verlassen</span>
@@ -180,7 +186,9 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
             </span>
 
             {/* Runde Badge */}
-            <span className="px-3 py-1.5 rounded-xl text-xs font-black bg-black/10 dark:bg-white/10 border border-gray-500/20">
+            <span className={`px-3 py-1.5 rounded-xl text-xs font-black border ${
+              darkMode ? 'bg-slate-800/75 border-slate-600/60' : 'bg-white/75 border-gray-300/80'
+            }`}>
               {isSpeedMode ? `Level ${game.current_round || 1}` : `Runde ${game.current_round || 1}`}
             </span>
 
@@ -226,7 +234,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
         {/* 1. SPEEDWIEGEN ZUSCHAUER ANSICHT */}
         {isSpeedMode && (
           <div className="space-y-6">
-            <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-800/80 border-slate-700' : 'bg-white border-gray-200'} shadow-lg text-center`}>
+            <div className={`p-6 rounded-3xl border backdrop-blur-sm ${darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'} shadow-lg text-center`}>
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-black mb-4">
                 <i className="fas fa-bolt"></i>
                 <span>Speedwiegen Live</span>
@@ -251,25 +259,25 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
 
               {/* Status / Level Progress */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div className="p-4 rounded-2xl bg-black/10 dark:bg-white/5 border border-gray-500/20">
+                <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-white/70 border-gray-200'}`}>
                   <p className="text-[10px] font-black uppercase opacity-60">Aktuelles Level</p>
                   <p className="text-2xl font-black text-amber-400">
                     {game.current_round || 1} / {gameData.speedLevels || 3}
                   </p>
                 </div>
-                <div className="p-4 rounded-2xl bg-black/10 dark:bg-white/5 border border-gray-500/20">
+                <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-white/70 border-gray-200'}`}>
                   <p className="text-[10px] font-black uppercase opacity-60">Status</p>
                   <p className="text-2xl font-black">
                     {isFinished ? 'Beendet' : 'Läuft'}
                   </p>
                 </div>
-                <div className="p-4 rounded-2xl bg-black/10 dark:bg-white/5 border border-gray-500/20">
+                <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-white/70 border-gray-200'}`}>
                   <p className="text-[10px] font-black uppercase opacity-60">Verstrichene Zeit</p>
                   <p className="text-2xl font-black font-mono text-teal-400">
                     {formatElapsedTime(game.created_at)}
                   </p>
                 </div>
-                <div className="p-4 rounded-2xl bg-black/10 dark:bg-white/5 border border-gray-500/20">
+                <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-white/70 border-gray-200'}`}>
                   <p className="text-[10px] font-black uppercase opacity-60">Flaschengröße</p>
                   <p className="text-2xl font-black">
                     {gameData.speedIsShortMode ? '0,33L' : '500ml'}
@@ -321,7 +329,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
         {/* 2. TEAMWIEGEN ZUSCHAUER ANSICHT */}
         {isTeamMode && (
           <div className="space-y-6">
-            <div className={`p-6 rounded-3xl border ${darkMode ? 'bg-slate-800/80 border-slate-700' : 'bg-white border-gray-200'} shadow-lg`}>
+            <div className={`p-6 rounded-3xl border backdrop-blur-sm ${darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'} shadow-lg`}>
               <div className="flex items-center justify-between mb-6 flex-wrap gap-2">
                 <div>
                   <h2 className="text-xl font-black flex items-center gap-2">
@@ -444,7 +452,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
         {!isSpeedMode && !isTeamMode && (
           <div className="space-y-6">
             {/* Aktuelle Runde Info-Karte */}
-            <div className={`p-4 md:p-6 rounded-3xl border ${darkMode ? 'bg-slate-800/80 border-slate-700' : 'bg-white border-gray-200'} shadow-md`}>
+            <div className={`p-4 md:p-6 rounded-3xl border backdrop-blur-sm ${darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'} shadow-md`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
@@ -464,7 +472,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
 
                 {/* Zielgewicht Highlight */}
                 {rounds.length > 0 && (
-                  <div className="flex items-center gap-3 bg-black/10 dark:bg-white/5 border border-teal-500/30 px-5 py-3 rounded-2xl">
+                  <div className={`flex items-center gap-3 border border-teal-500/30 px-5 py-3 rounded-2xl ${darkMode ? 'bg-slate-800/70' : 'bg-white/75'}`}>
                     <div className="text-right">
                       <span className="text-[10px] font-black uppercase opacity-60 block">Zielgewicht</span>
                       <span className="text-2xl font-black text-teal-400 font-mono">
@@ -477,7 +485,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
             </div>
 
             {/* Read-Only Spieltabelle (GameTable) */}
-            <div className={`rounded-3xl border ${darkMode ? 'bg-slate-800/80 border-slate-700' : 'bg-white border-gray-200'} p-3 md:p-5 shadow-lg`}>
+            <div className={`rounded-3xl border backdrop-blur-sm ${darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'} p-3 md:p-5 shadow-lg`}>
               <h3 className="font-black text-sm mb-3 px-2 flex items-center justify-between">
                 <span className="flex items-center gap-2">
                   <i className="fas fa-table text-teal-400"></i>

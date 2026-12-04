@@ -6932,6 +6932,8 @@ const App: React.FC = () => {
         referenceDate={simulatedSkyDate ?? seasonalClock}
       />
       <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
+      {!spectatingGame && (
+      <>
       <header className="relative z-10 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
           <img src={LOGO_URL} alt="Logo" className="w-10 h-10 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
@@ -9020,6 +9022,8 @@ const App: React.FC = () => {
 
       {/* Mobiler Pufferabstand für Smartphones */}
       <div className="h-40 sm:h-12 w-full flex-shrink-0 pointer-events-none" aria-hidden="true" />
+      </>
+      )}
 
       {/* --- MODALS --- */}
       {showExitWithoutSaveConfirm && (
@@ -15082,7 +15086,7 @@ const App: React.FC = () => {
 
       {/* 👁️ LIVE ZUSCHAUER VOLLBILD-ANSICHT */}
       {spectatingGame && (
-        <div className="fixed inset-0 z-[1000] overflow-y-auto overscroll-contain pb-safe">
+        <div className="fixed inset-0 z-20 overflow-y-auto overscroll-contain pb-safe bg-transparent">
           <SpectatorView
             initialGame={spectatingGame}
             currentUser={{

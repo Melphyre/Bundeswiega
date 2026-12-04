@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { SeasonThemeId } from '../types/seasonal';
+import { resolveSkyCycleState } from '../utils/skyCycle';
 
 interface Props {
   theme: SeasonThemeId;
@@ -467,7 +468,7 @@ const drawSeasonalFixedGround = (
   ctx.restore();
 };
 
-const drawSnowGround = (
+function drawDaySnowGroundAndGlow(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -475,45 +476,59 @@ const drawSnowGround = (
   isDarkMode: boolean,
   isMobile: boolean,
   snowDriftEnabled: boolean,
+  isDaylight: boolean,
   referenceDate: Date = new Date()
-) => {
+) {
   ctx.save();
 
-  const seed = hashDateToSeed(referenceDate);
-  const r1 = seededRand(seed + 1);
-  const r2 = seededRand(seed + 2);
-  const r3 = seededRand(seed + 3);
-  const r4 = seededRand(seed + 4);
-
-  // Flache Basishöhe (bewusst niedrig gehalten)
-  const baseHeight = (isMobile ? 16 : 24) + r1 * (isMobile ? 10 : 16);
-  const ampA = (isMobile ? 5 : 8) + r2 * (isMobile ? 6 : 10);
-  const ampB = (isMobile ? 3 : 5) + r3 * (isMobile ? 4 : 6);
-  const freqA = 0.003 + r2 * 0.004;
-  const freqB = 0.008 + r3 * 0.007;
-  const phaseShift = r4 * Math.PI * 2;
-
-  // Statische, täglich per Seed variierende Kontur (ohne Wellen-/Waber-Bewegung)
-  const grad = ctx.createLinearGradient(0, height - baseHeight - ampA - ampB, 0, height);
-  if (isDarkMode) {
-    grad.addColorStop(0, 'rgba(226, 232, 240, 0.72)');
-    grad.addColorStop(0.65, 'rgba(241, 245, 249, 0.88)');
-    grad.addColorStop(1, 'rgba(248, 250, 252, 0.96)');
-  } else {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
-    grad.addColorStop(0.75, 'rgba(241, 245, 249, 0.96)');
-    grad.addColorStop(1, 'rgba(226, 232, 240, 1)');
+  const key = `${referenceDate.getFullYear()}-${referenceDate.getMonth() + 1}-${referenceDate.getDate()}`;
+  let seed = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    seed ^= key.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
   }
+  const u = (n: number) => {
+    const x = Math.sin((seed >>> 0) * 0.0001 + n * 19.37) * 43758.5453;
+    return x - Math.floor(x);
+  };
 
-  ctx.fillStyle = grad;
+  const baseHeight = (isMobile ? 16 : 24) + u(1) * (isMobile ? 10 : 16);
+  const ampA = (isMobile ? 5 : 8) + u(2) * (isMobile ? 6 : 10);
+  const ampB = (isMobile ? 3 : 5) + u(3) * (isMobile ? 4 : 6);
+  const freqA = 0.003 + u(2) * 0.004;
+  const freqB = 0.008 + u(3) * 0.007;
+  const phase = u(4) * Math.PI * 2;
+
+  // Sanfter bläulicher Glow entlang der Schneekante (besonders klar bei Tag)
+  const glowTop = height - (baseHeight + ampA + ampB + (isDaylight ? 36 : 24));
+  const blueGlow = ctx.createLinearGradient(0, glowTop, 0, height);
+  if (isDaylight || !isDarkMode) {
+    blueGlow.addColorStop(0, 'rgba(125, 211, 252, 0)');
+    blueGlow.addColorStop(0.55, 'rgba(56, 189, 248, 0.22)');
+    blueGlow.addColorStop(1, 'rgba(14, 165, 233, 0.34)');
+  } else {
+    blueGlow.addColorStop(0, 'rgba(56, 189, 248, 0)');
+    blueGlow.addColorStop(0.6, 'rgba(56, 189, 248, 0.2)');
+    blueGlow.addColorStop(1, 'rgba(125, 211, 252, 0.32)');
+  }
+  ctx.fillStyle = blueGlow;
+  ctx.fillRect(0, glowTop, width, height - glowTop);
+
+  // Klares Schneeweiß ohne Orange-Stich
+  const snowGrad = ctx.createLinearGradient(0, height - baseHeight - ampA - ampB, 0, height);
+  snowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+  snowGrad.addColorStop(0.65, 'rgba(248, 250, 252, 0.98)');
+  snowGrad.addColorStop(1, 'rgba(224, 242, 254, 1)');
+
+  ctx.fillStyle = snowGrad;
   ctx.beginPath();
   ctx.moveTo(0, height);
 
   const step = isMobile ? 14 : 10;
   for (let x = 0; x <= width + step; x += step) {
     const hWave =
-      Math.sin(x * freqA + phaseShift) * ampA +
-      Math.cos(x * freqB - phaseShift * 0.7) * ampB;
+      Math.sin(x * freqA + phase) * ampA +
+      Math.cos(x * freqB - phase * 0.7) * ampB;
     const topY = height - Math.max(8, baseHeight + hWave);
     ctx.lineTo(x, topY);
   }
@@ -522,28 +537,26 @@ const drawSnowGround = (
   ctx.closePath();
   ctx.fill();
 
-  // Zarte Konturlinie an der Schneekante für bessere Lesbarkeit im Lightmode
-  ctx.strokeStyle = isDarkMode
-    ? 'rgba(186, 230, 253, 0.45)'
-    : 'rgba(148, 163, 184, 0.45)';
+  // Zarte bläuliche Kantenlinie
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
   ctx.lineWidth = 1.25;
   ctx.beginPath();
   for (let x = 0; x <= width + step; x += step) {
     const hWave =
-      Math.sin(x * freqA + phaseShift) * ampA +
-      Math.cos(x * freqB - phaseShift * 0.7) * ampB;
+      Math.sin(x * freqA + phase) * ampA +
+      Math.cos(x * freqB - phase * 0.7) * ampB;
     const topY = height - Math.max(8, baseHeight + hWave);
     if (x === 0) ctx.moveTo(x, topY);
     else ctx.lineTo(x, topY);
   }
   ctx.stroke();
 
-  // Optional: Leichte flache Schnee-Verwehungen direkt über der Schneedecke
+  // Optional: Leichte flache Schnee-Verwehungen direkt über der Schneedecke (ohne Wellen-Wabern)
   if (snowDriftEnabled) {
     const streakCount = isMobile ? 6 : 12;
     ctx.fillStyle = isDarkMode
-      ? 'rgba(248, 250, 252, 0.35)'
-      : 'rgba(255, 255, 255, 0.65)';
+      ? 'rgba(224, 242, 254, 0.42)'
+      : 'rgba(255, 255, 255, 0.72)';
     for (let i = 0; i < streakCount; i++) {
       const sRand = seededRand(seed + 100 + i * 13);
       const speed = 0.6 + sRand * 1.1;
@@ -558,7 +571,7 @@ const drawSnowGround = (
   }
 
   ctx.restore();
-};
+}
 
 export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   theme,
@@ -574,6 +587,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const effectiveDate = referenceDate ?? new Date();
   const dateKey = `${effectiveDate.getFullYear()}-${String(effectiveDate.getMonth() + 1).padStart(2, '0')}-${String(effectiveDate.getDate()).padStart(2, '0')}`;
+  const skyCycle = resolveSkyCycleState(effectiveDate);
+  const isDaylight =
+    skyCycle.horizonGlowAlpha < 0.15 && (skyCycle.suggestedTheme === 'light' || !isDarkMode);
   const referenceDateRef = useRef<Date>(effectiveDate);
   referenceDateRef.current = effectiveDate;
   const pointerRef = useRef<{ x: number; y: number; active: boolean }>({
@@ -649,7 +665,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     window.addEventListener('resize', resize, { passive: true });
 
     const palette = {
-      snow: isDarkMode ? ['#f8fafc', '#e2e8f0', '#bae6fd'] : ['#64748b', '#475569', '#0284c7'],
+      snow: ['#ffffff', '#f8fafc', '#f0f9ff'],
       sakura: isDarkMode ? ['#fbcfe8', '#f9a8d4', '#fdf2f8'] : ['#ec4899', '#f472b6', '#db2777'],
       autumn: isDarkMode
         ? ['#f59e0b', '#fb923c', '#f87171', '#fbbf24', '#ea580c']
@@ -1129,19 +1145,26 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       ctx.globalAlpha = isDarkMode ? 0.88 : 0.78;
 
       if (p.kind === 'snow') {
+        ctx.globalAlpha = 0.94;
+        ctx.shadowColor = 'rgba(125, 211, 252, 0.85)';
+        ctx.shadowBlur = isMobile ? 5 : 8;
         ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(0, 0, p.size, 0, Math.PI * 2);
         ctx.fill();
-        if (p.size > 3.2) {
-          ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.65)';
+        if (p.size > 3.0) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
           ctx.beginPath();
           ctx.arc(-p.size * 0.25, -p.size * 0.25, p.size * 0.28, 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (p.kind === 'snow_crystal') {
+        ctx.globalAlpha = 0.95;
+        ctx.shadowColor = 'rgba(125, 211, 252, 0.9)';
+        ctx.shadowBlur = isMobile ? 5 : 8;
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = 1.35;
         ctx.lineCap = 'round';
         for (let arm = 0; arm < 3; arm++) {
           ctx.save();
@@ -1688,7 +1711,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         referenceDateRef.current
       );
       if (snowGroundActive) {
-        drawSnowGround(
+        drawDaySnowGroundAndGlow(
           gCtx,
           width,
           height,
@@ -1696,6 +1719,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           isDarkMode,
           isMobile,
           drift,
+          isDaylight,
           referenceDateRef.current
         );
       }
@@ -1741,7 +1765,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       window.removeEventListener('resize', handleResize);
       motionQuery?.removeEventListener?.('change', onMotionChange);
     };
-  }, [theme, dateKey, snowGroundActive, snowDriftEnabled, isDarkMode, enabled]);
+  }, [theme, dateKey, isDaylight, snowGroundActive, snowDriftEnabled, isDarkMode, enabled]);
 
   return (
     <>

@@ -57,6 +57,7 @@ import { LevelUpModal } from './src/components/LevelUpModal';
 import { ShareModal } from './src/components/ShareModal';
 import { StartPlayerDrawModal } from './src/components/StartPlayerDrawModal';
 import { AdminTitlesModal } from './src/components/AdminTitlesModal';
+import { ScaleLoaderLogo } from './src/components/ScaleLoaderLogo';
 import { calculateLevelFromXp, calculateGameXp, getTitleForLevel, xpForLevel } from './src/utils/levelSystem';
 import {
   ACHIEVEMENT_DUPLICATE_WINDOW_MS,
@@ -6973,7 +6974,12 @@ const App: React.FC = () => {
       <>
       <header className="relative z-10 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
-          <img src={LOGO_URL} alt="Logo" className="w-10 h-10 object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
+          <ScaleLoaderLogo
+            src={LOGO_URL}
+            alt="Logo"
+            showLabel={false}
+            className="w-10 h-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+          />
           <h1 className="text-2xl font-black tracking-tighter bw-text-contour" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
         </div>
         <div className="flex items-center space-x-2">
@@ -7106,7 +7112,11 @@ const App: React.FC = () => {
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto pb-36 md:pb-12">
         {gameState === GameState.START && (
           <div className="text-center animate-in fade-in duration-700">
-            <img src={LOGO_URL} className="w-64 h-64 mx-auto mb-12 drop-shadow-2xl" alt="Bundeswiega Logo" />
+            <ScaleLoaderLogo
+              src={LOGO_URL}
+              alt="Bundeswiega Logo"
+              className="w-64 h-64 mx-auto mb-12 drop-shadow-2xl"
+            />
             <h1 className="text-5xl font-black mb-12 tracking-tighter uppercase bw-text-contour-lg" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
             <div className="flex flex-col space-y-3 w-full max-w-sm sm:max-w-md mx-auto px-4">
               {/* 1. OBERER BEREICH: 2 Spalten (Links: Standardspiel hochkant, Rechts: Teamwiegen + Speedwiegen übereinander) */}

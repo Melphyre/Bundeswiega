@@ -83,17 +83,37 @@ function pickDailyCorners(seed: number, count: number): AllowedCorner[] {
   return all.slice(0, Math.min(count, all.length));
 }
 
+export function getMobileGroundLift(height: number, isMobile: boolean): number {
+  if (!isMobile) return 0;
+
+  const viewportOffset =
+    typeof window !== 'undefined' && window.visualViewport
+      ? Math.max(0, window.innerHeight - window.visualViewport.height) * 0.5
+      : 0;
+
+  return Math.round(Math.max(38, height * 0.055) + viewportOffset);
+}
+
+export function getGroundY(
+  height: number,
+  isMobile: boolean,
+  extraOffset = 0
+): number {
+  return height - getMobileGroundLift(height, isMobile) - extraOffset;
+}
+
 function drawHalloweenWeb(
   ctx: CanvasRenderingContext2D,
   corner: AllowedCorner,
   width: number,
   height: number,
+  groundY: number,
   size: number,
   isDarkMode: boolean,
   seed: number
 ) {
   const ox = corner === 2 ? width : 0;
-  const oy = corner === 0 ? 0 : height;
+  const oy = corner === 0 ? 0 : groundY;
   const startAngle =
     corner === 0
       ? 0
@@ -149,6 +169,7 @@ function drawCornerBranch(
   corner: AllowedCorner,
   width: number,
   height: number,
+  groundY: number,
   length: number,
   barkColor: string,
   blossomColors: string[],
@@ -156,7 +177,7 @@ function drawCornerBranch(
   isLeafStyle: boolean
 ) {
   const ox = corner === 2 ? width : 0;
-  const oy = corner === 0 ? 0 : height;
+  const oy = corner === 0 ? 0 : groundY;
   const dirX = corner === 2 ? -1 : 1;
   const dirY = corner === 0 ? 1 : -1;
 
@@ -218,6 +239,7 @@ function drawCornerGarlandOrBunting(
   corner: AllowedCorner,
   width: number,
   height: number,
+  groundY: number,
   span: number,
   colors: string[],
   isChristmas: boolean,
@@ -228,9 +250,9 @@ function drawCornerGarlandOrBunting(
   const isTop = corner === 0;
   const x0 = corner === 2 ? width - span : 0;
   const x1 = corner === 2 ? width : span;
-  const y0 = isTop ? 8 : height - 6;
-  const y1 = isTop ? 10 : height - 8;
-  const sagY = isTop ? 36 + seededRand(seed + 12) * 18 : height - 28 - seededRand(seed + 12) * 14;
+  const y0 = isTop ? 8 : groundY - 6;
+  const y1 = isTop ? 10 : groundY - 8;
+  const sagY = isTop ? 36 + seededRand(seed + 12) * 18 : groundY - 28 - seededRand(seed + 12) * 14;
 
   ctx.save();
   ctx.strokeStyle = isChristmas
@@ -281,6 +303,7 @@ const drawSeasonalFixedGround = (
   if (theme === 'none') return;
   const seed = hashDateToSeed(referenceDate);
   const corners = pickDailyCorners(seed, isMobile ? 1 : 2);
+  const groundY = getGroundY(height, isMobile);
 
   ctx.save();
 
@@ -288,10 +311,10 @@ const drawSeasonalFixedGround = (
     const webCorners = pickDailyCorners(seed + 17, isMobile ? 1 : 2);
     for (let i = 0; i < webCorners.length; i++) {
       const size = (isMobile ? 95 : 145) + seededRand(seed + 61 + i) * 45;
-      drawHalloweenWeb(ctx, webCorners[i], width, height, size, isDarkMode, seed + i * 97);
+      drawHalloweenWeb(ctx, webCorners[i], width, height, groundY, size, isDarkMode, seed + i * 97);
     }
 
-    // Flache gruselige Hügel-/Zaun-Silhouette ganz unten
+    // Flache gruselige Hügel-/Zaun-Silhouette am Boden
     ctx.fillStyle = isDarkMode ? 'rgba(15, 23, 42, 0.72)' : 'rgba(30, 41, 59, 0.34)';
     ctx.beginPath();
     ctx.moveTo(0, height);
@@ -301,7 +324,7 @@ const drawSeasonalFixedGround = (
         10 +
         Math.sin(x * 0.008 + seededRand(seed + 4) * 6) * 7 +
         Math.cos(x * 0.019 + seededRand(seed + 8) * 6) * 4;
-      ctx.lineTo(x, height - hill);
+      ctx.lineTo(x, groundY - hill);
     }
     ctx.lineTo(width, height);
     ctx.closePath();
@@ -317,6 +340,7 @@ const drawSeasonalFixedGround = (
         branchCorners[i],
         width,
         height,
+        groundY,
         isMobile ? 105 : 155,
         isDarkMode ? 'rgba(120, 53, 15, 0.65)' : 'rgba(87, 45, 28, 0.72)',
         blossomPalette,
@@ -330,7 +354,7 @@ const drawSeasonalFixedGround = (
     ctx.moveTo(0, height);
     for (let x = 0; x <= width + 16; x += 16) {
       const h = 12 + Math.sin(x * 0.007 + seededRand(seed + 5) * 6) * 6;
-      ctx.lineTo(x, height - h);
+      ctx.lineTo(x, groundY - h);
     }
     ctx.lineTo(width, height);
     ctx.closePath();
@@ -346,6 +370,7 @@ const drawSeasonalFixedGround = (
         branchCorners[i],
         width,
         height,
+        groundY,
         isMobile ? 105 : 150,
         isDarkMode ? 'rgba(92, 51, 23, 0.7)' : 'rgba(69, 26, 3, 0.72)',
         leafPalette,
@@ -358,7 +383,7 @@ const drawSeasonalFixedGround = (
     ctx.moveTo(0, height);
     for (let x = 0; x <= width + 16; x += 16) {
       const h = 12 + Math.sin(x * 0.009 + seededRand(seed + 9) * 6) * 7;
-      ctx.lineTo(x, height - h);
+      ctx.lineTo(x, groundY - h);
     }
     ctx.lineTo(width, height);
     ctx.closePath();
@@ -371,6 +396,7 @@ const drawSeasonalFixedGround = (
         corners[i],
         width,
         height,
+        groundY,
         isMobile ? 130 : 210,
         buntColors,
         false,
@@ -387,6 +413,7 @@ const drawSeasonalFixedGround = (
         garlandCorners[i],
         width,
         height,
+        groundY,
         isMobile ? 140 : 230,
         baubleColors,
         true,
@@ -395,18 +422,20 @@ const drawSeasonalFixedGround = (
       );
     }
   } else if (theme === 'fireworks') {
-    // Flache nächtliche Skyline-Silhouette ganz unten + Party-Wimpel in erlaubten Ecken
+    // Flache nächtliche Skyline-Silhouette unten + Party-Wimpel in erlaubten Ecken
     ctx.fillStyle = isDarkMode ? 'rgba(15, 23, 42, 0.72)' : 'rgba(15, 23, 42, 0.35)';
     const buildingW = isMobile ? 22 : 30;
     for (let x = 0; x < width; x += buildingW) {
       const bh = 10 + seededRand(seed + x * 3) * (isMobile ? 14 : 22);
-      ctx.fillRect(x, height - bh, buildingW - 2, bh);
+      const topY = groundY - bh;
+      ctx.fillRect(x, topY, buildingW - 2, height - topY);
     }
     drawCornerGarlandOrBunting(
       ctx,
       corners[0],
       width,
       height,
+      groundY,
       isMobile ? 120 : 185,
       ['#facc15', '#fb7185', '#38bdf8', '#4ade80'],
       false,
@@ -422,7 +451,7 @@ const drawSeasonalFixedGround = (
     ctx.moveTo(0, height);
     for (let x = 0; x <= width + 16; x += 16) {
       const h = 11 + Math.sin(x * 0.006 + seededRand(seed + 15) * 6) * 6;
-      ctx.lineTo(x, height - h);
+      ctx.lineTo(x, groundY - h);
     }
     ctx.lineTo(width, height);
     ctx.closePath();
@@ -439,8 +468,8 @@ const drawSeasonalFixedGround = (
       const bx = baseRx + dir * i * (isMobile ? 8 : 11);
       const bh = 22 + seededRand(seed + 300 + i) * 20;
       ctx.beginPath();
-      ctx.moveTo(bx, height);
-      ctx.quadraticCurveTo(bx + dir * 6, height - bh * 0.6, bx + dir * (10 + i), height - bh);
+      ctx.moveTo(bx, groundY);
+      ctx.quadraticCurveTo(bx + dir * 6, groundY - bh * 0.6, bx + dir * (10 + i), groundY - bh);
       ctx.stroke();
     }
   } else if (theme === 'snow') {
@@ -453,9 +482,9 @@ const drawSeasonalFixedGround = (
       const tx = baseTx + dir * i * 24;
       const th = 28 + seededRand(seed + 500 + i) * 16;
       ctx.beginPath();
-      ctx.moveTo(tx, height - th - 12);
-      ctx.lineTo(tx - 11, height - 10);
-      ctx.lineTo(tx + 11, height - 10);
+      ctx.moveTo(tx, groundY - th - 12);
+      ctx.lineTo(tx - 11, groundY - 10);
+      ctx.lineTo(tx + 11, groundY - 10);
       ctx.closePath();
       ctx.fill();
     }
@@ -477,6 +506,7 @@ function drawDaySnowGroundAndGlow(
 ) {
   ctx.save();
 
+  const groundY = getGroundY(height, isMobile);
   const key = `${referenceDate.getFullYear()}-${referenceDate.getMonth() + 1}-${referenceDate.getDate()}`;
   let seed = 2166136261;
   for (let i = 0; i < key.length; i++) {
@@ -496,7 +526,7 @@ function drawDaySnowGroundAndGlow(
   const phase = u(4) * Math.PI * 2;
 
   // Sanfter bläulicher Glow entlang der Schneekante (besonders klar bei Tag)
-  const glowTop = height - (baseHeight + ampA + ampB + (isDaylight ? 36 : 24));
+  const glowTop = groundY - (baseHeight + ampA + ampB + (isDaylight ? 36 : 24));
   const blueGlow = ctx.createLinearGradient(0, glowTop, 0, height);
   if (isDaylight || !isDarkMode) {
     blueGlow.addColorStop(0, 'rgba(125, 211, 252, 0)');
@@ -511,7 +541,7 @@ function drawDaySnowGroundAndGlow(
   ctx.fillRect(0, glowTop, width, height - glowTop);
 
   // Klares Schneeweiß ohne Orange-Stich
-  const snowGrad = ctx.createLinearGradient(0, height - baseHeight - ampA - ampB, 0, height);
+  const snowGrad = ctx.createLinearGradient(0, groundY - baseHeight - ampA - ampB, 0, height);
   snowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
   snowGrad.addColorStop(0.65, 'rgba(248, 250, 252, 0.98)');
   snowGrad.addColorStop(1, 'rgba(224, 242, 254, 1)');
@@ -525,7 +555,7 @@ function drawDaySnowGroundAndGlow(
     const hWave =
       Math.sin(x * freqA + phase) * ampA +
       Math.cos(x * freqB - phase * 0.7) * ampB;
-    const topY = height - Math.max(8, baseHeight + hWave);
+    const topY = groundY - Math.max(8, baseHeight + hWave);
     ctx.lineTo(x, topY);
   }
 
@@ -541,7 +571,7 @@ function drawDaySnowGroundAndGlow(
     const hWave =
       Math.sin(x * freqA + phase) * ampA +
       Math.cos(x * freqB - phase * 0.7) * ampB;
-    const topY = height - Math.max(8, baseHeight + hWave);
+    const topY = groundY - Math.max(8, baseHeight + hWave);
     if (x === 0) ctx.moveTo(x, topY);
     else ctx.lineTo(x, topY);
   }
@@ -557,7 +587,7 @@ function drawDaySnowGroundAndGlow(
       const sRand = seededRand(seed + 100 + i * 13);
       const speed = 0.6 + sRand * 1.1;
       const sx = ((i * 211 + t * speed) % (width + 140)) - 70;
-      const sy = height - (baseHeight * 0.55 + sRand * 10);
+      const sy = groundY - (baseHeight * 0.55 + sRand * 10);
       const w = 18 + sRand * 28;
       const h = 2 + sRand * 2.5;
       ctx.beginPath();
@@ -663,7 +693,8 @@ export function drawChristmasTreesEnhanced(
     treeStates.length = treeCount;
   }
 
-  const groundY = height - (isMobile ? 14 : 20);
+  const groundY = getGroundY(height, isMobile, isMobile ? 14 : 20);
+  const snowFloorY = getGroundY(height, isMobile);
   const ornamentColors = ['#ef4444', '#facc15', '#38bdf8', '#f472b6'];
 
   for (let i = 0; i < treeCount; i++) {
@@ -856,7 +887,7 @@ export function drawChristmasTreesEnhanced(
       ctx.fill();
 
       // Wenn unten in der Schneedecke angekommen, entfernen
-      if (drop.y >= height - 6) {
+      if (drop.y >= snowFloorY - 4) {
         state.slidingSnow.splice(sIdx, 1);
       }
     }
@@ -961,7 +992,8 @@ export function drawForestSilhouetteAndGrass(
   ctx.save();
 
   const seed = hashDaySeedForForest(referenceDate);
-  const baseGroundY = height - (isMobile ? 16 : 24);
+  const groundAnchorY = getGroundY(height, isMobile);
+  const baseGroundY = getGroundY(height, isMobile, isMobile ? 16 : 24);
 
   // 1. Hintere Waldschicht (größer, sanfter, mit Tannen & runden Laubbäumen)
   const backCount = isMobile ? 11 : 19;
@@ -1053,7 +1085,7 @@ export function drawForestSilhouetteAndGrass(
     const uLen = unitForestSeed(seed, 3000 + b * 3);
     const uLean = unitForestSeed(seed, 3100 + b * 3);
     const bx = b * bladeSpacing + (uLean - 0.5) * 4;
-    const by = height - 1;
+    const by = groundAnchorY - (b % 2 === 0 ? 1 : -3);
     const bladeH = (isMobile ? 13 : 19) + uLen * (isMobile ? 17 : 26);
     const windSway =
       Math.sin(t * 0.015 + b * 0.35) * (isMobile ? 2.5 : 4.2) +
@@ -1272,6 +1304,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
 
     resize();
     window.addEventListener('resize', resize, { passive: true });
+    window.visualViewport?.addEventListener('resize', resize, { passive: true });
 
     const palette = {
       snow: ['#ffffff', '#f8fafc', '#f0f9ff'],
@@ -1690,16 +1723,17 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ctx.lineTo(endX, endY);
         ctx.stroke();
 
-        // Kontrast-Aufspritz-/Splash-Ring am unteren Rand
-        if (endY >= height - 10 && i % 3 === 0) {
-          const splashPhase = (endY - (height - 10)) / 28;
+        // Kontrast-Aufspritz-/Splash-Ring am angehobenen Boden
+        const rainGroundY = getGroundY(height, isMobile);
+        if (endY >= rainGroundY - 10 && endY <= rainGroundY + 26 && i % 3 === 0) {
+          const splashPhase = (endY - (rainGroundY - 10)) / 28;
           const r = 3.5 + Math.max(0, splashPhase) * (isMobile ? 7 : 10);
           ctx.save();
           ctx.strokeStyle = splashColor;
           ctx.lineWidth = 1.25;
           ctx.globalAlpha = Math.max(0.1, 0.65 - splashPhase * 0.5);
           ctx.beginPath();
-          ctx.ellipse(endX, height - 6, r, r * 0.34, 0, 0, Math.PI * 2);
+          ctx.ellipse(endX, rainGroundY - 6, r, r * 0.34, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
@@ -2242,6 +2276,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     return () => {
       window.cancelAnimationFrame(animId);
       window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       motionQuery?.removeEventListener?.('change', onMotionChange);
       particlesRef.current = [];
     };
@@ -2382,11 +2417,13 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       }
     };
     window.addEventListener('resize', handleResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', handleResize, { passive: true });
 
     if (!shouldAnimateGround) {
       drawCombinedGround(0, false);
       return () => {
         window.removeEventListener('resize', handleResize);
+        window.visualViewport?.removeEventListener('resize', handleResize);
       };
     }
 
@@ -2413,6 +2450,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     return () => {
       window.cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
       motionQuery?.removeEventListener?.('change', onMotionChange);
     };
   }, [theme, dateKey, isDaylight, snowGroundActive, snowDriftEnabled, christmasTreesActive, isDarkMode, enabled]);

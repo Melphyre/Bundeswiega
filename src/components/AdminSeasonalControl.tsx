@@ -2,6 +2,8 @@ import React from 'react';
 import {
   AURORA_CONFIG,
   AuroraOverride,
+  CHRISTMAS_TREES_CONFIG,
+  ChristmasTreesOverride,
   RAIN_CONFIG,
   RainOverride,
   ResolvedSeasonalState,
@@ -37,6 +39,7 @@ interface Props {
   rainOverride: RainOverride;
   snowGroundOverride: SnowGroundOverride;
   snowDriftEnabled: boolean;
+  christmasTreesOverride: ChristmasTreesOverride;
   enabled: boolean;
   resolved: ResolvedSeasonalState;
   darkMode?: boolean;
@@ -48,6 +51,7 @@ interface Props {
   onChangeRainOverride: (value: RainOverride) => void;
   onChangeSnowGroundOverride: (value: SnowGroundOverride) => void;
   onToggleSnowDrift: (enabled: boolean) => void;
+  onChangeChristmasTreesOverride: (value: ChristmasTreesOverride) => void;
   onChangeThemePreference: (pref: AppThemePreference) => void;
   onChangeSimulatedSkyMinutes: (minutes: number | null) => void;
   onTriggerCloud: () => void;
@@ -61,6 +65,7 @@ export const AdminSeasonalControl: React.FC<Props> = ({
   rainOverride,
   snowGroundOverride,
   snowDriftEnabled,
+  christmasTreesOverride,
   enabled,
   resolved,
   darkMode = true,
@@ -72,6 +77,7 @@ export const AdminSeasonalControl: React.FC<Props> = ({
   onChangeRainOverride,
   onChangeSnowGroundOverride,
   onToggleSnowDrift,
+  onChangeChristmasTreesOverride,
   onChangeThemePreference,
   onChangeSimulatedSkyMinutes,
   onTriggerCloud,
@@ -126,6 +132,7 @@ export const AdminSeasonalControl: React.FC<Props> = ({
               onChangeRainOverride('auto');
               onChangeSnowGroundOverride('auto');
               onToggleSnowDrift(true);
+              onChangeChristmasTreesOverride('auto');
               onChangeThemePreference('auto');
               onChangeSimulatedSkyMinutes(null);
               onToggleEnabled(true);
@@ -355,6 +362,47 @@ export const AdminSeasonalControl: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Weihnachtsbäume (Unten) */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
+          darkMode ? 'border-slate-700/80 bg-slate-800/50' : 'border-gray-200 bg-white'
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="font-black text-emerald-400 flex items-center gap-1.5">
+            <span>{CHRISTMAS_TREES_CONFIG.icon}</span>
+            <span>{CHRISTMAS_TREES_CONFIG.label}</span>
+          </div>
+          <div className="text-[11px] opacity-70 mt-0.5">
+            Zeitraum: {CHRISTMAS_TREES_CONFIG.periodLabel}
+          </div>
+          <div className="text-[10px] opacity-60 mt-0.5">
+            Natürlich (Weihnachts-Theme):{' '}
+            <strong>{resolved.naturalChristmasTrees ? 'AKTIV' : 'INAKTIV'}</strong> • Sichtbar:{' '}
+            <strong>{resolved.christmasTreesActive ? 'AN' : 'AUS'}</strong>
+          </div>
+        </div>
+
+        <div className="flex gap-1.5 shrink-0">
+          {(['auto', 'on', 'off'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onChangeChristmasTreesOverride(mode)}
+              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer transition ${
+                christmasTreesOverride === mode
+                  ? 'bg-emerald-500 text-slate-950'
+                  : darkMode
+                    ? 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                    : 'bg-gray-200 text-gray-800 hover:bg-gray-300'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* SkyCycleEngine: Tageszeit, Auto-Theme & Himmel-Simulation */}
       <div
         className={`space-y-3 rounded-xl border p-3 ${
@@ -502,6 +550,12 @@ export const AdminSeasonalControl: React.FC<Props> = ({
               {SNOW_GROUND_CONFIG.icon} {SNOW_GROUND_CONFIG.label}:
             </strong>
             <span>{SNOW_GROUND_CONFIG.periodLabel}</span>
+          </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-emerald-400">
+            <strong className="font-bold">
+              {CHRISTMAS_TREES_CONFIG.icon} {CHRISTMAS_TREES_CONFIG.label}:
+            </strong>
+            <span>{CHRISTMAS_TREES_CONFIG.periodLabel}</span>
           </li>
           <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-sky-400">
             <strong className="font-bold">🌤️ Tageshimmel &amp; Dämmerung:</strong>

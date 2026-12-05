@@ -1,6 +1,7 @@
 import {
   AURORA_CONFIG,
   AuroraOverride,
+  ChristmasTreesOverride,
   RAIN_CONFIG,
   RainOverride,
   ResolvedSeasonalState,
@@ -55,6 +56,7 @@ export function resolveSeasonalState(
     auroraOverride?: AuroraOverride;
     rainOverride?: RainOverride;
     snowGroundOverride?: SnowGroundOverride;
+    christmasTreesOverride?: ChristmasTreesOverride;
   }
 ): ResolvedSeasonalState {
   const md = toMonthDay(now);
@@ -160,6 +162,11 @@ export function resolveSeasonalState(
   if (override?.snowGroundOverride === 'on') snowGroundActive = true;
   if (override?.snowGroundOverride === 'off') snowGroundActive = false;
 
+  const naturalChristmasTrees = primaryTheme === 'christmas';
+  let christmasTreesActive = naturalChristmasTrees;
+  if (override?.christmasTreesOverride === 'on') christmasTreesActive = true;
+  if (override?.christmasTreesOverride === 'off') christmasTreesActive = false;
+
   return {
     primaryTheme,
     detectedTheme,
@@ -177,6 +184,8 @@ export function resolveSeasonalState(
     snowGroundActive,
     naturalSnowGround,
     inSnowGroundSeason,
+    christmasTreesActive,
+    naturalChristmasTrees,
     dateKey: formatDateKey(now),
     matchedPeriods,
   };

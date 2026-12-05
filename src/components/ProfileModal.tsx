@@ -184,60 +184,76 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [showStatsChartModal, setShowStatsChartModal] = useState(false);
   const [isDesignExpanded, setIsDesignExpanded] = useState(false);
 
+  const questLoadInFlightRef = React.useRef<Promise<void> | null>(null);
+
   const loadQuestProgress = useCallback(async () => {
     if (!effectiveUserId) return;
-    try {
-      setLoadingQuests(true);
-      // Quests ausschließlich über den zentralen Backend-Endpoint auswerten (verhindert parallele Race Conditions)
+    if (questLoadInFlightRef.current) {
+      return questLoadInFlightRef.current;
+    }
+    const run = (async () => {
       try {
-        await fetch('/api/users/evaluate-quests', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: effectiveUserId })
-        });
-      } catch {
-        // ignore
-      }
-      const res = await fetch(`/api/users/profile-data?userId=${encodeURIComponent(effectiveUserId)}`);
-      if (res.ok) {
-        const data = await res.json();
-        const incomingQuests = Array.isArray(data.questProgress) ? data.questProgress : (Array.isArray(data.quests) ? data.quests : []);
-        
-        // Wenn die API Quests liefert, nutze diese, ansonsten Fallback auf Supabase
-        if (incomingQuests.length > 0) {
-          setQuestProgresses(incomingQuests);
+        setLoadingQuests(true);
+        // Quests ausschließlich über den zentralen Backend-Endpoint auswerten (verhindert parallele Race Conditions)
+        try {
+          const evalRes = await fetch('/api/users/evaluate-quests', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: effectiveUserId })
+          });
+          if (evalRes.ok) {
+            const evalJson = await evalRes.json();
+            if (evalJson && Number(evalJson.xpGained) > 0 && refreshUserData) {
+              await refreshUserData();
+            }
+          }
+        } catch {
+          // ignore
+        }
+        const res = await fetch(`/api/users/profile-data?userId=${encodeURIComponent(effectiveUserId)}`);
+        if (res.ok) {
+          const data = await res.json();
+          const incomingQuests = Array.isArray(data.questProgress) ? data.questProgress : (Array.isArray(data.quests) ? data.quests : []);
+          
+          // Wenn die API Quests liefert, nutze diese, ansonsten Fallback auf Supabase
+          if (incomingQuests.length > 0) {
+            setQuestProgresses(incomingQuests);
+          } else {
+            const { data: qpData } = await supabase.from('user_quest_progress').select('*').eq('user_id', effectiveUserId);
+            if (Array.isArray(qpData)) {
+              setQuestProgresses(qpData);
+            }
+          }
+
+          const incomingTitles = Array.isArray(data.userTitles) ? data.userTitles : (Array.isArray(data.titles) ? data.titles : []);
+          if (incomingTitles.length > 0) {
+            setUserTitles(incomingTitles);
+          }
         } else {
+          // Fallback direkt auf Supabase
           const { data: qpData } = await supabase.from('user_quest_progress').select('*').eq('user_id', effectiveUserId);
           if (Array.isArray(qpData)) {
             setQuestProgresses(qpData);
           }
         }
-
-        const incomingTitles = Array.isArray(data.userTitles) ? data.userTitles : (Array.isArray(data.titles) ? data.titles : []);
-        if (incomingTitles.length > 0) {
-          setUserTitles(incomingTitles);
+      } catch (e) {
+        console.warn('Could not load quest progress:', e);
+        try {
+          const { data: qpData } = await supabase.from('user_quest_progress').select('*').eq('user_id', effectiveUserId);
+          if (Array.isArray(qpData)) {
+            setQuestProgresses(qpData);
+          }
+        } catch {
+          // ignore
         }
-      } else {
-        // Fallback direkt auf Supabase
-        const { data: qpData } = await supabase.from('user_quest_progress').select('*').eq('user_id', effectiveUserId);
-        if (Array.isArray(qpData)) {
-          setQuestProgresses(qpData);
-        }
+      } finally {
+        setLoadingQuests(false);
+        questLoadInFlightRef.current = null;
       }
-    } catch (e) {
-      console.warn('Could not load quest progress:', e);
-      try {
-        const { data: qpData } = await supabase.from('user_quest_progress').select('*').eq('user_id', effectiveUserId);
-        if (Array.isArray(qpData)) {
-          setQuestProgresses(qpData);
-        }
-      } catch {
-        // ignore
-      }
-    } finally {
-      setLoadingQuests(false);
-    }
-  }, [effectiveUserId]);
+    })();
+    questLoadInFlightRef.current = run;
+    return run;
+  }, [effectiveUserId, refreshUserData]);
 
   useEffect(() => {
     if (showProfileModal && effectiveUserId) {

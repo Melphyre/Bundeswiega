@@ -149,9 +149,10 @@ export const QuestList: React.FC<QuestListProps> = ({
                 <div className="space-y-2.5">
                   {questsOfLevel.map(quest => {
                     const prog = progressMap.get(quest.id);
-                    const current = prog ? Number(prog.current_progress) || 0 : 0;
-                    const target = getQuestTarget(quest);
-                    const percent = Math.min(100, Math.round((current / (target || 1)) * 100));
+                    const target = Math.max(1, getQuestTarget(quest));
+                    const rawCurrent = prog ? Number(prog.current_progress) || 0 : 0;
+                    const current = Math.max(0, Math.min(target, prog?.is_completed ? target : rawCurrent));
+                    const percent = Math.min(100, Math.round((current / target) * 100));
 
                     return (
                       <div

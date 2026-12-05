@@ -24,18 +24,187 @@ interface CloudCluster {
   puffs: CloudPuff[];
 }
 
-interface LightningSegment {
+export interface BoltSegment {
   x1: number;
   y1: number;
   x2: number;
   y2: number;
+  width: number;
+  isBranch: boolean;
 }
 
-interface LightningBolt {
-  framesLeft: number;
-  totalFrames: number;
-  segments: LightningSegment[];
-  branches: LightningSegment[][];
+export interface LightningBolt {
+  segments: BoltSegment[];
+  age: number;
+  maxAge: number;
+  flashStrength: number;
+}
+
+export function createLightningBolt(
+  width: number,
+  height: number,
+  isMobile: boolean
+): LightningBolt {
+  const segments: BoltSegment[] = [];
+  const startX = width * (0.18 + Math.random() * 0.64);
+  const startY = -10;
+  const endY = height * (isMobile ? 0.58 : 0.68);
+  const mainSteps = isMobile ? 11 : 15;
+  const stepY = (endY - startY) / mainSteps;
+
+  let currX = startX;
+  let currY = startY;
+
+  for (let i = 0; i < mainSteps; i++) {
+    const isLast = i === mainSteps - 1;
+    const jitterX = isLast
+      ? (Math.random() - 0.5) * 24
+      : (Math.random() - 0.5) * (isMobile ? 38 : 56);
+    const nextX = Math.max(20, Math.min(width - 20, currX + jitterX));
+    const nextY = isLast ? endY : currY + stepY * (0.8 + Math.random() * 0.4);
+
+    segments.push({
+      x1: currX,
+      y1: currY,
+      x2: nextX,
+      y2: nextY,
+      width: isMobile ? 3.2 : 4.2,
+      isBranch: false,
+    });
+
+    // Seitenast ab der 2. Stufe mit hoher Wahrscheinlichkeit
+    if (i >= 1 && i < mainSteps - 1 && Math.random() < 0.52) {
+      let bx = nextX;
+      let by = nextY;
+      let bAngle =
+        Math.PI / 2 + (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.55);
+      const branchSteps = isMobile ? 4 : 6;
+      const bLen = (isMobile ? 16 : 24) + Math.random() * 14;
+
+      for (let s = 0; s < branchSteps; s++) {
+        bAngle += (Math.random() - 0.5) * 0.45;
+        const nbx = bx + Math.cos(bAngle) * bLen * (1 - s * 0.12);
+        const nby = by + Math.sin(bAngle) * bLen * (1 - s * 0.12);
+
+        segments.push({
+          x1: bx,
+          y1: by,
+          x2: nbx,
+          y2: nby,
+          width: Math.max(1.1, (isMobile ? 1.8 : 2.3) * (1 - s * 0.16)),
+          isBranch: true,
+        });
+
+        // Kleine Unterverästelung
+        if (s === 1 && Math.random() < 0.45) {
+          const subAngle = bAngle + (Math.random() < 0.5 ? -0.55 : 0.55);
+          segments.push({
+            x1: nbx,
+            y1: nby,
+            x2: nbx + Math.cos(subAngle) * (bLen * 0.65),
+            y2: nby + Math.sin(subAngle) * (bLen * 0.65),
+            width: 1.1,
+            isBranch: true,
+          });
+        }
+
+        bx = nbx;
+        by = nby;
+      }
+    }
+
+    currX = nextX;
+    currY = nextY;
+  }
+
+  return {
+    segments,
+    age: 0,
+    maxAge: 24,
+    flashStrength: 0.95,
+  };
+}
+
+export function drawLightningBolt(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  bolt: LightningBolt,
+  isMobile: boolean
+) {
+  if (bolt.age >= bolt.maxAge) return;
+
+  const progress = bolt.age / bolt.maxAge;
+  // Kurzes Aufblitzen zu Beginn + sanftes Ausfaden über die Dauer
+  const lifeAlpha =
+    progress < 0.15
+      ? 1
+      : Math.pow(1 - (progress - 0.15) / 0.85, 1.45);
+
+  // Dezent-realistischer Himmelsschein (nicht überblendend weiß)
+  const skyFlashAlpha =
+    (progress < 0.12 ? 0.22 : Math.max(0, (1 - progress) * 0.14)) *
+    bolt.flashStrength;
+
+  ctx.save();
+
+  if (skyFlashAlpha > 0.005) {
+    const flashGrad = ctx.createRadialGradient(
+      bolt.segments[0]?.x1 ?? width * 0.5,
+      height * 0.15,
+      20,
+      bolt.segments[0]?.x1 ?? width * 0.5,
+      height * 0.25,
+      Math.max(width, height) * 0.75
+    );
+    flashGrad.addColorStop(0, `rgba(186, 230, 253, ${skyFlashAlpha.toFixed(3)})`);
+    flashGrad.addColorStop(0.5, `rgba(56, 189, 248, ${(skyFlashAlpha * 0.45).toFixed(3)})`);
+    flashGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = flashGrad;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  ctx.globalCompositeOperation = 'screen';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Schicht 1: Breiter, starker Glow um Hauptkanal & Äste
+  ctx.strokeStyle = `rgba(56, 189, 248, ${(lifeAlpha * 0.55).toFixed(3)})`;
+  ctx.shadowColor = 'rgba(56, 189, 248, 0.95)';
+  ctx.shadowBlur = isMobile ? 18 : 28;
+  for (const seg of bolt.segments) {
+    ctx.lineWidth = seg.width * (seg.isBranch ? 3.2 : 4.2);
+    ctx.beginPath();
+    ctx.moveTo(seg.x1, seg.y1);
+    ctx.lineTo(seg.x2, seg.y2);
+    ctx.stroke();
+  }
+
+  // Schicht 2: Mittlerer leuchtender Hof
+  ctx.strokeStyle = `rgba(224, 242, 254, ${(lifeAlpha * 0.85).toFixed(3)})`;
+  ctx.shadowColor = 'rgba(186, 230, 253, 0.9)';
+  ctx.shadowBlur = isMobile ? 10 : 16;
+  for (const seg of bolt.segments) {
+    ctx.lineWidth = seg.width * (seg.isBranch ? 1.6 : 2.1);
+    ctx.beginPath();
+    ctx.moveTo(seg.x1, seg.y1);
+    ctx.lineTo(seg.x2, seg.y2);
+    ctx.stroke();
+  }
+
+  // Schicht 3: Scharfer, strahlend weißer Blitzkern
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(lifeAlpha * 0.98).toFixed(3)})`;
+  for (const seg of bolt.segments) {
+    ctx.lineWidth = seg.width;
+    ctx.beginPath();
+    ctx.moveTo(seg.x1, seg.y1);
+    ctx.lineTo(seg.x2, seg.y2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+  bolt.age += 1;
 }
 
 export const SkyBackgroundCanvas: React.FC<Props> = ({
@@ -137,91 +306,6 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     let activeBolt: LightningBolt | null = null;
     // Alle 4 bis 8 Minuten (240s..480s bei ~60fps -> 14400..28800 Ticks)
     let nextThunderCheckInFrames = Math.floor((240 + Math.random() * 240) * 60);
-
-    const createLightningBolt = (w: number, h: number): LightningBolt => {
-      const startX = w * (0.14 + Math.random() * 0.58);
-      const steps = 9 + Math.floor(Math.random() * 6);
-      const totalDrop = h * (0.52 + Math.random() * 0.28);
-      const segmentH = totalDrop / steps;
-
-      const segments: LightningSegment[] = [];
-      const branches: LightningSegment[][] = [];
-
-      let currX = startX;
-      let currY = 0;
-
-      for (let i = 0; i < steps; i++) {
-        const nextX = currX + (Math.random() - 0.5) * (isMobile ? 34 : 52);
-        const nextY = currY + segmentH * (0.8 + Math.random() * 0.4);
-        segments.push({ x1: currX, y1: currY, x2: nextX, y2: nextY });
-
-        // Zick-Zack-Verästelung aus dem Hauptstrang
-        if (i >= 1 && i <= steps - 3 && Math.random() < 0.34 && branches.length < 3) {
-          const branchSegs: LightningSegment[] = [];
-          const dir = Math.random() < 0.5 ? -1 : 1;
-          let bx = nextX;
-          let by = nextY;
-          const bSteps = 3 + Math.floor(Math.random() * 3);
-          for (let b = 0; b < bSteps; b++) {
-            const nbx = bx + dir * (12 + Math.random() * 24);
-            const nby = by + segmentH * (0.65 + Math.random() * 0.45);
-            branchSegs.push({ x1: bx, y1: by, x2: nbx, y2: nby });
-            bx = nbx;
-            by = nby;
-          }
-          branches.push(branchSegs);
-        }
-
-        currX = nextX;
-        currY = nextY;
-      }
-
-      const totalFrames = Math.random() < 0.5 ? 2 : 3;
-      return {
-        framesLeft: totalFrames,
-        totalFrames,
-        segments,
-        branches,
-      };
-    };
-
-    const drawLightningBolt = (bolt: LightningBolt) => {
-      const intensity = Math.max(0.35, bolt.framesLeft / bolt.totalFrames);
-      ctx.save();
-
-      // Aufleuchten des Himmels (2–3 Frames)
-      ctx.fillStyle = `rgba(241, 245, 249, ${(0.45 * intensity).toFixed(3)})`;
-      ctx.fillRect(0, 0, width, height);
-
-      // Hauptstrang
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.96 * intensity).toFixed(3)})`;
-      ctx.lineWidth = isMobile ? 2.2 : 2.8;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.shadowColor = 'rgba(56, 189, 248, 0.9)';
-      ctx.shadowBlur = 14;
-
-      ctx.beginPath();
-      for (const seg of bolt.segments) {
-        ctx.moveTo(seg.x1, seg.y1);
-        ctx.lineTo(seg.x2, seg.y2);
-      }
-      ctx.stroke();
-
-      // Verästelungen
-      ctx.lineWidth = isMobile ? 1.2 : 1.5;
-      ctx.strokeStyle = `rgba(224, 242, 254, ${(0.85 * intensity).toFixed(3)})`;
-      ctx.beginPath();
-      for (const branch of bolt.branches) {
-        for (const seg of branch) {
-          ctx.moveTo(seg.x1, seg.y1);
-          ctx.lineTo(seg.x2, seg.y2);
-        }
-      }
-      ctx.stroke();
-
-      ctx.restore();
-    };
 
     const drawSkyAndHorizon = (
       skyTop: string,
@@ -673,21 +757,20 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       // Seltene Gewitter-Blitze während Regenschauern (alle 4–8 Min, 16 % Chance) oder manuell im Admin
       if (manualLightningQueueRef.current > 0) {
         manualLightningQueueRef.current -= 1;
-        activeBolt = createLightningBolt(width, height);
+        activeBolt = createLightningBolt(width, height, isMobile);
       } else if (isRaining && !motionQuery?.matches) {
         nextThunderCheckInFrames -= dt;
         if (nextThunderCheckInFrames <= 0) {
           nextThunderCheckInFrames = Math.floor((240 + Math.random() * 240) * 60);
           if (Math.random() < 0.16) {
-            activeBolt = createLightningBolt(width, height);
+            activeBolt = createLightningBolt(width, height, isMobile);
           }
         }
       }
 
-      if (activeBolt && activeBolt.framesLeft > 0) {
-        drawLightningBolt(activeBolt);
-        activeBolt.framesLeft -= 1;
-        if (activeBolt.framesLeft <= 0) {
+      if (activeBolt && activeBolt.age < activeBolt.maxAge) {
+        drawLightningBolt(ctx, width, height, activeBolt, isMobile);
+        if (activeBolt.age >= activeBolt.maxAge) {
           activeBolt = null;
         }
       }

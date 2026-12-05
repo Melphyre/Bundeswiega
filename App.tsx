@@ -139,6 +139,7 @@ import {
 } from './src/utils/skyCycle';
 import {
   AuroraOverride,
+  ChristmasTreesOverride,
   RainOverride,
   SeasonalThemeOverride,
   SnowGroundOverride,
@@ -1964,6 +1965,14 @@ const App: React.FC = () => {
       return 'auto';
     }
   });
+  const [seasonalChristmasTreesOverride, setSeasonalChristmasTreesOverride] = useState<ChristmasTreesOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_christmas_trees_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [snowDriftEnabled, setSnowDriftEnabled] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('bundeswiega_seasonal_snow_drift');
@@ -2021,6 +2030,12 @@ const App: React.FC = () => {
 
   useEffect(() => {
     try {
+      localStorage.setItem('bundeswiega_seasonal_christmas_trees_override', seasonalChristmasTreesOverride);
+    } catch {}
+  }, [seasonalChristmasTreesOverride]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem('bundeswiega_seasonal_snow_drift', String(snowDriftEnabled));
     } catch {}
   }, [snowDriftEnabled]);
@@ -2055,6 +2070,7 @@ const App: React.FC = () => {
         auroraOverride: seasonalAuroraOverride,
         rainOverride: seasonalRainOverride,
         snowGroundOverride: seasonalSnowGroundOverride,
+        christmasTreesOverride: seasonalChristmasTreesOverride,
       }),
     [
       simulatedSkyDate,
@@ -2063,6 +2079,7 @@ const App: React.FC = () => {
       seasonalAuroraOverride,
       seasonalRainOverride,
       seasonalSnowGroundOverride,
+      seasonalChristmasTreesOverride,
     ]
   );
 
@@ -2188,11 +2205,30 @@ const App: React.FC = () => {
     }
   }, [gameState, isAppInstalled, isIOS, isAndroid]);
 
+  const questInitUserIdRef = useRef<string | null>(null);
+
   // Bei Login & Rückkehr ins Hauptmenü Nutzerprofil, Level-Up / Welcome & Freunde prüfen
   useEffect(() => {
     if (supabaseUser?.id && gameState === GameState.START) {
       loadUserProfile(supabaseUser.id);
       loadFriendships(supabaseUser.id);
+      if (questInitUserIdRef.current !== supabaseUser.id) {
+        questInitUserIdRef.current = supabaseUser.id;
+        fetch('/api/users/evaluate-quests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: supabaseUser.id })
+        })
+          .then(r => (r.ok ? r.json() : null))
+          .then(data => {
+            if (data && Number(data.xpGained) > 0) {
+              loadUserProfile(supabaseUser.id);
+            }
+          })
+          .catch(() => {});
+      }
+    } else if (!supabaseUser?.id) {
+      questInitUserIdRef.current = null;
     }
   }, [supabaseUser?.id, gameState]);
   const [playerCount, setPlayerCount] = useState(2);
@@ -6927,6 +6963,7 @@ const App: React.FC = () => {
         rainActive={resolvedSeasonal.rainActive}
         snowGroundActive={resolvedSeasonal.snowGroundActive}
         snowDriftEnabled={snowDriftEnabled}
+        christmasTreesActive={resolvedSeasonal.christmasTreesActive}
         isDarkMode={darkMode}
         enabled={seasonalEnabled}
         referenceDate={simulatedSkyDate ?? seasonalClock}
@@ -14757,6 +14794,7 @@ const App: React.FC = () => {
                   rainOverride={seasonalRainOverride}
                   snowGroundOverride={seasonalSnowGroundOverride}
                   snowDriftEnabled={snowDriftEnabled}
+                  christmasTreesOverride={seasonalChristmasTreesOverride}
                   enabled={seasonalEnabled}
                   resolved={resolvedSeasonal}
                   darkMode={darkMode}
@@ -14768,6 +14806,7 @@ const App: React.FC = () => {
                   onChangeRainOverride={setSeasonalRainOverride}
                   onChangeSnowGroundOverride={setSeasonalSnowGroundOverride}
                   onToggleSnowDrift={setSnowDriftEnabled}
+                  onChangeChristmasTreesOverride={setSeasonalChristmasTreesOverride}
                   onChangeThemePreference={setThemePreference}
                   onChangeSimulatedSkyMinutes={setSimulatedSkyMinutes}
                   onTriggerCloud={() => setCloudTriggerCount(c => c + 1)}

@@ -15,7 +15,10 @@ export interface QuestDefinition {
     | 'profile_pic' 
     | 'games_count' 
     | 'avg_less_than' 
+    | 'avg_greater_than'
     | 'total_less_than' 
+    | 'total_greater_than'
+    | 'score_greater_than'
     | 'max_schnaepse'
     | 'teamwiegen_count'
     | 'tournament_count'
@@ -50,6 +53,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
   { id: 'l1_total_sub6', level: 1, title: 'Erreiche ein Total von < 6 Gramm', xpReward: 5, metric: 'total_less_than', targetValue: 6.0, threshold: 6.0, targetCount: 1 },
   { id: 'l1_avg_sub25', level: 1, title: 'In einem Spiel einen Durchschnitt unter 2,5 Gramm', xpReward: 5, titleReward: 'Scharfschütze', metric: 'avg_less_than', targetValue: 2.5, threshold: 2.5, targetCount: 1 },
   { id: 'l1_zero_schnaepse', level: 1, title: 'In einem Standardspiel 0 Schnäpse', xpReward: 5, titleReward: 'Jungfrau', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 1, gameMode: 'Standardspiel' },
+  { id: 'l1_3x_standard_total_gt11', level: 1, title: 'Erziele 3x ein Total > 11g im Standardspiel', xpReward: 10, metric: 'total_greater_than', targetValue: 11, threshold: 11, targetCount: 3, gameMode: 'Standardspiel' },
+  { id: 'l1_3x_standard_avg_gt6', level: 1, title: 'Erziele 3x einen Durchschnitt > 6g im Standardspiel', xpReward: 10, metric: 'avg_greater_than', targetValue: 6, threshold: 6, targetCount: 3, gameMode: 'Standardspiel' },
+  { id: 'l1_3x_speed_score_gt19', level: 1, title: 'Erziele 3x einen Score > 19 im Speedwiegen', xpReward: 10, metric: 'score_greater_than', targetValue: 19, threshold: 19, targetCount: 3, gameMode: 'Speedwiegen' },
 
   // --- LEVEL 2 ---
   { id: 'l2_10_standard', level: 2, title: 'Spiele 10 Standardspiele', xpReward: 10, metric: 'games_count', targetValue: 10, targetCount: 10, gameMode: 'Standardspiel' },
@@ -420,6 +426,114 @@ export function getQuestTarget(quest: QuestDefinition): number {
   if (quest.metric === 'profile_pic') return 1;
   if (quest.metric === 'games_count') return quest.targetValue;
   return 1;
+}
+
+function isTeamQuestRecord(r: any): boolean {
+  if (!r) return false;
+  if (r.is_team_player === true || r.is_team_member === true || r.is_team_game === true || r.isTeamGame === true || r.isTeamMode === true) {
+    return true;
+  }
+  const raw = String(r.game_mode || r.mode || '').toLowerCase();
+  return raw.includes('team');
+}
+
+function isTournamentQuestRecord(r: any): boolean {
+  if (!r) return false;
+  if (r.is_tournament === true || Boolean(r.tournament_id) || Boolean(r.tournament_name) || Boolean(r.tournament_table)) {
+    return true;
+  }
+  const raw = String(r.game_mode || r.mode || '').toLowerCase();
+  return raw.includes('turnier');
+}
+
+function isSpeedQuestRecord(r: any): boolean {
+  if (!r) return false;
+  if (isTeamQuestRecord(r) || isTournamentQuestRecord(r)) return false;
+  const raw = String(r.game_mode || r.mode || '').toLowerCase();
+  if (raw.includes('speed')) return true;
+  if (raw.includes('standard')) return false;
+  return (
+    r.is_speed_mode === true ||
+    r.isSpeedMode === true ||
+    (r.time_seconds !== undefined && r.time_seconds !== null && Number(r.time_seconds) > 0)
+  );
+}
+
+function isStandardQuestRecord(r: any): boolean {
+  if (!r) return false;
+  if (isTeamQuestRecord(r) || isTournamentQuestRecord(r)) return false;
+  const raw = String(r.game_mode || r.mode || '').toLowerCase();
+  if (raw.includes('speed') || r.is_speed_mode === true || r.isSpeedMode === true) return false;
+  if (raw.includes('spectator') || raw.includes('zuschauer')) return false;
+  return raw.includes('standard');
+}
+
+export function matchesQuestGameMode(r: any, targetGameMode?: string): boolean {
+  if (!targetGameMode) return true;
+  if (!r) return false;
+  const target = targetGameMode.trim().toLowerCase();
+  if (target === 'standardspiel') {
+    return isStandardQuestRecord(r);
+  }
+  if (target === 'speedwiegen') {
+    return isSpeedQuestRecord(r);
+  }
+  if (target.includes('team')) {
+    return isTeamQuestRecord(r);
+  }
+  if (target.includes('turnier')) {
+    return isTournamentQuestRecord(r);
+  }
+  return normalizeGameMode(r.game_mode || r.mode) === normalizeGameMode(targetGameMode);
+}
+
+export function getStandardTotalForQuest(r: any): number | null {
+  if (!r) return null;
+  if (r.total !== null && r.total !== undefined && !isNaN(Number(r.total))) {
+    return Number(r.total);
+  }
+  const avgRaw = r.avg ?? r.average ?? r.average_distance;
+  if (avgRaw !== null && avgRaw !== undefined && !isNaN(Number(avgRaw)) && Number(avgRaw) !== 999) {
+    const schnaps = Number(r.schnaepse ?? r.schnapse ?? r.schnaps ?? 0);
+    if (!isNaN(schnaps)) {
+      return Math.round((Number(avgRaw) + schnaps) * 100) / 100;
+    }
+  }
+  return null;
+}
+
+export function getSpeedNormalizedScoreForQuest(r: any): number | null {
+  if (!r || !isSpeedQuestRecord(r)) return null;
+  const avgRaw = r.avg !== null && r.avg !== undefined && !isNaN(Number(r.avg)) ? Number(r.avg) : null;
+  const totalRaw = r.total !== null && r.total !== undefined && !isNaN(Number(r.total)) ? Number(r.total) : null;
+  if (avgRaw === null && totalRaw === null) return null;
+
+  let timeVal = 0;
+  if (r.time_seconds !== undefined && r.time_seconds !== null && !isNaN(Number(r.time_seconds))) timeVal = Number(r.time_seconds);
+  else if (r.time !== undefined && r.time !== null && !isNaN(Number(r.time))) timeVal = Number(r.time);
+  else if (r.Time !== undefined && r.Time !== null && !isNaN(Number(r.Time))) timeVal = Number(r.Time);
+  else if (r.schnaepse !== undefined && r.schnaepse !== null && !isNaN(Number(r.schnaepse))) timeVal = Number(r.schnaepse);
+
+  if (timeVal <= 0 && (avgRaw === null || avgRaw <= 0) && (totalRaw === null || totalRaw <= 0)) {
+    return null;
+  }
+
+  const levels = (r.levels !== undefined && r.levels !== null && !isNaN(Number(r.levels)) && Number(r.levels) > 0)
+    ? Number(r.levels)
+    : 1;
+  const avgVal = avgRaw ?? 0;
+
+  let gesamtabstand = avgVal;
+  if (totalRaw !== null && totalRaw > 0) {
+    if (timeVal > 0 && Math.abs(totalRaw - (avgVal + timeVal)) < 0.1) {
+      gesamtabstand = avgVal > 0 ? avgVal : Math.max(0, totalRaw - timeVal);
+    } else {
+      gesamtabstand = totalRaw;
+    }
+  }
+
+  const score = Math.round(((gesamtabstand / levels) + (timeVal / levels)) * 100) / 100;
+  return !isNaN(score) ? score : null;
 }
 
 export type QuestStatMetric =
@@ -926,6 +1040,19 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
       }
     } catch {}
 
+    // Doppelte Spiel-IDs bereinigen, damit kein Spiel doppelt gewertet wird
+    if (safeResults.length > 1) {
+      const seenGameIds = new Set<string>();
+      safeResults = safeResults.filter(r => {
+        if (!r) return false;
+        if (!r.id) return true;
+        const idStr = String(r.id);
+        if (seenGameIds.has(idStr)) return false;
+        seenGameIds.add(idStr);
+        return true;
+      });
+    }
+
     let questProgress: any[] = [];
     try {
       const { data: qpData } = await db
@@ -1041,16 +1168,7 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
           break;
 
         case 'games_count': {
-          const cnt = filteredResults.filter(r => {
-            if (!q.gameMode) return true;
-            const targetModeNorm = normalizeGameMode(q.gameMode);
-            const rModeNorm = normalizeGameMode(r.game_mode);
-            if (rModeNorm === targetModeNorm) return true;
-            const target = q.gameMode.toLowerCase();
-            const raw = (r.game_mode || '').toLowerCase();
-            if (target.includes('team') && (raw.includes('team') || r.is_team_player === true)) return true;
-            return raw.includes(target);
-          }).length;
+          const cnt = filteredResults.filter(r => matchesQuestGameMode(r, q.gameMode)).length;
           progress = Math.max(currentStored, cnt);
           break;
         }
@@ -1058,14 +1176,20 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         case 'avg_less_than': {
           const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
           const cnt = filteredResults.filter(r => {
-            if (q.gameMode) {
-              const targetModeNorm = normalizeGameMode(q.gameMode);
-              const rModeNorm = normalizeGameMode(r.game_mode);
-              if (rModeNorm !== targetModeNorm && !(targetModeNorm === 'Teamwiegen' && (r.is_team_player || (r.game_mode || '').toLowerCase().includes('team')))) {
-                return false;
-              }
-            }
-            return r.avg !== null && r.avg !== undefined && Number(r.avg) < threshold;
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
+            const avgRaw = r.avg ?? r.average ?? r.average_distance;
+            return avgRaw !== null && avgRaw !== undefined && !isNaN(Number(avgRaw)) && Number(avgRaw) !== 999 && Number(avgRaw) < threshold;
+          }).length;
+          progress = Math.max(currentStored, cnt);
+          break;
+        }
+
+        case 'avg_greater_than': {
+          const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
+          const cnt = filteredResults.filter(r => {
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
+            const avgRaw = r.avg ?? r.average ?? r.average_distance;
+            return avgRaw !== null && avgRaw !== undefined && !isNaN(Number(avgRaw)) && Number(avgRaw) !== 999 && Number(avgRaw) > threshold;
           }).length;
           progress = Math.max(currentStored, cnt);
           break;
@@ -1074,14 +1198,30 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         case 'total_less_than': {
           const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
           const cnt = filteredResults.filter(r => {
-            if (q.gameMode) {
-              const targetModeNorm = normalizeGameMode(q.gameMode);
-              const rModeNorm = normalizeGameMode(r.game_mode);
-              if (rModeNorm !== targetModeNorm && !(targetModeNorm === 'Teamwiegen' && (r.is_team_player || (r.game_mode || '').toLowerCase().includes('team')))) {
-                return false;
-              }
-            }
-            return r.total !== null && r.total !== undefined && Number(r.total) < threshold;
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
+            return r.total !== null && r.total !== undefined && !isNaN(Number(r.total)) && Number(r.total) < threshold;
+          }).length;
+          progress = Math.max(currentStored, cnt);
+          break;
+        }
+
+        case 'total_greater_than': {
+          const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
+          const cnt = filteredResults.filter(r => {
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
+            const totalVal = getStandardTotalForQuest(r);
+            return totalVal !== null && totalVal > threshold;
+          }).length;
+          progress = Math.max(currentStored, cnt);
+          break;
+        }
+
+        case 'score_greater_than': {
+          const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
+          const cnt = filteredResults.filter(r => {
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
+            const scoreVal = getSpeedNormalizedScoreForQuest(r);
+            return scoreVal !== null && scoreVal > threshold;
           }).length;
           progress = Math.max(currentStored, cnt);
           break;
@@ -1090,13 +1230,7 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         case 'max_schnaepse': {
           const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
           const cnt = filteredResults.filter(r => {
-            if (q.gameMode) {
-              const targetModeNorm = normalizeGameMode(q.gameMode);
-              const rModeNorm = normalizeGameMode(r.game_mode);
-              if (rModeNorm !== targetModeNorm && !(targetModeNorm === 'Teamwiegen' && (r.is_team_player || (r.game_mode || '').toLowerCase().includes('team')))) {
-                return false;
-              }
-            }
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
             return r.schnaepse !== null && r.schnaepse !== undefined && Number(r.schnaepse) <= threshold;
           }).length;
           progress = Math.max(currentStored, cnt);
@@ -1104,16 +1238,7 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         }
 
         case 'teamwiegen_count': {
-          const isTeamGame = (r: any): boolean => {
-            if (!r) return false;
-            if (r.is_team_player || r.is_team_member) return true;
-            const raw = String(r.game_mode || '').toLowerCase();
-            if (raw.includes('team')) return true;
-            const norm = normalizeGameMode(r.game_mode);
-            return norm === 'Teamwiegen';
-          };
-
-          const matchingTeamGames = filteredResults.filter(isTeamGame);
+          const matchingTeamGames = filteredResults.filter(isTeamQuestRecord);
           const uniqueGameIds = new Set<string>();
           matchingTeamGames.forEach(g => {
             if (g.id) uniqueGameIds.add(String(g.id));
@@ -1154,11 +1279,7 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
 
         case 'wins_count': {
           const cnt = filteredResults.filter(r => {
-            if (q.gameMode) {
-              const targetNorm = normalizeGameMode(q.gameMode);
-              const rNorm = normalizeGameMode(r.game_mode);
-              if (rNorm !== targetNorm) return false;
-            }
+            if (!matchesQuestGameMode(r, q.gameMode)) return false;
             return r.is_winner === true || r.rank === 1 || r.won === true;
           }).length;
           progress = Math.max(currentStored, cnt);
@@ -1298,13 +1419,14 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         }
       }
 
-      const isCompleted = progress >= targetCount;
+      const clampedProgress = Math.max(0, Math.min(progress, targetCount));
+      const isCompleted = clampedProgress >= targetCount;
 
       try {
         await db.from('user_quest_progress').upsert({
           user_id: userId,
           quest_id: q.id,
-          current_progress: Math.min(progress, targetCount),
+          current_progress: clampedProgress,
           is_completed: isCompleted,
           completed_at: isCompleted ? (existingProgressObj.completed_at || nowIso) : null,
           created_at: questStartedAt,

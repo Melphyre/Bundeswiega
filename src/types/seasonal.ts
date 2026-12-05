@@ -14,6 +14,7 @@ export type SeasonalThemeOverride = SeasonThemeId | 'auto';
 export type AuroraOverride = 'auto' | 'on' | 'off';
 export type RainOverride = 'auto' | 'on' | 'off';
 export type SnowGroundOverride = 'auto' | 'on' | 'off';
+export type ChristmasTreesOverride = 'auto' | 'on' | 'off';
 
 export interface ThemeDefinition {
   id: SeasonThemeId;
@@ -125,6 +126,14 @@ export const SNOW_GROUND_CONFIG = {
   description: 'Flache, täglich variierende Schneedecke am unteren Bildschirmrand mit optionalen Verwehungen.',
 };
 
+export const CHRISTMAS_TREES_CONFIG = {
+  id: 'christmas_trees' as const,
+  label: 'Weihnachtsbäume (Unten)',
+  icon: '🌲',
+  periodLabel: '21.12. – 28.12. (bei aktivem Weihnachts-Theme)',
+  description: 'Mittelgroße, täglich variierende Tannenbäume am unteren Rand mit zarter Schneeauflage und warmen Lichtpunkten.',
+};
+
 export interface ResolvedSeasonalState {
   primaryTheme: SeasonThemeId;
   detectedTheme: SeasonThemeId;
@@ -142,6 +151,8 @@ export interface ResolvedSeasonalState {
   snowGroundActive: boolean;
   naturalSnowGround: boolean;
   inSnowGroundSeason: boolean;
+  christmasTreesActive: boolean;
+  naturalChristmasTrees: boolean;
   dateKey: string;
   matchedPeriods: string[];
 }

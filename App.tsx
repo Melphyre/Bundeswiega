@@ -4,7 +4,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { QRCodeCanvas as QRCode } from 'qrcode.react';
 import { Html5Qrcode } from 'html5-qrcode';
 import QRScannerModal from './src/components/QRScannerModal';
-import { GameState, Player, Round, Team, Achievement, ParsedRecord, Friend, PendingFriendRequest, Friendship, FriendshipJoined } from './types';
+import { GameState, Player, Round, Team, Achievement, ParsedRecord, Friend, PendingFriendRequest, Friendship, FriendshipJoined, RoundHistoryData } from './types';
 import { calculateAverageDistance, calculateCompetitionRanks, calculateTeamCompetitionRanks, getRoundSummary, getTargetRange, SPECIAL_NUMBERS, TOGETHER_ACHIEVEMENT_IDS, checkTournamentAchievements } from './utils';
 
 import {
@@ -12,7 +12,8 @@ import {
   getTeamAlternatingPlayerSequence,
   checkAchievements,
   checkSpeedAchievements,
-  checkTeamAchievements
+  checkTeamAchievements,
+  computeStandardRanksPerRound
 } from './src/achievementsData';
 
 import {
@@ -2238,6 +2239,8 @@ const App: React.FC = () => {
   const [players, setPlayers] = useState<Player[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [rounds, setRounds] = useState<Round[]>([]);
+  const [roundHistory, setRoundHistory] = useState<RoundHistoryData>({ playerIds: [], ranksPerRound: [] });
+  const gameBaseTimestampRef = useRef<number>(Date.now());
   const [currentRoundResults, setCurrentRoundResults] = useState<Record<string, string>>({});
   const [currentRoundTargets, setCurrentRoundTargets] = useState<Record<string, string>>({});
   const [showSummary, setShowSummary] = useState(false);
@@ -3715,7 +3718,9 @@ const App: React.FC = () => {
                   icon: a.icon || '',
                   rarity: a.rarity,
                   earnedBy: [playerName],
-                  earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1)
+                  earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1),
+                  ...(a.roundNumber !== undefined ? { roundNumber: a.roundNumber, round_number: a.roundNumber } : {}),
+                  ...(a.createdAt ? { createdAt: a.createdAt, created_at: a.createdAt } : {})
                 })),
               questStats: pendingIncrements,
               roundIncrements: pendingIncrements
@@ -4112,12 +4117,13 @@ const App: React.FC = () => {
           const isPlayerDisqualified = Boolean(p.isDisqualified || origPlayer?.isDisqualified);
 
           const combinedAchievementsForPlayer = [...earnedAchievements, ...tourneyAchObjs];
-          const seenAchIds = new Set<string>();
+          const seenAchKeys = new Set<string>();
           const playerAchievements = combinedAchievementsForPlayer
             .filter(a => {
-              if (seenAchIds.has(a.id)) return false;
+              const achKey = a.roundNumber !== undefined ? `${a.id}::${a.roundNumber}` : a.id;
+              if (seenAchKeys.has(achKey)) return false;
               const matches = a.earnedBy?.some(eb => eb.trim().toLowerCase() === normName);
-              if (matches) seenAchIds.add(a.id);
+              if (matches) seenAchKeys.add(achKey);
               return Boolean(matches);
             })
             .map(a => ({
@@ -4127,7 +4133,9 @@ const App: React.FC = () => {
               icon: a.icon || '',
               rarity: a.rarity,
               earnedBy: [p.name],
-              earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1)
+              earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1),
+              ...(a.roundNumber !== undefined ? { roundNumber: a.roundNumber, round_number: a.roundNumber } : {}),
+              ...(a.createdAt ? { createdAt: a.createdAt, created_at: a.createdAt } : {})
             }));
 
           const pendingIncrements = resolvedUserId ? consumePendingQuestIncrements(resolvedUserId) : {};
@@ -4275,6 +4283,8 @@ const App: React.FC = () => {
     setSavedGuestItemIds([]);
     setAccountResultsSaved([]);
     setRounds([]);
+    setRoundHistory({ playerIds: [], ranksPerRound: [] });
+    gameBaseTimestampRef.current = Date.now();
     setPlayers([]);
     setTeams([]);
     setEarnedAchievements([]);
@@ -4310,6 +4320,8 @@ const App: React.FC = () => {
     setTeamSizes({ 1: 2, 2: 2 });
     setTeamStepIndex(0);
     setRounds([]);
+    setRoundHistory({ playerIds: [], ranksPerRound: [] });
+    gameBaseTimestampRef.current = Date.now();
     setPlayers([]);
     setTeams([]);
     setEarnedAchievements([]);
@@ -4360,6 +4372,8 @@ const App: React.FC = () => {
     setSpeedPlayerName('');
     setShowExitWithoutSaveConfirm(false);
     setRounds([]);
+    setRoundHistory({ playerIds: [], ranksPerRound: [] });
+    gameBaseTimestampRef.current = Date.now();
     setPlayers([]);
     setTeams([]);
     setEarnedAchievements([]);
@@ -4715,6 +4729,8 @@ const App: React.FC = () => {
 
       setPlayerCount(prefilledPlayers.length);
       setPlayers(prefilledPlayers);
+      setRoundHistory({ playerIds: [], ranksPerRound: [] });
+      gameBaseTimestampRef.current = Date.now();
       setEarnedAchievements([]);
       setNewlyEarnedAchievements([]);
       setTempWeights(new Array(prefilledPlayers.length).fill(''));
@@ -4753,6 +4769,8 @@ const App: React.FC = () => {
     setTournamentTableSaved(false);
     setTournamentTableSaveState('idle');
     setTournamentTableSaveMessage('');
+    setRoundHistory({ playerIds: [], ranksPerRound: [] });
+    gameBaseTimestampRef.current = Date.now();
     setEarnedAchievements([]);
     setNewlyEarnedAchievements([]);
 
@@ -5119,15 +5137,69 @@ const App: React.FC = () => {
       }
     }
 
-    // Check achievements for intermediate round
+    // Check achievements & roundHistory for intermediate round (Standardspiel)
     if (teams.length === 0 && gameState !== GameState.SPEED_RESULT && gameState !== GameState.SPEED_GAMEPLAY) {
-      const newAch = checkAchievements(updatedPlayers, updatedRounds, teams, currentRound.isFinal || false, earnedAchievements);
+      const completedRounds = updatedRounds.filter(r => r.results && Object.keys(r.results).length > 0);
+      const hasNonFinal = completedRounds.some(r => !r.isFinal);
+      const roundScoreItems = updatedPlayers.map(p => {
+        let avg = 0;
+        if (hasNonFinal) {
+          avg = calculateAverageDistance(p.id, completedRounds);
+        } else {
+          const w = currentRound.results[p.id];
+          const t = (currentRound.isFinal && currentRound.individualTargets) ? currentRound.individualTargets[p.id] : currentRound.targetWeight;
+          avg = w !== undefined && t !== undefined ? Math.abs(w - t) : 0;
+        }
+        const schnaepse = Number(p.schnaepse) || 0;
+        return {
+          id: p.id,
+          name: p.name,
+          avg,
+          schnaepse,
+          total: avg + schnaepse,
+          isDisqualified: p.isDisqualified
+        };
+      });
+      const rankedThisRound = calculateCompetitionRanks(roundScoreItems);
+      const rankById: Record<string, number> = {};
+      rankedThisRound.forEach(item => { rankById[item.id] = item.rank; });
+      const currentPlayerIds = updatedPlayers.map(p => p.id);
+      const currentRankRow = currentPlayerIds.map(pid => rankById[pid] ?? updatedPlayers.length);
+      const isAlignedWithPrev =
+        roundHistory.ranksPerRound.length === completedRounds.length - 1 &&
+        roundHistory.playerIds.length === currentPlayerIds.length &&
+        roundHistory.playerIds.every((id, idx) => id === currentPlayerIds[idx]);
+      const nextRoundHistory: RoundHistoryData = isAlignedWithPrev
+        ? {
+            playerIds: currentPlayerIds,
+            ranksPerRound: [...roundHistory.ranksPerRound, currentRankRow]
+          }
+        : (() => {
+            const computed = computeStandardRanksPerRound(updatedPlayers, completedRounds, tournamentMode);
+            return { playerIds: computed.playerIds, ranksPerRound: computed.ranksPerRound };
+          })();
+      setRoundHistory(nextRoundHistory);
+
+      const newAch = checkAchievements(
+        updatedPlayers,
+        updatedRounds,
+        teams,
+        currentRound.isFinal || false,
+        earnedAchievements,
+        nextRoundHistory,
+        gameBaseTimestampRef.current,
+        tournamentMode
+      );
       if (newAch && newAch.length > 0) {
         setNewlyEarnedAchievements(newAch);
         setEarnedAchievements(prev => {
           const updated = [...prev];
           newAch.forEach(ach => {
-            const existing = updated.find(a => a.id === ach.id);
+            const existing = updated.find(a =>
+              ach.roundNumber !== undefined
+                ? (a.id === ach.id && a.roundNumber === ach.roundNumber)
+                : (a.id === ach.id && a.roundNumber === undefined)
+            );
             if (existing) {
               ach.earnedBy.forEach(name => {
                 if (!existing.earnedBy.includes(name)) {
@@ -5414,13 +5486,26 @@ const App: React.FC = () => {
         finishActiveGame(activeGameIdRef.current);
       }
       if (teams.length === 0 && gameState !== GameState.SPEED_RESULT && gameState !== GameState.SPEED_GAMEPLAY) {
-        const finalAch = checkAchievements(players, rounds, teams, true, earnedAchievements);
+        const finalAch = checkAchievements(
+          players,
+          rounds,
+          teams,
+          true,
+          earnedAchievements,
+          roundHistory,
+          gameBaseTimestampRef.current,
+          tournamentMode
+        );
         if (finalAch && finalAch.length > 0) {
           setNewlyEarnedAchievements(finalAch);
           setEarnedAchievements(prev => {
             const updated = [...prev];
             finalAch.forEach(ach => {
-              const existing = updated.find(a => a.id === ach.id);
+              const existing = updated.find(a =>
+                ach.roundNumber !== undefined
+                  ? (a.id === ach.id && a.roundNumber === ach.roundNumber)
+                  : (a.id === ach.id && a.roundNumber === undefined)
+              );
               if (existing) {
                 ach.earnedBy.forEach(name => {
                   if (!existing.earnedBy.includes(name)) {
@@ -6548,7 +6633,9 @@ const App: React.FC = () => {
                 icon: ach.icon || '',
                 rarity: ach.rarity,
                 earnedBy: [accRes.name],
-                earnedTogether: Boolean(ach.earnedTogether && (ach.earnedBy?.length || 0) > 1)
+                earnedTogether: Boolean(ach.earnedTogether && (ach.earnedBy?.length || 0) > 1),
+                ...(ach.roundNumber !== undefined ? { roundNumber: ach.roundNumber, round_number: ach.roundNumber } : {}),
+                ...(ach.createdAt ? { createdAt: ach.createdAt, created_at: ach.createdAt } : {})
               }));
 
             if (isSpeedMode) {
@@ -9461,7 +9548,7 @@ const App: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-4 my-6">
-                {(newlyEarnedAchievements.length > 0 ? newlyEarnedAchievements : earnedAchievements).map((ach) => {
+                {(newlyEarnedAchievements.length > 0 ? newlyEarnedAchievements : earnedAchievements).map((ach, idx) => {
                   const rarityBadge = {
                     common: "bg-gray-500/20 text-gray-400 border-gray-500/30",
                     uncommon: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
@@ -9471,13 +9558,20 @@ const App: React.FC = () => {
                   }[ach.rarity] || "bg-gray-500/20 text-gray-400";
 
                   return (
-                    <div key={ach.id} className={`p-4 rounded-2xl border flex items-start space-x-4 ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
+                    <div key={`${ach.id}-${ach.roundNumber ?? 'single'}-${idx}`} className={`p-4 rounded-2xl border flex items-start space-x-4 ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
                       <div className="text-4xl p-2 rounded-xl bg-black/10 flex items-center justify-center min-w-[56px]">
                         <AchievementIcon icon={ach.icon} kartClassName="w-10 h-10 inline-block" />
                       </div>
                       <div className="flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <h4 className="font-black text-lg">{ach.title}</h4>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-black text-lg">{ach.title}</h4>
+                            {ach.roundNumber !== undefined && (
+                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                                Runde {ach.roundNumber}
+                              </span>
+                            )}
+                          </div>
                           <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${rarityBadge}`}>
                             {ach.rarity}
                           </span>
@@ -10084,6 +10178,7 @@ const App: React.FC = () => {
                                   || (matchingPl ? playerAccountLinks[matchingPl.id]?.userId : null)
                                   || (matchingPl ? teamMemberAccountLinks[matchingPl.id]?.userId : null)
                                   || null);
+                            const achCreatedAtMs = ach.createdAt ? (getAchievementTimestampMs(ach.createdAt) || nowMs) : nowMs;
                             addPerGameAward(
                               ach.id,
                               ach,
@@ -10091,7 +10186,7 @@ const App: React.FC = () => {
                               currentSessionMode,
                               uName,
                               isTogether,
-                              nowMs,
+                              achCreatedAtMs,
                               linkedUid
                             );
                           });

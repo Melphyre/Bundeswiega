@@ -96,6 +96,14 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   odd_track: { category: 'progress', condition: 'end_of_game && all_rounds(dist % 2 == 1) && rounds >= 2' },
   zigzag_course: { category: 'progress', condition: 'end_of_game && all_rounds_alternating_parity(dist) && rounds >= 3' },
   five_rhythm: { category: 'progress', condition: 'end_of_game && all_rounds(dist % 5 == 0) && rounds >= 2' },
+  standard_blauer_panzer: { category: 'progress', condition: 'round >= 2 && streak_rank1_before >= 3 && currRank >= 2' },
+  standard_roter_panzer: { category: 'progress', condition: 'round >= 2 && streak_same_rank_before >= 4 && currRank >= prevRank + 1' },
+  standard_gruener_panzer: { category: 'progress', condition: 'round >= 2 && streak_same_rank_before >= 2 && currRank - prevRank >= 2' },
+  standard_banane: { category: 'progress', condition: 'round >= 2 && pursuer_streak_at(myRank+1) >= 2 && pursuer_dropped && currRank <= prevRank' },
+  standard_power_stern: { category: 'progress', condition: 'round >= 2 && same_rank_as_dropping_player(other.currRank == my.currRank && other.currRank >= other.prevRank + 1)' },
+  standard_blitz: { category: 'progress', condition: 'round >= 2 && only_climber_in_round(climbers.length == 1 && myRank < prevRank)' },
+  standard_pilz: { category: 'progress', condition: 'round >= 2 && prevRank - currRank >= 2' },
+  standard_bullet_bill: { category: 'progress', condition: 'round >= 2 && prevRank >= 4 && currRank == 1' },
 
   // --- Ergebnis-Achievements ---
   lucky_loser: { category: 'result', condition: 'end_of_game && schnaepse == max(schnaepse) && official_total_score == min(official_total_score)' },

@@ -114,6 +114,13 @@ export interface Achievement {
   rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
   earnedBy: string[];  // Spielernamen die es bekommen haben
   earnedTogether?: boolean; // true wenn als Gruppe/Zusammenspiel erlangt
+  roundNumber?: number; // 1-basierter Runden-Index für mehrfach pro Spiel auslösbare Achievements
+  createdAt?: string;   // ISO-Zeitstempel mit >= 6 Min Offset je Runde
+}
+
+export interface RoundHistoryData {
+  playerIds: string[];
+  ranksPerRound: number[][]; // ranksPerRound[roundIndex][playerIndex]
 }
 
 export interface ParsedRecord {

@@ -618,7 +618,36 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
           const hasTeamUploadRows = freshInserts.some((ins: any) => Boolean(ins.team_name));
           const isTeamGameUpload = String(gameMode || '').toLowerCase().includes('team');
 
+          const MIN_ACH_SPACING_MS = 6 * 60 * 1000;
+          const baseUploadNowMs = Date.now();
+          const lastCreatedAtByAchAndPlayer: Record<string, number> = {};
+          const seenGuestAchRoundKeys = new Set<string>();
+
+          const resolveGuestAchTimestampIso = (ach: any, playerKey: string): string => {
+            const achId = String(ach.id || ach.achievement_id || '');
+            const mapKey = `${achId}|${playerKey.toLowerCase()}`;
+            const rawTs = ach.createdAt || ach.created_at;
+            const parsedMs = rawTs ? Date.parse(String(rawTs)) : NaN;
+            const roundVal = ach.roundNumber ?? ach.round_number;
+            const roundNum = roundVal !== undefined && roundVal !== null ? Number(roundVal) : NaN;
+
+            let candidateMs = Number.isFinite(parsedMs)
+              ? parsedMs
+              : baseUploadNowMs + (Number.isFinite(roundNum) && roundNum > 0 ? (roundNum - 1) * MIN_ACH_SPACING_MS : 0);
+
+            const prevMs = lastCreatedAtByAchAndPlayer[mapKey];
+            if (prevMs !== undefined && Math.abs(candidateMs - prevMs) < MIN_ACH_SPACING_MS) {
+              candidateMs = prevMs + MIN_ACH_SPACING_MS;
+            }
+            lastCreatedAtByAchAndPlayer[mapKey] = candidateMs;
+            return new Date(candidateMs).toISOString();
+          };
+
           achievements.forEach((ach: any) => {
+            const achId = ach.id || ach.achievement_id;
+            if (!achId) return;
+            const roundVal = ach.roundNumber ?? ach.round_number;
+
             const rawEarnedBy: string[] = Array.isArray(ach.earnedBy)
               ? ach.earnedBy.map((n: any) => String(n || '').trim()).filter((n: string) => n && n.toLowerCase() !== 'und andere')
               : [];
@@ -647,34 +676,48 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
                   : (isTeamGameUpload && !hasTeamUploadRows ? uniqueEarnedBy : []);
 
               targetNames.forEach((pName: string) => {
+                const roundDedupKey = roundVal !== undefined && roundVal !== null
+                  ? `${achId}|r${roundVal}|${pName.toLowerCase()}`
+                  : `${achId}|single|${pName.toLowerCase()}|${ach.createdAt || ach.created_at || ''}`;
+                if (seenGuestAchRoundKeys.has(roundDedupKey)) return;
+                seenGuestAchRoundKeys.add(roundDedupKey);
+
                 achInserts.push({
-                  achievement_id: ach.id,
-                  title: ach.title || ach.id,
+                  achievement_id: achId,
+                  title: ach.title || achId,
                   description: ach.description || '',
                   icon: ach.icon || '🏆',
                   rarity: ach.rarity || 'common',
                   earned_with: [pName],
                   earned_together: isTogether,
                   date: safeDate,
+                  created_at: resolveGuestAchTimestampIso(ach, pName),
                   is_guest: true,
                   player_name: pName,
                   game_mode: gameMode || 'Standardspiel'
                 });
               });
             } else {
-              achInserts.push({
-                achievement_id: ach.id,
-                title: ach.title || ach.id,
-                description: ach.description || '',
-                icon: ach.icon || '🏆',
-                rarity: ach.rarity || 'common',
-                earned_with: [fallbackGuestName],
-                earned_together: false,
-                date: safeDate,
-                is_guest: true,
-                player_name: fallbackGuestName,
-                game_mode: gameMode || 'Standardspiel'
-              });
+              const roundDedupKey = roundVal !== undefined && roundVal !== null
+                ? `${achId}|r${roundVal}|${fallbackGuestName.toLowerCase()}`
+                : `${achId}|single|${fallbackGuestName.toLowerCase()}|${ach.createdAt || ach.created_at || ''}`;
+              if (!seenGuestAchRoundKeys.has(roundDedupKey)) {
+                seenGuestAchRoundKeys.add(roundDedupKey);
+                achInserts.push({
+                  achievement_id: achId,
+                  title: ach.title || achId,
+                  description: ach.description || '',
+                  icon: ach.icon || '🏆',
+                  rarity: ach.rarity || 'common',
+                  earned_with: [fallbackGuestName],
+                  earned_together: false,
+                  date: safeDate,
+                  created_at: resolveGuestAchTimestampIso(ach, fallbackGuestName),
+                  is_guest: true,
+                  player_name: fallbackGuestName,
+                  game_mode: gameMode || 'Standardspiel'
+                });
+              }
             }
           });
           if (achInserts.length > 0) {
@@ -1977,31 +2020,55 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // 3. Errungenschaften in 'achievements' speichern (mehrfaches Erhalten über verschiedene Spiele erlaubt)
+    // 3. Errungenschaften in 'achievements' speichern (mehrfaches Erhalten über verschiedene Spiele & Runden erlaubt)
     if (!isDuplicateGame && payload.achievements && Array.isArray(payload.achievements) && payload.achievements.length > 0) {
       try {
         const safeDate = insertPayload.date || new Date().toLocaleDateString('de-DE');
         const seenInPayload = new Set<string>();
+        const MIN_ACH_SPACING_MS = 6 * 60 * 1000;
+        const baseSaveNowMs = Date.now();
+        const lastCreatedAtByAchId: Record<string, number> = {};
 
         const achInserts = payload.achievements
           .filter((ach: any) => {
             const achId = ach.id || ach.achievement_id;
             if (!achId) return false;
-            if (seenInPayload.has(achId)) return false;
-            seenInPayload.add(achId);
+            const roundVal = ach.roundNumber ?? ach.round_number;
+            const tsVal = ach.createdAt ?? ach.created_at ?? '';
+            const dedupKey = roundVal !== undefined && roundVal !== null
+              ? `${achId}::r${roundVal}`
+              : (tsVal ? `${achId}::t${tsVal}` : achId);
+            if (seenInPayload.has(dedupKey)) return false;
+            seenInPayload.add(dedupKey);
             return true;
           })
           .map((ach: any) => {
+            const achId = String(ach.id || ach.achievement_id);
             const ownerName = insertPayload.player_name ? String(insertPayload.player_name).trim() : '';
             const rawEarnedWith = ach.earnedBy || ach.earned_with || [];
             const earnedWithArr = ownerName
               ? [ownerName]
               : (Array.isArray(rawEarnedWith) ? rawEarnedWith : [String(rawEarnedWith)]);
 
+            const rawTs = ach.createdAt || ach.created_at;
+            const parsedMs = rawTs ? Date.parse(String(rawTs)) : NaN;
+            const roundVal = ach.roundNumber ?? ach.round_number;
+            const roundNum = roundVal !== undefined && roundVal !== null ? Number(roundVal) : NaN;
+
+            let candidateMs = Number.isFinite(parsedMs)
+              ? parsedMs
+              : baseSaveNowMs + (Number.isFinite(roundNum) && roundNum > 0 ? (roundNum - 1) * MIN_ACH_SPACING_MS : 0);
+
+            const prevMs = lastCreatedAtByAchId[achId];
+            if (prevMs !== undefined && Math.abs(candidateMs - prevMs) < MIN_ACH_SPACING_MS) {
+              candidateMs = prevMs + MIN_ACH_SPACING_MS;
+            }
+            lastCreatedAtByAchId[achId] = candidateMs;
+
             return {
               user_id: userId || null,
-              achievement_id: ach.id || ach.achievement_id,
-              title: ach.title || ach.id,
+              achievement_id: achId,
+              title: ach.title || achId,
               description: ach.description || '',
               icon: ach.icon || '🏆',
               rarity: ach.rarity || 'common',
@@ -2009,6 +2076,7 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
               earned_with: earnedWithArr,
               earned_together: Boolean(ach.earnedTogether),
               date: safeDate,
+              created_at: new Date(candidateMs).toISOString(),
               is_guest: !userId,
               player_name: insertPayload.player_name
             };

@@ -1,4 +1,4 @@
-import { GameState, Player, Round, Team, Achievement } from '../types.js';
+import { GameState, Player, Round, Team, Achievement, RoundHistoryData } from '../types.js';
 import {
   calculateAverageDistance,
   calculateCompetitionRanks,
@@ -74,6 +74,16 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'calculator', title: 'Kopfrechner', description: 'Im Finale das eigene Gewicht exakt so getroffen wie angesagt (0g Abstand)', icon: '🧮', rarity: 'common' },
   { id: 'thirsty', title: 'Durstiger', description: 'In einer Runde mehr als 20g unter dem Zielgewicht gelandet', icon: '🫗', rarity: 'common' },
   { id: 'guzzler', title: 'Schluckspecht', description: 'In jeder Runde unter dem Zielgewicht gelandet', icon: '🍻', rarity: 'common' },
+
+  // Mario-Kart Platzierungs-Achievements (Standardspiel, ab Runde 2, mehrfach pro Spiel möglich)
+  { id: 'standard_blauer_panzer', title: 'Blauer Panzer', description: 'Mindestens 3 aufeinanderfolgende Runden auf Platz 1 gelegen und dann die Führung verloren', icon: '🔵', rarity: 'rare' },
+  { id: 'standard_roter_panzer', title: 'Roter Panzer', description: 'Mindestens 4 aufeinanderfolgende Runden auf demselben Rang gelegen und dann mindestens 1 Platz gefallen', icon: '🔴', rarity: 'rare' },
+  { id: 'standard_gruener_panzer', title: 'Grüner Panzer', description: 'Mindestens 2 aufeinanderfolgende Runden auf demselben Rang gelegen und dann um mindestens 2 Plätze gefallen', icon: '🟢', rarity: 'rare' },
+  { id: 'standard_banane', title: 'Banane', description: 'Ein Spieler lag mind. 2 Runden exakt 1 Rang hinter dir und fällt ab, während du deinen Rang hältst oder steigst', icon: '🍌', rarity: 'uncommon' },
+  { id: 'standard_power_stern', title: 'Power-Stern', description: 'Exakt gleiches Total & gleicher Durchschnitt (selber Rang) wie ein anderer Spieler, der in dieser Runde abfällt', icon: '⭐', rarity: 'epic' },
+  { id: 'standard_blitz', title: 'Blitz', description: 'Als einziger Spieler der gesamten Partie in dieser Runde im Rang aufgestiegen', icon: '⚡', rarity: 'uncommon' },
+  { id: 'standard_pilz', title: 'Pilz', description: 'Innerhalb einer einzigen Runde um mindestens 2 Plätze im Rang aufgestiegen', icon: '🍄', rarity: 'common' },
+  { id: 'standard_bullet_bill', title: 'Bullet Bill', description: 'Innerhalb einer einzigen Runde von Platz 4 oder schlechter direkt auf Platz 1 vorgerückt', icon: '🚀', rarity: 'legendary' },
 
   // Speedwiegen Achievements
   { id: 'speed_blitzpraezise', title: 'Blitzpräzise', description: 'Unter 3g Durchschnitt UND unter 90 Sekunden Gesamtzeit', icon: '⚡', rarity: 'epic' },
@@ -260,12 +270,121 @@ export function hasFirstStageZero(dists: number[]): boolean {
   return toExactIntDistance(dists[0]) === 0;
 }
 
+export const MULTI_TRIGGER_PER_GAME_ACHIEVEMENT_IDS = [
+  'standard_blauer_panzer',
+  'standard_roter_panzer',
+  'standard_gruener_panzer',
+  'standard_banane',
+  'standard_power_stern',
+  'standard_blitz',
+  'standard_pilz',
+  'standard_bullet_bill'
+];
+
+export const ACHIEVEMENT_ROUND_OFFSET_MS = 6 * 60 * 1000; // Mindestens 6 Minuten Abstand für Supabase-Dublettenschutz
+
+export function computeStandardRanksPerRound(
+  players: Player[],
+  completedRounds: Round[],
+  tournamentMode: boolean = true
+): {
+  playerIds: string[];
+  ranksPerRound: number[][];
+  rankMapsPerRound: Array<Record<string, number>>;
+  disqualifiedMapsPerRound: Array<Record<string, boolean>>;
+  participatedMapsPerRound: Array<Record<string, boolean>>;
+} {
+  const playerIds = players.map(p => p.id);
+  const ranksPerRound: number[][] = [];
+  const rankMapsPerRound: Array<Record<string, number>> = [];
+  const disqualifiedMapsPerRound: Array<Record<string, boolean>> = [];
+  const participatedMapsPerRound: Array<Record<string, boolean>> = [];
+
+  if (!players.length || !completedRounds.length) {
+    return { playerIds, ranksPerRound, rankMapsPerRound, disqualifiedMapsPerRound, participatedMapsPerRound };
+  }
+
+  const schnaepseById: Record<string, number> = {};
+  const disqById: Record<string, boolean> = {};
+  players.forEach(p => {
+    schnaepseById[p.id] = 0;
+    disqById[p.id] = false;
+  });
+
+  for (let rIdx = 0; rIdx < completedRounds.length; rIdx++) {
+    const round = completedRounds[rIdx];
+    const playersBeforeRound = players.map(p => ({
+      ...p,
+      schnaepse: schnaepseById[p.id] || 0,
+      isDisqualified: disqById[p.id] || false
+    }));
+
+    const summary = getRoundSummary(round, playersBeforeRound, tournamentMode);
+    const participatedThisRound: Record<string, boolean> = {};
+
+    players.forEach(p => {
+      const hasResult = round.results && round.results[p.id] !== undefined;
+      participatedThisRound[p.id] = !disqById[p.id] && hasResult;
+      if (disqById[p.id]) return;
+
+      const pts = summary.pointsToAward.filter(id => id === p.id).length;
+      schnaepseById[p.id] = (schnaepseById[p.id] || 0) + pts;
+
+      if (!round.isFinal && tournamentMode && hasResult) {
+        const dist = Math.abs(round.results[p.id] - round.targetWeight);
+        if (dist >= 50) {
+          disqById[p.id] = true;
+        }
+      }
+    });
+
+    const roundsSlice = completedRounds.slice(0, rIdx + 1);
+    const hasNonFinal = roundsSlice.some(rs => !rs.isFinal);
+
+    const scoreItems = players.map(p => {
+      let avg = 0;
+      if (hasNonFinal) {
+        avg = calculateAverageDistance(p.id, roundsSlice);
+      } else {
+        const w = round.results[p.id];
+        const t = (round.isFinal && round.individualTargets) ? round.individualTargets[p.id] : round.targetWeight;
+        avg = w !== undefined && t !== undefined ? Math.abs(w - t) : 0;
+      }
+      const schnaepse = schnaepseById[p.id] || 0;
+      return {
+        id: p.id,
+        name: p.name,
+        avg,
+        schnaepse,
+        total: avg + schnaepse,
+        isDisqualified: disqById[p.id] || false
+      };
+    });
+
+    const ranked = calculateCompetitionRanks(scoreItems);
+    const rankMap: Record<string, number> = {};
+    ranked.forEach(item => {
+      rankMap[item.id] = item.rank;
+    });
+
+    ranksPerRound.push(playerIds.map(pid => rankMap[pid] ?? players.length));
+    rankMapsPerRound.push(rankMap);
+    disqualifiedMapsPerRound.push({ ...disqById });
+    participatedMapsPerRound.push(participatedThisRound);
+  }
+
+  return { playerIds, ranksPerRound, rankMapsPerRound, disqualifiedMapsPerRound, participatedMapsPerRound };
+}
+
 export const checkAchievements = (
   players: Player[],
   rounds: Round[],
   teams: Team[] = [],
   isEndOfGame: boolean = false,
-  previouslyEarned: Achievement[] = []
+  previouslyEarned: Achievement[] = [],
+  roundHistory?: RoundHistoryData,
+  baseTimestampMs?: number,
+  tournamentMode: boolean = true
 ): Achievement[] => {
   if (teams && teams.length > 0) return [];
   if (!players || players.length === 0 || !rounds || rounds.length === 0) {
@@ -797,6 +916,7 @@ export const checkAchievements = (
   const newlyUnlockedAchievements: Achievement[] = [];
 
   Object.values(achievementMap).forEach(def => {
+    if (MULTI_TRIGGER_PER_GAME_ACHIEVEMENT_IDS.includes(def.id)) return;
     if (def.earnedBy.size === 0) return;
 
     const alreadyEarnedNames = new Set<string>();
@@ -826,6 +946,192 @@ export const checkAchievements = (
       });
     }
   });
+
+  // --- Mario-Kart Platzierungs-Achievements (Standardspiel, ab Runde 2, mehrfach pro Spiel auslösbar) ---
+  if (completedRounds.length >= 2 && players.length >= 2) {
+    const computedRanks = computeStandardRanksPerRound(players, completedRounds, tournamentMode);
+    const useProvidedHistory =
+      Boolean(roundHistory) &&
+      Array.isArray(roundHistory?.ranksPerRound) &&
+      roundHistory!.ranksPerRound.length === completedRounds.length &&
+      Array.isArray(roundHistory?.playerIds) &&
+      players.every(p => roundHistory!.playerIds.includes(p.id));
+
+    const effectiveRankMaps: Array<Record<string, number>> = useProvidedHistory
+      ? roundHistory!.ranksPerRound.map(row => {
+          const map: Record<string, number> = {};
+          roundHistory!.playerIds.forEach((pid, pIdx) => {
+            if (typeof row[pIdx] === 'number') {
+              map[pid] = row[pIdx];
+            }
+          });
+          return map;
+        })
+      : computedRanks.rankMapsPerRound;
+
+    const anchorBaseMs = typeof baseTimestampMs === 'number' && Number.isFinite(baseTimestampMs)
+      ? baseTimestampMs
+      : Date.now();
+
+    const addMultiTriggerForRound = (achId: string, roundNumber: number, playerNames: string[]) => {
+      if (playerNames.length === 0) return;
+      const def = achievementMap[achId];
+      if (!def) return;
+
+      const alreadyEarnedThisRound = new Set<string>();
+      previouslyEarned.forEach(prev => {
+        if (prev.id === achId && prev.roundNumber === roundNumber && prev.earnedBy) {
+          prev.earnedBy.forEach(name => {
+            const clean = String(name || '').trim().toLowerCase();
+            if (clean) alreadyEarnedThisRound.add(clean);
+          });
+        }
+      });
+
+      const brandNewNames = Array.from(new Set(playerNames)).filter(
+        name => !alreadyEarnedThisRound.has(String(name || '').trim().toLowerCase())
+      );
+
+      if (brandNewNames.length > 0) {
+        const createdAt = new Date(anchorBaseMs + (roundNumber - 1) * ACHIEVEMENT_ROUND_OFFSET_MS).toISOString();
+        newlyUnlockedAchievements.push({
+          id: def.id,
+          title: def.title,
+          description: def.description,
+          icon: def.icon,
+          rarity: def.rarity,
+          earnedBy: brandNewNames,
+          roundNumber,
+          createdAt
+        });
+      }
+    };
+
+    // Ausschluss Runde 1: Schleife startet strikt bei rIdx = 1 (Runde 2)
+    for (let rIdx = 1; rIdx < completedRounds.length; rIdx++) {
+      const roundNumber = rIdx + 1;
+      const currRanks = effectiveRankMaps[rIdx] || {};
+      const prevRanks = effectiveRankMaps[rIdx - 1] || {};
+      const currDisq = computedRanks.disqualifiedMapsPerRound[rIdx] || {};
+      const currPart = computedRanks.participatedMapsPerRound[rIdx] || {};
+
+      const isActiveInRound = (pid: string): boolean => {
+        const hasRank = typeof currRanks[pid] === 'number' && typeof prevRanks[pid] === 'number';
+        return hasRank && !currDisq[pid] && Boolean(currPart[pid]);
+      };
+
+      const blauerPanzerNames: string[] = [];
+      const roterPanzerNames: string[] = [];
+      const gruenerPanzerNames: string[] = [];
+      const bananeNames: string[] = [];
+      const powerSternNames: string[] = [];
+      const blitzNames: string[] = [];
+      const pilzNames: string[] = [];
+      const bulletBillNames: string[] = [];
+
+      // 6. Blitz: Alle Aufsteiger dieser Runde ermitteln
+      const climbersThisRound = players.filter(p => isActiveInRound(p.id) && currRanks[p.id] < prevRanks[p.id]);
+      const singleClimberId = climbersThisRound.length === 1 ? climbersThisRound[0].id : null;
+
+      players.forEach(p => {
+        const pid = p.id;
+        if (!isActiveInRound(pid)) return;
+
+        const currR = currRanks[pid];
+        const prevR = prevRanks[pid];
+
+        // 1. Blauer Panzer: Mind. 3 aufeinanderfolgende Runden auf Platz 1 und verliert die Führung (>= 2)
+        if (
+          rIdx >= 3 &&
+          effectiveRankMaps[rIdx - 3]?.[pid] === 1 &&
+          effectiveRankMaps[rIdx - 2]?.[pid] === 1 &&
+          prevR === 1 &&
+          currR >= 2
+        ) {
+          blauerPanzerNames.push(p.name);
+        }
+
+        // 2. Roter Panzer: Mind. 4 aufeinanderfolgende Runden auf demselben Rang und fällt mind. 1 Platz
+        if (
+          rIdx >= 4 &&
+          effectiveRankMaps[rIdx - 4]?.[pid] === prevR &&
+          effectiveRankMaps[rIdx - 3]?.[pid] === prevR &&
+          effectiveRankMaps[rIdx - 2]?.[pid] === prevR &&
+          currR >= prevR + 1
+        ) {
+          roterPanzerNames.push(p.name);
+        }
+
+        // 3. Grüner Panzer: Mind. 2 aufeinanderfolgende Runden auf demselben Rang und fällt mind. 2 Plätze
+        if (
+          rIdx >= 2 &&
+          effectiveRankMaps[rIdx - 2]?.[pid] === prevR &&
+          currR - prevR >= 2
+        ) {
+          gruenerPanzerNames.push(p.name);
+        }
+
+        // 4. Banane: Spieler X lag mind. 2 Runden direkt 1 Rang hinter dir (X = du + 1) und fällt ab, während du hältst/steigst
+        if (rIdx >= 2 && currR <= prevR) {
+          const hasBananaVictim = players.some(other => {
+            if (other.id === pid) return false;
+            const xPrev2 = effectiveRankMaps[rIdx - 2]?.[other.id];
+            const xPrev1 = prevRanks[other.id];
+            const xCurr = currRanks[other.id];
+            const mePrev2 = effectiveRankMaps[rIdx - 2]?.[pid];
+            if (
+              typeof xPrev2 !== 'number' ||
+              typeof xPrev1 !== 'number' ||
+              typeof xCurr !== 'number' ||
+              typeof mePrev2 !== 'number'
+            ) {
+              return false;
+            }
+            return xPrev2 === mePrev2 + 1 && xPrev1 === prevR + 1 && xCurr > xPrev1;
+          });
+          if (hasBananaVictim) {
+            bananeNames.push(p.name);
+          }
+        }
+
+        // 5. Power-Stern: Selber Rang (identisches Total & Ø) wie ein anderer aktiver Spieler, der in dieser Runde >= 1 Platz abfällt
+        const hasFallingTiePartner = players.some(other => {
+          if (other.id === pid) return false;
+          if (!isActiveInRound(other.id)) return false;
+          const oPrev = prevRanks[other.id];
+          const oCurr = currRanks[other.id];
+          return oCurr === currR && oCurr >= oPrev + 1;
+        });
+        if (hasFallingTiePartner) {
+          powerSternNames.push(p.name);
+        }
+
+        // 6. Blitz: Einziger Spieler der gesamten Partie, der im Vergleich zur Vorrunde gestiegen ist
+        if (singleClimberId === pid) {
+          blitzNames.push(p.name);
+        }
+
+        // 7. Pilz: Um mindestens 2 Plätze im Rang aufgestiegen
+        if (prevR - currR >= 2) {
+          pilzNames.push(p.name);
+        }
+
+        // 8. Bullet Bill: Von Platz 4 oder schlechter direkt auf Platz 1 vorgerückt
+        if (prevR >= 4 && currR === 1) {
+          bulletBillNames.push(p.name);
+        }
+      });
+
+      addMultiTriggerForRound('standard_blauer_panzer', roundNumber, blauerPanzerNames);
+      addMultiTriggerForRound('standard_roter_panzer', roundNumber, roterPanzerNames);
+      addMultiTriggerForRound('standard_gruener_panzer', roundNumber, gruenerPanzerNames);
+      addMultiTriggerForRound('standard_banane', roundNumber, bananeNames);
+      addMultiTriggerForRound('standard_power_stern', roundNumber, powerSternNames);
+      addMultiTriggerForRound('standard_blitz', roundNumber, blitzNames);
+      addMultiTriggerForRound('standard_pilz', roundNumber, pilzNames);
+      addMultiTriggerForRound('standard_bullet_bill', roundNumber, bulletBillNames);
+    }
+  }
 
   return newlyUnlockedAchievements;
 };

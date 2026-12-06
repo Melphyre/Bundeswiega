@@ -43,6 +43,7 @@ import {
 import PlayerBadges from './src/components/PlayerBadges';
 import ExpandableDates from './src/components/ExpandableDates';
 import VerticalText from './src/components/VerticalText';
+import { AchievementIcon } from './src/components/KartIcon';
 import GameTable from './src/components/GameTable';
 
 import AdminAchievementsModal from './src/components/AdminAchievementsModal';
@@ -9472,7 +9473,7 @@ const App: React.FC = () => {
                   return (
                     <div key={ach.id} className={`p-4 rounded-2xl border flex items-start space-x-4 ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
                       <div className="text-4xl p-2 rounded-xl bg-black/10 flex items-center justify-center min-w-[56px]">
-                        {ach.icon.startsWith('fa-') || ach.icon.startsWith('fas ') ? <i className={ach.icon}></i> : ach.icon}
+                        <AchievementIcon icon={ach.icon} kartClassName="w-10 h-10 inline-block" />
                       </div>
                       <div className="flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -10270,7 +10271,11 @@ const App: React.FC = () => {
                             <div className="text-[11px] uppercase tracking-wider font-bold opacity-60 mb-1">Häufigstes Achievement</div>
                             <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
                               {mostFrequentAch ? (
-                                <span>{mostFrequentAch.icon} {mostFrequentAch.title} <span className="text-xs opacity-70">({mostFrequentAch.count}x)</span></span>
+                                <span className="inline-flex items-center justify-center gap-1.5">
+                                  <AchievementIcon icon={mostFrequentAch.icon} kartClassName="w-6 h-6 inline-block" />
+                                  <span>{mostFrequentAch.title}</span>
+                                  <span className="text-xs opacity-70">({mostFrequentAch.count}x)</span>
+                                </span>
                               ) : (
                                 <span className="opacity-40 text-sm">-</span>
                               )}
@@ -10284,11 +10289,9 @@ const App: React.FC = () => {
                             <div className="text-[11px] uppercase tracking-wider font-bold opacity-60 mb-1">Meiste Spieler (ohne Dubletten)</div>
                             <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
                               {mostPlayersAch ? (
-                                <span>
-                                  {mostPlayersAch.icon.startsWith('fa-') || mostPlayersAch.icon.startsWith('fas ')
-                                    ? <i className={`${mostPlayersAch.icon} mr-1`}></i>
-                                    : `${mostPlayersAch.icon} `}
-                                  {mostPlayersAch.title}{' '}
+                                <span className="inline-flex items-center justify-center gap-1.5">
+                                  <AchievementIcon icon={mostPlayersAch.icon} kartClassName="w-6 h-6 inline-block" />
+                                  <span>{mostPlayersAch.title}</span>
                                   <span className="text-xs opacity-70">({mostPlayersAch.uniqueCount} Spieler)</span>
                                 </span>
                               ) : (
@@ -10366,7 +10369,7 @@ const App: React.FC = () => {
                                     {/* Header Info */}
                                     <div className="flex items-start space-x-3">
                                       <div className="text-3xl p-3 rounded-2xl bg-black/10 dark:bg-white/10 flex items-center justify-center min-w-[52px] h-[52px] shrink-0 group-hover:scale-105 transition-transform">
-                                        {ach.icon.startsWith('fa-') || ach.icon.startsWith('fas ') ? <i className={ach.icon}></i> : ach.icon}
+                                        <AchievementIcon icon={ach.icon} kartClassName="w-8 h-8 inline-block" />
                                       </div>
                                       <div className="flex-1 min-w-0">
                                         <div className="flex items-center justify-between gap-2 flex-wrap">

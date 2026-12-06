@@ -58,6 +58,8 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   drop_by_drop: { category: 'precision', condition: 'end_of_game && !isDisqualified && all_rounds(dist <= 5g)' },
   perfectionist: { category: 'precision', condition: 'end_of_game && schnaepse == 0 && !isDisqualified' },
   poker_face: { category: 'precision', condition: 'consecutive_rounds(max(dist) - min(dist) <= 1g) == 3' },
+  blitzstart: { category: 'precision', condition: 'round[0].dist == 0g' },
+  double_hit: { category: 'precision', condition: 'consecutive_rounds(dist == 0g) >= 2' },
 
   // --- Straf-Achievements ---
   lead_hand: { category: 'penalty', condition: 'all_rounds(isMaxDistInRound == true)' },
@@ -89,6 +91,11 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   sandbagging: { category: 'progress', condition: 'first_3_rounds(isMaxDist) && official_avg_dist(!isFinal) < 5.0g' },
   small_straight: { category: 'progress', condition: 'consecutive_rounds(step == +1g || step == -1g, length == 3)' },
   large_straight: { category: 'progress', condition: 'consecutive_rounds(step == +1g || step == -1g, length == 5)' },
+  prime_master: { category: 'progress', condition: 'end_of_game && all_rounds(is_prime(dist) && dist >= 2) && rounds >= 2' },
+  even_line: { category: 'progress', condition: 'end_of_game && all_rounds(dist % 2 == 0) && rounds >= 2' },
+  odd_track: { category: 'progress', condition: 'end_of_game && all_rounds(dist % 2 == 1) && rounds >= 2' },
+  zigzag_course: { category: 'progress', condition: 'end_of_game && all_rounds_alternating_parity(dist) && rounds >= 3' },
+  five_rhythm: { category: 'progress', condition: 'end_of_game && all_rounds(dist % 5 == 0) && rounds >= 2' },
 
   // --- Ergebnis-Achievements ---
   lucky_loser: { category: 'result', condition: 'end_of_game && schnaepse == max(schnaepse) && official_total_score == min(official_total_score)' },
@@ -120,6 +127,14 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   speed_maxattack: { category: 'speed', condition: 'speed: all_stages(dist == 0g)' },
   speed_small_straight: { category: 'speed', condition: 'speed: consecutive_stages(step == +1g || step == -1g, length == 3)' },
   speed_large_straight: { category: 'speed', condition: 'speed: consecutive_stages(step == +1g || step == -1g, length == 5)' },
+  speed_superstart: { category: 'speed', condition: 'speed: stage[0].dist == 0g' },
+  speed_oedipus: { category: 'speed', condition: 'speed: all_stages(is_prime(dist) && dist >= 2) && stages >= 2' },
+  speed_bleib_gerade: { category: 'speed', condition: 'speed: all_stages(dist % 2 == 0) && stages >= 2' },
+  speed_ungerade_bahn: { category: 'speed', condition: 'speed: all_stages(dist % 2 == 1) && stages >= 2' },
+  speed_schlangenlinie: { category: 'speed', condition: 'speed: all_stages_alternating_parity(dist) && stages >= 3' },
+  speed_turbo_achterbahnspeed: { category: 'speed', condition: 'speed: stages >= 3 && direction_changes(dist) >= 3' },
+  speed_fuenfer_takt: { category: 'speed', condition: 'speed: all_stages(dist % 5 == 0) && stages >= 2' },
+  speed_doppel_null: { category: 'speed', condition: 'speed: consecutive_stages(dist[i] == 0g && dist[i+1] == 0g)' },
 
   // --- Teamwiegen Achievements ---
   team_traumteam: { category: 'team', condition: 'team: all_members_in_round(dist < 5.0g)' },

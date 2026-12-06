@@ -24,6 +24,8 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'drop_by_drop', title: 'Tropfen für Tropfen', description: 'Nie mehr als 5g Abstand in einer Runde gehabt', icon: '💧', rarity: 'rare' },
   { id: 'perfectionist', title: 'Jungfrau', description: 'Das Spiel mit 0 Strafpunkten beendet', icon: '✨', rarity: 'epic' },
   { id: 'poker_face', title: 'Poker Face', description: 'In 3 aufeinanderfolgenden Runden exakt denselben Abstand (±1g)', icon: '🃏', rarity: 'rare' },
+  { id: 'blitzstart', title: 'Blitzstart', description: 'Direkt in der ersten Runde exakt das Zielgewicht getroffen (0g Abstand)', icon: 'kart', rarity: 'epic' },
+  { id: 'double_hit', title: 'Doppel-Treffer', description: 'In zwei aufeinanderfolgenden Runden exakt das Zielgewicht getroffen (0g Abstand)', icon: '💫', rarity: 'legendary' },
 
   // Straf-Achievements
   { id: 'lead_hand', title: 'Bleihand', description: 'In jeder Runde den größten Abstand gehabt', icon: '🪨', rarity: 'common' },
@@ -55,6 +57,11 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'sandbagging', title: 'Sandbagging', description: 'Erste 3 Runden der Schlechteste, am Ende Gesamtdurchschnitt < 5g', icon: '🎭', rarity: 'legendary' },
   { id: 'small_straight', title: 'Kleine Straße', description: 'In 3 aufeinanderfolgenden Runden immer um genau 1g auf- oder absteigenden Abstand erzielt (z.B. 1g, 2g, 3g oder 5g, 4g, 3g)', icon: '🛣️', rarity: 'rare' },
   { id: 'large_straight', title: 'Große Straße', description: 'In 5 aufeinanderfolgenden Runden immer um genau 1g auf- oder absteigenden Abstand erzielt (z.B. 2g, 3g, 4g, 5g, 6g)', icon: '🛤️', rarity: 'legendary' },
+  { id: 'prime_master', title: 'Ödipus, checkst du', description: 'Alle Abstände von Anfang bis Ende des Spiels sind Primzahlen (2, 3, 5, 7, ...)', icon: '🔢', rarity: 'legendary' },
+  { id: 'even_line', title: 'Gerade Linie', description: 'Alle Abstände von Anfang bis Ende des Spiels sind gerade Zahlen (inkl. 0g)', icon: '📏', rarity: 'rare' },
+  { id: 'odd_track', title: 'Ungerade Spur', description: 'Alle Abstände von Anfang bis Ende des Spiels sind ungerade Zahlen', icon: '〰️', rarity: 'rare' },
+  { id: 'zigzag_course', title: 'Zickzack-Kurs', description: 'Über alle Runden hinweg (mind. 3) wechselt der Abstand konsequent zwischen gerade und ungerade', icon: '🐍', rarity: 'rare' },
+  { id: 'five_rhythm', title: 'Fünfer-Rhythmus', description: 'Alle Abstände von Anfang bis Ende des Spiels sind durch 5 teilbar (inkl. 0g)', icon: '🖐️', rarity: 'rare' },
 
   // Ergebnis-Achievements
   { id: 'lucky_loser', title: 'Lucky Loser', description: 'Meiste Strafpunkte, aber niedrigster Gesamtscore aller Spieler', icon: '🍀', rarity: 'rare' },
@@ -86,6 +93,14 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'speed_maxattack', title: 'Max-Attack', description: 'Auf allen Stufen exakt das Zielgewicht getroffen (0g Abstand auf jeder Stufe)', icon: '👑', rarity: 'legendary' },
   { id: 'speed_small_straight', title: 'Kleine Straße (Speed)', description: 'In 3 aufeinanderfolgenden Stufen immer um genau 1g auf- oder absteigenden Abstand erzielt (z.B. 1g, 2g, 3g oder 5g, 4g, 3g)', icon: '🛣️', rarity: 'rare' },
   { id: 'speed_large_straight', title: 'Große Straße (Speed)', description: 'In 5 aufeinanderfolgenden Stufen immer um genau 1g auf- oder absteigenden Abstand erzielt (z.B. 2g, 3g, 4g, 5g, 6g)', icon: '🛤️', rarity: 'legendary' },
+  { id: 'speed_superstart', title: 'Superstart', description: 'Auf der ersten Stufe exakt das Zielgewicht getroffen (0g Abstand)', icon: 'kart', rarity: 'epic' },
+  { id: 'speed_oedipus', title: 'Ödipus', description: 'Alle Abstände der Runde von Anfang bis Ende sind Primzahlen (2, 3, 5, 7, ...)', icon: '🏛️', rarity: 'legendary' },
+  { id: 'speed_bleib_gerade', title: 'Bleib gerade', description: 'Alle Abstände der Runde von Anfang bis Ende sind gerade Zahlen (inkl. 0g)', icon: '📏', rarity: 'rare' },
+  { id: 'speed_ungerade_bahn', title: 'Auf der ungeraden Bahn', description: 'Alle Abstände der Runde von Anfang bis Ende sind ungerade Zahlen', icon: '〰️', rarity: 'rare' },
+  { id: 'speed_schlangenlinie', title: 'Schlangenlinie gefahren', description: 'Über alle Stufen hinweg (mind. 3) wechselt die Parität der Abstände konsequent zwischen gerade und ungerade', icon: '🐍', rarity: 'rare' },
+  { id: 'speed_turbo_achterbahnspeed', title: 'Turbo-Achterbahn', description: 'Über den gesamten Verlauf der Runde (mind. 3 Stufen) treten wiederholt Richtungswechsel zwischen Anstieg und Abfall der Abstände auf (mind. 3 Wechsel)', icon: '🎢', rarity: 'rare' },
+  { id: 'speed_fuenfer_takt', title: 'Fünfer-Takt', description: 'Alle Abstände der Runde von Anfang bis Ende sind durch 5 teilbar (inkl. 0g)', icon: '🖐️', rarity: 'rare' },
+  { id: 'speed_doppel_null', title: 'Doppel-Null', description: 'Innerhalb einer Speed-Runde zwei aufeinanderfolgende 0g-Volltreffer erzielt', icon: '💫', rarity: 'legendary' },
 
   // Teamwiegen Achievements
   { id: 'team_traumteam', title: 'Traumteam', description: 'Alle Teammitglieder eines Teams lagen in einer Runde unter 5g Abstand vom Zielgewicht', icon: '🌟', rarity: 'rare', earnedTogether: true },
@@ -140,6 +155,109 @@ export function getTeamAlternatingPlayerSequence(teams: Team[]): Array<{ playerI
     }
   }
   return sequence;
+}
+
+export function toExactIntDistance(rawDist: number): number | null {
+  if (typeof rawDist !== 'number' || !Number.isFinite(rawDist)) return null;
+  const abs = Math.abs(rawDist);
+  const rounded = Math.round(abs);
+  if (Math.abs(abs - rounded) < 1e-6 && Number.isInteger(rounded)) {
+    return rounded;
+  }
+  return null;
+}
+
+export function extractExactIntDistances(dists: number[]): number[] | null {
+  if (!Array.isArray(dists) || dists.length === 0) return null;
+  const result: number[] = [];
+  for (let i = 0; i < dists.length; i++) {
+    const parsed = toExactIntDistance(dists[i]);
+    if (parsed === null) return null;
+    result.push(parsed);
+  }
+  return result;
+}
+
+export function isPrimeDistance(rawDist: number): boolean {
+  const n = toExactIntDistance(rawDist);
+  if (n === null || n < 2) return false;
+  if (n === 2) return true;
+  if (n % 2 === 0) return false;
+  for (let i = 3; i * i <= n; i += 2) {
+    if (n % i === 0) return false;
+  }
+  return true;
+}
+
+export function areAllPrimeDistances(dists: number[], minLength: number = 2): boolean {
+  const ints = extractExactIntDistances(dists);
+  if (!ints || ints.length < minLength) return false;
+  return ints.every(n => isPrimeDistance(n));
+}
+
+export function areAllEvenDistances(dists: number[], minLength: number = 2): boolean {
+  const ints = extractExactIntDistances(dists);
+  if (!ints || ints.length < minLength) return false;
+  return ints.every(n => n % 2 === 0);
+}
+
+export function areAllOddDistances(dists: number[], minLength: number = 2): boolean {
+  const ints = extractExactIntDistances(dists);
+  if (!ints || ints.length < minLength) return false;
+  return ints.every(n => Math.abs(n % 2) === 1);
+}
+
+export function hasFullAlternatingParity(dists: number[], minLength: number = 3): boolean {
+  const ints = extractExactIntDistances(dists);
+  if (!ints || ints.length < minLength) return false;
+  for (let i = 1; i < ints.length; i++) {
+    if (Math.abs(ints[i] % 2) === Math.abs(ints[i - 1] % 2)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function hasTurboRollercoasterPattern(
+  dists: number[],
+  minStages: number = 3,
+  minDirectionChanges: number = 3
+): boolean {
+  const ints = extractExactIntDistances(dists);
+  if (!ints || ints.length < minStages) return false;
+  let prevDir = 0;
+  let changes = 0;
+  for (let i = 1; i < ints.length; i++) {
+    const delta = ints[i] - ints[i - 1];
+    if (delta === 0) continue;
+    const dir = delta > 0 ? 1 : -1;
+    if (prevDir !== 0 && dir !== prevDir) {
+      changes++;
+    }
+    prevDir = dir;
+  }
+  return changes >= minDirectionChanges;
+}
+
+export function areAllDivisibleBy5(dists: number[], minLength: number = 2): boolean {
+  const ints = extractExactIntDistances(dists);
+  if (!ints || ints.length < minLength) return false;
+  return ints.every(n => n % 5 === 0);
+}
+
+export function hasConsecutiveDoubleZero(dists: number[]): boolean {
+  if (!Array.isArray(dists) || dists.length < 2) return false;
+  for (let i = 0; i < dists.length - 1; i++) {
+    if (toExactIntDistance(dists[i]) === 0 && toExactIntDistance(dists[i + 1]) === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasFirstStageZero(dists: number[]): boolean {
+  if (!Array.isArray(dists) || dists.length < 1) return false;
+  return toExactIntDistance(dists[0]) === 0;
 }
 
 export const checkAchievements = (
@@ -262,6 +380,25 @@ export const checkAchievements = (
 
     const exactHitsCount = pData.filter(d => d.dist === 0).length;
     if (exactHitsCount >= 3) achievementMap.bullseye_king.earnedBy.add(p.name);
+
+    // Blitzstart: Direkt in der 1. Runde des Spiels exakt 0g Abstand
+    if (pData.some(d => d.roundIndex === 0 && toExactIntDistance(d.dist) === 0)) {
+      achievementMap.blitzstart.earnedBy.add(p.name);
+    }
+
+    // Doppel-Treffer: Zwei aufeinanderfolgende Runden exakt 0g Abstand
+    if (pData.length >= 2) {
+      for (let i = 0; i < pData.length - 1; i++) {
+        if (
+          pData[i + 1].roundIndex === pData[i].roundIndex + 1 &&
+          toExactIntDistance(pData[i].dist) === 0 &&
+          toExactIntDistance(pData[i + 1].dist) === 0
+        ) {
+          achievementMap.double_hit.earnedBy.add(p.name);
+          break;
+        }
+      }
+    }
 
     for (let i = 0; i <= pData.length - 3; i++) {
       const d1 = pData[i].dist;
@@ -474,6 +611,26 @@ export const checkAchievements = (
 
         if (pData.length >= 3 && pData[0].isMaxDistInRound && pData[1].isMaxDistInRound && pData[2].isMaxDistInRound && avgDist < 5.0) {
           achievementMap.sandbagging.earnedBy.add(p.name);
+        }
+
+        // Ganzheitliche Muster-Achievements über alle Runden von Anfang bis Ende
+        if (pData.length === completedRounds.length) {
+          const allPlayerDists = pData.map(d => d.dist);
+          if (areAllPrimeDistances(allPlayerDists, 2)) {
+            achievementMap.prime_master.earnedBy.add(p.name);
+          }
+          if (areAllEvenDistances(allPlayerDists, 2)) {
+            achievementMap.even_line.earnedBy.add(p.name);
+          }
+          if (areAllOddDistances(allPlayerDists, 2)) {
+            achievementMap.odd_track.earnedBy.add(p.name);
+          }
+          if (hasFullAlternatingParity(allPlayerDists, 3)) {
+            achievementMap.zigzag_course.earnedBy.add(p.name);
+          }
+          if (areAllDivisibleBy5(allPlayerDists, 2)) {
+            achievementMap.five_rhythm.earnedBy.add(p.name);
+          }
         }
       }
     }
@@ -688,17 +845,29 @@ export const checkSpeedAchievements = (
 
   const levelKeys = Array.from({ length: levels }, (_, i) => i + 1);
   const diffs: number[] = [];
+  const patternDiffs: number[] = [];
   let totalDiff = 0;
+
+  const parseSpeedNumeric = (raw: unknown): number | null => {
+    if (raw === undefined || raw === null || raw === '') return null;
+    const n = Number(String(raw).trim().replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+  };
 
   for (const k of levelKeys) {
     if (k === levels && emptyWeightDiff !== undefined) {
-      diffs.push(emptyWeightDiff);
-      totalDiff += emptyWeightDiff;
+      const safeDiff = Number.isFinite(emptyWeightDiff) ? Math.abs(emptyWeightDiff) : 0;
+      diffs.push(safeDiff);
+      patternDiffs.push(Number.isFinite(emptyWeightDiff) ? Math.abs(emptyWeightDiff) : NaN);
+      totalDiff += safeDiff;
     } else {
+      const rawTarget = parseSpeedNumeric(speedTargets[k]);
+      const rawResult = parseSpeedNumeric(speedResults[k]);
       const target = parseInt(speedTargets[k]) || 0;
       const result = parseInt(speedResults[k]) || 0;
       const diff = Math.abs(result - target);
       diffs.push(diff);
+      patternDiffs.push(rawTarget !== null && rawResult !== null ? Math.abs(rawResult - rawTarget) : NaN);
       totalDiff += diff;
     }
   }
@@ -815,11 +984,54 @@ export const checkSpeedAchievements = (
     }
   }
 
+  // 18. speed_superstart (1. Stufe exakt 0g Abstand)
+  if (hasFirstStageZero(patternDiffs)) {
+    earnedSet.add('speed_superstart');
+  }
+
+  // 19. speed_oedipus (alle Abstände der Runde Primzahlen >= 2)
+  if (areAllPrimeDistances(patternDiffs, 2)) {
+    earnedSet.add('speed_oedipus');
+  }
+
+  // 20. speed_bleib_gerade (alle Abstände gerade Zahlen, inkl. 0)
+  if (areAllEvenDistances(patternDiffs, 2)) {
+    earnedSet.add('speed_bleib_gerade');
+  }
+
+  // 21. speed_ungerade_bahn (alle Abstände ungerade Zahlen)
+  if (areAllOddDistances(patternDiffs, 2)) {
+    earnedSet.add('speed_ungerade_bahn');
+  }
+
+  // 22. speed_schlangenlinie (mind. 3 Stufen, durchgängig abwechselnde Parität von Anfang bis Ende)
+  if (hasFullAlternatingParity(patternDiffs, 3)) {
+    earnedSet.add('speed_schlangenlinie');
+  }
+
+  // 23. speed_turbo_achterbahnspeed (mind. 3 Stufen, wiederholte Richtungswechsel >= 3 über den Rundenverlauf)
+  if (hasTurboRollercoasterPattern(patternDiffs, 3, 3)) {
+    earnedSet.add('speed_turbo_achterbahnspeed');
+  }
+
+  // 24. speed_fuenfer_takt (alle Abstände durch 5 teilbar, inkl. 0)
+  if (areAllDivisibleBy5(patternDiffs, 2)) {
+    earnedSet.add('speed_fuenfer_takt');
+  }
+
+  // 25. speed_doppel_null (zwei aufeinanderfolgende 0g-Treffer innerhalb einer Speed-Runde)
+  if (hasConsecutiveDoubleZero(patternDiffs)) {
+    earnedSet.add('speed_doppel_null');
+  }
+
+  const cleanPlayerName = String(playerName || '').trim().toLowerCase();
   const brandNew: Achievement[] = [];
   earnedSet.forEach(id => {
     const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(a => a.id === id);
     if (!def) return;
-    const alreadyEarned = previouslyEarned.some(p => p.id === id && p.earnedBy?.includes(playerName));
+    const alreadyEarned = previouslyEarned.some(
+      p => p.id === id && p.earnedBy?.some(eb => String(eb || '').trim().toLowerCase() === cleanPlayerName)
+    );
     if (!alreadyEarned) {
       brandNew.push({
         id: def.id,

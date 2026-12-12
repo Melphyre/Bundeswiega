@@ -14,6 +14,7 @@ import {
 } from '../services/achievementAdminService';
 import { BRAND_COLOR } from '../constants';
 import { AchievementIcon } from './KartIcon';
+import AchievementBadge from './AchievementBadge';
 
 interface AdminAchievementsModalProps {
   isOpen: boolean;
@@ -409,8 +410,13 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
                           {/* Icon & Name */}
                           <td className="p-3.5 pl-4">
                             <div className="flex items-center space-x-2.5">
-                              <span className="text-2xl flex-shrink-0 w-8 text-center flex items-center justify-center">
-                                <AchievementIcon icon={ach.icon} kartClassName="w-7 h-7 inline-block" />
+                              <span className="flex-shrink-0 flex items-center justify-center">
+                                <AchievementBadge
+                                  achievementId={ach.id}
+                                  rarity={ach.rarity}
+                                  className="w-10 h-10"
+                                  fallbackEmoji={ach.icon}
+                                />
                               </span>
                               <div className="min-w-0">
                                 <div className="font-black text-sm flex items-center space-x-1.5">
@@ -499,8 +505,13 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center space-x-2.5">
-                          <span className="text-3xl flex items-center justify-center">
-                            <AchievementIcon icon={ach.icon} kartClassName="w-8 h-8 inline-block" />
+                          <span className="flex items-center justify-center shrink-0">
+                            <AchievementBadge
+                              achievementId={ach.id}
+                              rarity={ach.rarity}
+                              className="w-11 h-11"
+                              fallbackEmoji={ach.icon}
+                            />
                           </span>
                           <div>
                             <div className="font-black text-base flex items-center space-x-2">
@@ -582,8 +593,13 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
             {/* Edit Header */}
             <div className="p-5 border-b border-gray-500/20 flex items-center justify-between bg-black/10 dark:bg-white/5 flex-shrink-0">
               <div className="flex items-center space-x-3">
-                <span className="text-3xl flex items-center justify-center">
-                  <AchievementIcon icon={editForm.icon || '🏆'} kartClassName="w-8 h-8 inline-block" />
+                <span className="flex items-center justify-center shrink-0">
+                  <AchievementBadge
+                    achievementId={editingAchievement.id}
+                    rarity={editForm.rarity}
+                    className="w-11 h-11"
+                    fallbackEmoji={editForm.icon || '🏆'}
+                  />
                 </span>
                 <div>
                   <h4 className="font-black text-base md:text-lg text-amber-400">
@@ -732,8 +748,13 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
               <div className={`p-3.5 rounded-2xl border ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-gray-100 border-gray-200'} space-y-1.5`}>
                 <div className="text-[10px] font-bold uppercase opacity-60 tracking-wider">Vorschau im Spielerprofil:</div>
                 <div className="flex items-center space-x-3">
-                  <span className="text-2xl flex items-center justify-center">
-                    <AchievementIcon icon={editForm.icon || '🏆'} kartClassName="w-7 h-7 inline-block" />
+                  <span className="flex items-center justify-center shrink-0">
+                    <AchievementBadge
+                      achievementId={editingAchievement.id}
+                      rarity={editForm.rarity}
+                      className="w-11 h-11"
+                      fallbackEmoji={editForm.icon || '🏆'}
+                    />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center space-x-2">

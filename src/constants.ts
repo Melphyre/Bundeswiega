@@ -1,6 +1,7 @@
 import { Player, ParsedRecord } from '../types';
 import { TOGETHER_ACHIEVEMENT_IDS } from '../utils';
-export { MASTER_ACHIEVEMENTS_DEFINITIONS } from './achievementsData';
+import { MASTER_ACHIEVEMENTS_DEFINITIONS } from './achievementsData';
+export { MASTER_ACHIEVEMENTS_DEFINITIONS };
 export * from './constants/titlesConfig';
 export { DEFAULT_AVATAR_URL, getAvatarUrl, handleAvatarError } from './supabaseClient';
 
@@ -413,11 +414,12 @@ export const parseRecords = (data: any[][]): ParsedRecord[] => {
               ? a.earnedTogether
               : (TOGETHER_ACHIEVEMENT_IDS.includes(a.id) ? true : undefined);
 
+            const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.id);
             return {
               id: String(a.id || ''),
-              title: String(a.title || ''),
-              icon: String(a.icon || ''),
-              rarity: String(a.rarity || 'common'),
+              title: String(mDef?.title || a.title || ''),
+              icon: String(mDef?.icon || a.icon || ''),
+              rarity: String(mDef?.rarity || a.rarity || 'common'),
               earnedBy: Array.isArray(a.earnedBy) && a.earnedBy.length > 0 ? a.earnedBy.map(String) : [String(playerName)],
               ...(isTogether ? { earnedTogether: true } : {})
             };

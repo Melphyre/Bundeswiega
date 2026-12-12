@@ -44,7 +44,7 @@ import {
 import PlayerBadges from './src/components/PlayerBadges';
 import ExpandableDates from './src/components/ExpandableDates';
 import VerticalText from './src/components/VerticalText';
-import { AchievementIcon } from './src/components/KartIcon';
+import AchievementBadge from './src/components/AchievementBadge';
 import { PlayerUserIcon, ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './src/components/MetricIcons';
 import GameTable from './src/components/GameTable';
 
@@ -6898,14 +6898,17 @@ const App: React.FC = () => {
                   }
                   return false;
                 })
-                .map(a => ({
-                  id: a.achievement_id,
-                  title: a.title,
-                  icon: a.icon,
-                  rarity: a.rarity,
-                  earnedBy: a.player_name ? [a.player_name] : [],
-                  earnedTogether: a.earned_together
-                }));
+                .map(a => {
+                  const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id);
+                  return {
+                    id: a.achievement_id,
+                    title: mDef?.title || a.title,
+                    icon: mDef?.icon || a.icon,
+                    rarity: mDef?.rarity || a.rarity,
+                    earnedBy: a.player_name ? [a.player_name] : [],
+                    earnedTogether: a.earned_together
+                  };
+                });
 
               const avgVal = Number(r.avg) || 0;
               const schnaepseVal = Number(r.schnaepse !== undefined && r.schnaepse !== null
@@ -9600,8 +9603,14 @@ const App: React.FC = () => {
 
                   return (
                     <div key={`${ach.id}-${ach.roundNumber ?? 'single'}-${idx}`} className={`p-4 rounded-2xl border flex items-start space-x-4 ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
-                      <div className="text-4xl p-2 rounded-xl bg-black/10 flex items-center justify-center min-w-[56px]">
-                        <AchievementIcon icon={ach.icon} kartClassName="w-10 h-10 inline-block" />
+                      <div className="flex items-center justify-center shrink-0">
+                        <AchievementBadge
+                          achievementId={ach.id}
+                          rarity={ach.rarity}
+                          isNew={newlyEarnedAchievements.length > 0}
+                          className="w-14 h-14"
+                          fallbackEmoji={ach.icon}
+                        />
                       </div>
                       <div className="flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -10270,15 +10279,15 @@ const App: React.FC = () => {
                     // Player stats (case-insensitiv aggregiert)
                     const playerCountsByLower: Record<string, { displayName: string; count: number }> = {};
                     const playerUniqueAchSets: Record<string, { displayName: string; achIds: Set<string> }> = {};
-                    let mostFrequentAch: { title: string; icon: string; count: number } | null = null;
+                    let mostFrequentAch: { id: string; title: string; icon: string; rarity: string; count: number } | null = null;
                     let maxAchCount = 0;
-                    let mostPlayersAch: { title: string; icon: string; uniqueCount: number; totalCount: number } | null = null;
+                    let mostPlayersAch: { id: string; title: string; icon: string; rarity: string; uniqueCount: number; totalCount: number } | null = null;
 
                     unlockedGroups.forEach(g => {
                       const countForThisAch = g.awards.length;
                       if (countForThisAch > maxAchCount) {
                         maxAchCount = countForThisAch;
-                        mostFrequentAch = { title: g.title, icon: g.icon, count: countForThisAch };
+                        mostFrequentAch = { id: g.id, title: g.title, icon: g.icon, rarity: g.rarity, count: countForThisAch };
                       }
 
                       const uniquePlayersForAch = new Set<string>();
@@ -10310,8 +10319,10 @@ const App: React.FC = () => {
                         )
                       ) {
                         mostPlayersAch = {
+                          id: g.id,
                           title: g.title,
                           icon: g.icon,
+                          rarity: g.rarity,
                           uniqueCount,
                           totalCount: countForThisAch
                         };
@@ -10408,7 +10419,12 @@ const App: React.FC = () => {
                             <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
                               {mostFrequentAch ? (
                                 <span className="inline-flex items-center justify-center gap-1.5">
-                                  <AchievementIcon icon={mostFrequentAch.icon} kartClassName="w-6 h-6 inline-block" />
+                                  <AchievementBadge
+                                    achievementId={mostFrequentAch.id}
+                                    rarity={mostFrequentAch.rarity}
+                                    className="w-7 h-7"
+                                    fallbackEmoji={mostFrequentAch.icon}
+                                  />
                                   <span>{mostFrequentAch.title}</span>
                                   <span className="text-xs opacity-70">({mostFrequentAch.count}x)</span>
                                 </span>
@@ -10426,7 +10442,12 @@ const App: React.FC = () => {
                             <div className="text-xl font-black truncate" style={{ color: BRAND_COLOR }}>
                               {mostPlayersAch ? (
                                 <span className="inline-flex items-center justify-center gap-1.5">
-                                  <AchievementIcon icon={mostPlayersAch.icon} kartClassName="w-6 h-6 inline-block" />
+                                  <AchievementBadge
+                                    achievementId={mostPlayersAch.id}
+                                    rarity={mostPlayersAch.rarity}
+                                    className="w-7 h-7"
+                                    fallbackEmoji={mostPlayersAch.icon}
+                                  />
                                   <span>{mostPlayersAch.title}</span>
                                   <span className="text-xs opacity-70">({mostPlayersAch.uniqueCount} Spieler)</span>
                                 </span>
@@ -10504,8 +10525,13 @@ const App: React.FC = () => {
                                   <div>
                                     {/* Header Info */}
                                     <div className="flex items-start space-x-3">
-                                      <div className="text-3xl p-3 rounded-2xl bg-black/10 dark:bg-white/10 flex items-center justify-center min-w-[52px] h-[52px] shrink-0 group-hover:scale-105 transition-transform">
-                                        <AchievementIcon icon={ach.icon} kartClassName="w-8 h-8 inline-block" />
+                                      <div className="flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                                        <AchievementBadge
+                                          achievementId={ach.id}
+                                          rarity={ach.rarity}
+                                          className="w-[52px] h-[52px]"
+                                          fallbackEmoji={ach.icon}
+                                        />
                                       </div>
                                       <div className="flex-1 min-w-0">
                                         <div className="flex items-center justify-between gap-2 flex-wrap">

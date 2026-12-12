@@ -10,7 +10,7 @@ import { PlayerLevelBadge } from './PlayerLevelBadge';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import { Friend, ParsedRecord } from '../../types';
 import { MASTER_ACHIEVEMENTS_DEFINITIONS } from '../achievementsData';
-import { AchievementIcon } from './KartIcon';
+import AchievementBadge from './AchievementBadge';
 import { groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
 
 export type GameModeContextTab = 'Standard' | 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen';
@@ -1412,8 +1412,13 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                           }`}
                         >
                           <div className="flex items-start space-x-2.5">
-                            <div className="text-2xl p-2 rounded-xl bg-black/10 dark:bg-white/10 flex items-center justify-center min-w-[40px] h-[40px] shrink-0">
-                              <AchievementIcon icon={ach.icon} kartClassName="w-6 h-6 inline-block" />
+                            <div className="flex items-center justify-center shrink-0">
+                              <AchievementBadge
+                                achievementId={ach.id}
+                                rarity={ach.rarity}
+                                className="w-11 h-11"
+                                fallbackEmoji={ach.icon}
+                              />
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between gap-1 flex-wrap">

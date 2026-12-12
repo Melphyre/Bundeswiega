@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../supabaseClient';
 import { BRAND_COLOR, matchesGameMode, normalizeGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS } from '../constants';
-import { AchievementIcon } from './KartIcon';
+import AchievementBadge from './AchievementBadge';
 import { getUnlockedTitles, PLAYER_TITLES, extractProfileStats } from '../constants/titlesConfig';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
@@ -1297,6 +1297,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const map = new Map<string, {
       key: string;
       icon: string;
+      rarity: string;
       title: string;
       description: string;
       count: number;
@@ -1316,6 +1317,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         entry = {
           key: groupKey,
           icon: def?.icon || ach.icon || '🏆',
+          rarity: def?.rarity || ach.rarity || 'common',
           title: def?.title || ach.title || 'Badge',
           description: def?.description || ach.description || '',
           count: 0,
@@ -1332,6 +1334,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       .map(item => ({
         key: item.key,
         icon: item.icon,
+        rarity: item.rarity,
         title: item.title,
         description: item.description,
         count: item.count,
@@ -2552,8 +2555,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           key={badge.key}
                           className={`p-3 rounded-xl border flex items-start space-x-3 ${darkMode ? 'bg-slate-800/80 border-slate-700' : 'bg-gray-50 border-gray-200'}`}
                         >
-                          <div className="text-2xl shrink-0 mt-0.5 flex items-center justify-center">
-                            <AchievementIcon icon={badge.icon} kartClassName="w-7 h-7 inline-block" />
+                          <div className="shrink-0 mt-0.5 flex items-center justify-center">
+                            <AchievementBadge
+                              achievementId={badge.key}
+                              rarity={badge.rarity}
+                              className="w-11 h-11"
+                              fallbackEmoji={badge.icon}
+                            />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">

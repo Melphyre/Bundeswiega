@@ -3,6 +3,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
+import { ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './MetricIcons';
 
 export interface LeaderboardStats {
   schnaepse?: number | string | null;
@@ -88,6 +89,7 @@ export const LeaderboardStatRow: React.FC<LeaderboardStatRowProps> = ({
       {resolvedTab === 'avg' && (
         <>
           <div className="flex items-center gap-1.5 shrink-0">
+            <AverageDiameterIcon className="w-3.5 h-3.5 shrink-0 text-teal-500 dark:text-teal-400" />
             <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>
               <span className="hidden sm:inline">Durchschnittlicher Abstand:</span>
               <span className="sm:hidden">Ø Abstand:</span>
@@ -114,6 +116,7 @@ export const LeaderboardStatRow: React.FC<LeaderboardStatRowProps> = ({
       {resolvedTab === 'schnapps' && (
         <>
           <div className="flex items-center gap-1.5 shrink-0">
+            <ShotGlassIcon className="w-3.5 h-3.5 shrink-0" />
             <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>Schnäpse:</span>
             <span className="font-bold text-teal-500 dark:text-teal-400 text-xs sm:text-sm">{stats.schnaepse}</span>
           </div>
@@ -137,6 +140,7 @@ export const LeaderboardStatRow: React.FC<LeaderboardStatRowProps> = ({
       {resolvedTab === 'total' && (
         <>
           <div className="flex items-center gap-1.5 shrink-0">
+            <TotalSigmaIcon className="w-3.5 h-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
             <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>Total:</span>
             <span className="font-bold text-amber-500 dark:text-amber-400 text-xs sm:text-sm">{stats.total}</span>
           </div>
@@ -167,6 +171,7 @@ export const LeaderboardStatRow: React.FC<LeaderboardStatRowProps> = ({
           )}
           {stats.avg !== undefined && stats.avg !== null && (
             <div className="flex items-center gap-1 shrink-0">
+              <AverageDiameterIcon className="w-3.5 h-3.5 shrink-0 text-slate-400" />
               <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>
                 <span className="hidden sm:inline">Durchschnittlicher Abstand:</span>
                 <span className="sm:hidden">Ø Abstand:</span>
@@ -202,12 +207,14 @@ export const LeaderboardStatRow: React.FC<LeaderboardStatRowProps> = ({
         <>
           {stats.schnaepse !== undefined && stats.schnaepse !== null && (
             <div className="flex items-center gap-1 shrink-0">
+              <ShotGlassIcon className="w-3.5 h-3.5 shrink-0" />
               <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>Schnäpse:</span>
               <span className="font-semibold text-teal-500 dark:text-teal-400">{stats.schnaepse}</span>
             </div>
           )}
           {stats.avg !== undefined && stats.avg !== null && (
             <div className="flex items-center gap-1 shrink-0">
+              <AverageDiameterIcon className="w-3.5 h-3.5 shrink-0 text-slate-400" />
               <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>
                 <span className="hidden sm:inline">Durchschnittlicher Abstand:</span>
                 <span className="sm:hidden">Ø Abstand:</span>
@@ -217,6 +224,7 @@ export const LeaderboardStatRow: React.FC<LeaderboardStatRowProps> = ({
           )}
           {stats.total !== undefined && stats.total !== null && (
             <div className="flex items-center gap-1 shrink-0">
+              <TotalSigmaIcon className="w-3.5 h-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
               <span className={darkMode ? 'text-slate-400' : 'text-slate-500'}>Total:</span>
               <span className="font-semibold text-amber-500 dark:text-amber-400">{stats.total}</span>
             </div>

@@ -1352,7 +1352,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
       <div className="fixed inset-0 z-[700] flex items-center justify-center p-3 md:p-6 animate-in fade-in">
         <div
           className={`rounded-3xl max-w-3xl w-full shadow-2xl flex flex-col max-h-[92dvh] border-2 ${

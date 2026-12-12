@@ -83,6 +83,7 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   six_seven: { category: 'special', condition: 'any_round(weight == 67g)' },
   four_twenty: { category: 'special', condition: 'any_round(weight == 420g)' },
   sixty_nine: { category: 'special', condition: 'any_round(weight == 69g)' },
+  standard_robin_hood: { category: 'special', condition: '!isFinal && dist == 0g && exists_other(weight == my.weight)' },
 
   // --- Verlaufs-Achievements ---
   rising_star: { category: 'progress', condition: 'strictly_decreasing(dist) && rounds >= 2' },
@@ -104,11 +105,15 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   standard_blitz: { category: 'progress', condition: 'round >= 2 && only_climber_in_round(climbers.length == 1 && myRank < prevRank)' },
   standard_pilz: { category: 'progress', condition: 'round >= 2 && prevRank - currRank >= 2' },
   standard_bullet_bill: { category: 'progress', condition: 'round >= 2 && prevRank >= 4 && currRank == 1' },
+  standard_drei_gruene_panzer: { category: 'progress', condition: 'round >= 2 && players >= 3 && currRank == prevRank && currRank > 1 && currRank < lastRank && aboveChanged && belowChanged' },
 
   // --- Ergebnis-Achievements ---
   lucky_loser: { category: 'result', condition: 'end_of_game && schnaepse == max(schnaepse) && official_total_score == min(official_total_score)' },
   comeback: { category: 'result', condition: 'end_of_game && rank_after_round_1 == last && official_final_rank == 1' },
   equilibrium: { category: 'result', condition: 'all_players_all_rounds(dist < 5.0g)' },
+  standard_11_meter: { category: 'result', condition: 'end_of_game && !isDisqualified && exists_other(other.avg == my.avg && other.schnaepse != my.schnaepse)' },
+  standard_golden_goal: { category: 'result', condition: 'end_of_game && !isDisqualified && exists_other(other.avg == my.avg && other.schnaepse == my.schnaepse)' },
+  standard_ballkuenstler: { category: 'result', condition: 'end_of_game && !isDisqualified && exists_other(other.total == my.total && other.avg != my.avg && other.schnaepse != my.schnaepse)' },
 
   // --- Ansage-Achievements ---
   prophet: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 0g' },
@@ -116,6 +121,15 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   calculator: { category: 'announcement', condition: 'isFinal && abs(weight - individualTarget) == 0g' },
   thirsty: { category: 'announcement', condition: 'any_round(weight < target - 20g)' },
   guzzler: { category: 'announcement', condition: 'all_rounds(weight < target)' },
+  standard_old_reliable: { category: 'announcement', condition: 'is_announcer && !isFinal && targetWeight == 480g (max 1x per game)' },
+  standard_netz: { category: 'announcement', condition: 'round == 1 && is_announcer && !isFinal && dist >= maxDistInRound' },
+  standard_aufschlag_ass: { category: 'announcement', condition: 'round == 1 && is_announcer && !isFinal && dist <= minDistInRound' },
+  standard_bogey: { category: 'announcement', condition: 'round >= 2 && is_announcer && !isFinal && dist >= maxDistInRound' },
+  standard_double_bogey: { category: 'announcement', condition: 'every 2x standard_bogey in the same game' },
+  standard_par: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 5g' },
+  standard_birdie: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 3g' },
+  standard_albatross: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 1g' },
+  standard_hole_in_one: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 0g && (isSchnappszahl(target) || target % 100 == 0)' },
 
   // --- Speedwiegen Achievements ---
   speed_blitzpraezise: { category: 'speed', condition: 'speed: avg_dist < 3.0g && total_time < 90s' },

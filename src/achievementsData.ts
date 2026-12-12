@@ -84,6 +84,22 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'standard_blitz', title: 'Blitz', description: 'Als einziger Spieler der gesamten Partie in dieser Runde im Rang aufgestiegen', icon: '⚡', rarity: 'uncommon' },
   { id: 'standard_pilz', title: 'Pilz', description: 'Innerhalb einer einzigen Runde um mindestens 2 Plätze im Rang aufgestiegen', icon: '🍄', rarity: 'common' },
   { id: 'standard_bullet_bill', title: 'Bullet Bill', description: 'Innerhalb einer einzigen Runde von Platz 4 oder schlechter direkt auf Platz 1 vorgerückt', icon: '🚀', rarity: 'legendary' },
+  { id: 'standard_drei_gruene_panzer', title: 'Drei grüne Panzer', description: 'Behalte deinen Rang, während der Spieler direkt vor dir und direkt hinter dir wechselt.', icon: '🐢', rarity: 'rare' },
+
+  // Neue Standardspiel-Achievements (Ergebnis, Ansage & Spezial)
+  { id: 'standard_11_meter', title: '11 Meter', description: 'Beende das Spiel mit exakt demselben Durchschnitt wie ein anderer Spieler (bei unterschiedlichen Schnäpsen).', icon: '⚽', rarity: 'epic' },
+  { id: 'standard_golden_goal', title: 'Golden Goal', description: 'Beende das Spiel mit exakt demselben Durchschnitt und derselben Anzahl an Schnäpsen wie ein anderer Spieler.', icon: '🥅', rarity: 'legendary' },
+  { id: 'standard_ballkuenstler', title: 'Ballkünstler', description: 'Erreiche am Spielende exakt dasselbe Total wie ein anderer Spieler, aber mit unterschiedlichem Durchschnitt und unterschiedlichen Schnäpsen.', icon: '🤹', rarity: 'legendary' },
+  { id: 'standard_old_reliable', title: 'Old Reliable', description: 'Sage 480 g als Zielgewicht an.', icon: '⚓', rarity: 'common' },
+  { id: 'standard_robin_hood', title: 'Robin Hood', description: 'Lande in derselben Runde einen Volltreffer und werde gleichzeitig Wiegezwilling.', icon: '🏹', rarity: 'epic' },
+  { id: 'standard_netz', title: 'Netz', description: 'Sage in der ersten Runde das Zielgewicht an und liege am weitesten daneben.', icon: '🕸️', rarity: 'uncommon' },
+  { id: 'standard_aufschlag_ass', title: 'Aufschlag-Ass', description: 'Sage in der ersten Runde das Zielgewicht an und sei am nächsten dran.', icon: '🎾', rarity: 'uncommon' },
+  { id: 'standard_bogey', title: 'Bogey', description: 'Sage ab Runde 2 das Zielgewicht an und liege am weitesten daneben.', icon: '⛳', rarity: 'common' },
+  { id: 'standard_double_bogey', title: 'Double Bogey', description: 'Erhalte zwei „Bogey“-Achievements innerhalb eines Spiels.', icon: '🏌️', rarity: 'uncommon' },
+  { id: 'standard_par', title: 'Par', description: 'Sage das Zielgewicht an und liege exakt 5 g daneben.', icon: '5️⃣', rarity: 'uncommon' },
+  { id: 'standard_birdie', title: 'Birdie', description: 'Sage das Zielgewicht an und liege exakt 3 g daneben.', icon: '🐤', rarity: 'uncommon' },
+  { id: 'standard_albatross', title: 'Albatross', description: 'Sage das Zielgewicht an und liege exakt 1 g daneben.', icon: '🦅', rarity: 'rare' },
+  { id: 'standard_hole_in_one', title: 'Hole in One', description: 'Sage eine Schnapszahl oder glatte Hunderterzahl an und lande einen Volltreffer.', icon: '🕳️', rarity: 'epic' },
 
   // Speedwiegen Achievements
   { id: 'speed_blitzpraezise', title: 'Blitzpräzise', description: 'Unter 3g Durchschnitt UND unter 90 Sekunden Gesamtzeit', icon: '⚡', rarity: 'epic' },
@@ -270,6 +286,23 @@ export function hasFirstStageZero(dists: number[]): boolean {
   return toExactIntDistance(dists[0]) === 0;
 }
 
+export function isSchnappszahlOrSmoothHundred(val: number): boolean {
+  if (typeof val !== 'number' || !Number.isFinite(val) || !Number.isInteger(val) || val <= 0) {
+    return false;
+  }
+  if (val >= 100 && val % 100 === 0) {
+    return true;
+  }
+  if (SPECIAL_NUMBERS.includes(val)) {
+    return true;
+  }
+  if (val >= 11) {
+    const str = String(val);
+    return str.length >= 2 && str.split('').every(ch => ch === str[0]);
+  }
+  return false;
+}
+
 export const MULTI_TRIGGER_PER_GAME_ACHIEVEMENT_IDS = [
   'standard_blauer_panzer',
   'standard_roter_panzer',
@@ -278,7 +311,15 @@ export const MULTI_TRIGGER_PER_GAME_ACHIEVEMENT_IDS = [
   'standard_power_stern',
   'standard_blitz',
   'standard_pilz',
-  'standard_bullet_bill'
+  'standard_bullet_bill',
+  'standard_drei_gruene_panzer',
+  'standard_robin_hood',
+  'standard_bogey',
+  'standard_double_bogey',
+  'standard_par',
+  'standard_birdie',
+  'standard_albatross',
+  'standard_hole_in_one'
 ];
 
 export const ACHIEVEMENT_ROUND_OFFSET_MS = 6 * 60 * 1000; // Mindestens 6 Minuten Abstand für Supabase-Dublettenschutz
@@ -291,17 +332,26 @@ export function computeStandardRanksPerRound(
   playerIds: string[];
   ranksPerRound: number[][];
   rankMapsPerRound: Array<Record<string, number>>;
+  sortedPlayerIdsPerRound: string[][];
   disqualifiedMapsPerRound: Array<Record<string, boolean>>;
   participatedMapsPerRound: Array<Record<string, boolean>>;
 } {
   const playerIds = players.map(p => p.id);
   const ranksPerRound: number[][] = [];
   const rankMapsPerRound: Array<Record<string, number>> = [];
+  const sortedPlayerIdsPerRound: string[][] = [];
   const disqualifiedMapsPerRound: Array<Record<string, boolean>> = [];
   const participatedMapsPerRound: Array<Record<string, boolean>> = [];
 
   if (!players.length || !completedRounds.length) {
-    return { playerIds, ranksPerRound, rankMapsPerRound, disqualifiedMapsPerRound, participatedMapsPerRound };
+    return {
+      playerIds,
+      ranksPerRound,
+      rankMapsPerRound,
+      sortedPlayerIdsPerRound,
+      disqualifiedMapsPerRound,
+      participatedMapsPerRound
+    };
   }
 
   const schnaepseById: Record<string, number> = {};
@@ -369,11 +419,19 @@ export function computeStandardRanksPerRound(
 
     ranksPerRound.push(playerIds.map(pid => rankMap[pid] ?? players.length));
     rankMapsPerRound.push(rankMap);
+    sortedPlayerIdsPerRound.push(ranked.map(item => item.id));
     disqualifiedMapsPerRound.push({ ...disqById });
     participatedMapsPerRound.push(participatedThisRound);
   }
 
-  return { playerIds, ranksPerRound, rankMapsPerRound, disqualifiedMapsPerRound, participatedMapsPerRound };
+  return {
+    playerIds,
+    ranksPerRound,
+    rankMapsPerRound,
+    sortedPlayerIdsPerRound,
+    disqualifiedMapsPerRound,
+    participatedMapsPerRound
+  };
 }
 
 export const checkAchievements = (
@@ -605,23 +663,42 @@ export const checkAchievements = (
       achievementMap.thirsty.earnedBy.add(p.name);
     }
 
-    completedRounds.forEach(r => {
+    completedRounds.forEach((r, rIdx) => {
       if (r.announcingPlayerId === p.id) {
         // RÜCKWÄRTSKOMPATIBILITÄT / FINALE AUSSCHLIESSEN:
-        // Hellseher (prophet) und Stratege (strategist) werden im Finale nicht vergeben.
+        // Hellseher (prophet), Stratege (strategist) sowie Ansage-Achievements werden im Finale nicht vergeben.
         if (r.isFinal) return;
 
+        // Old Reliable: 480g als Zielgewicht angesagt (max. 1x pro Spieler und Spiel)
+        if (r.targetWeight === 480) {
+          achievementMap.standard_old_reliable.earnedBy.add(p.name);
+        }
+
         const pWeight = r.results[p.id];
-        const pTarget = (r.isFinal && r.individualTargets) ? r.individualTargets[p.id] : r.targetWeight;
+        const pTarget = r.targetWeight;
         if (pWeight !== undefined && Math.abs(pWeight - pTarget) === 0) {
           achievementMap.prophet.earnedBy.add(p.name);
+        }
+
+        // Runde-1-Ansage-Achievements: Netz (am weitesten daneben) & Aufschlag-Ass (am nächsten dran)
+        if (rIdx === 0 && pWeight !== undefined) {
+          const pDataRound1 = pData.find(d => d.roundIndex === 0);
+          const round1Participants = players.filter(pl => r.results[pl.id] !== undefined);
+          if (pDataRound1 && round1Participants.length >= 2) {
+            if (pDataRound1.isMaxDistInRound) {
+              achievementMap.standard_netz.earnedBy.add(p.name);
+            }
+            if (pDataRound1.isMinDistInRound) {
+              achievementMap.standard_aufschlag_ass.earnedBy.add(p.name);
+            }
+          }
         }
 
         const someoneElseExactHit = players.some(other => {
           if (other.id === p.id) return false;
           const ow = r.results[other.id];
           if (ow === undefined) return false;
-          const ot = (r.isFinal && r.individualTargets) ? r.individualTargets[other.id] : r.targetWeight;
+          const ot = r.targetWeight;
           return Math.abs(ow - ot) === 0;
         });
 
@@ -911,6 +988,47 @@ export const checkAchievements = (
         achievementMap.equilibrium.earnedBy.add(p.name);
       });
     }
+
+    // 11 Meter, Golden Goal & Ballkünstler (nur nicht-disqualifizierte Spieler mit mind. 1 Runde, einmalig am Spielende)
+    const eligibleEndPlayers = nonDisqualifiedPlayers
+      .filter(p => (playerRoundData[p.id] || []).length > 0)
+      .map(p => {
+        const avgRounded = Number(getOfficialAvg(p.id).toFixed(2));
+        const schnaepse = Number(p.schnaepse) || 0;
+        const totalRounded = Number((avgRounded + schnaepse).toFixed(2));
+        return {
+          id: p.id,
+          name: p.name,
+          avgRounded,
+          schnaepse,
+          totalRounded
+        };
+      });
+
+    if (eligibleEndPlayers.length >= 2) {
+      eligibleEndPlayers.forEach(pA => {
+        // 11 Meter: gleicher Durchschnitt (2 Nachkommastellen) wie ein anderer Spieler, aber unterschiedliche Schnäpse
+        if (eligibleEndPlayers.some(pB => pB.id !== pA.id && pB.avgRounded === pA.avgRounded && pB.schnaepse !== pA.schnaepse)) {
+          achievementMap.standard_11_meter.earnedBy.add(pA.name);
+        }
+        // Golden Goal: gleicher Durchschnitt (2 Nachkommastellen) UND gleiche Schnäpse wie ein anderer Spieler
+        if (eligibleEndPlayers.some(pB => pB.id !== pA.id && pB.avgRounded === pA.avgRounded && pB.schnaepse === pA.schnaepse)) {
+          achievementMap.standard_golden_goal.earnedBy.add(pA.name);
+        }
+        // Ballkünstler: gleiches Total (2 Nachkommastellen), aber unterschiedlicher Durchschnitt UND unterschiedliche Schnäpse
+        if (
+          eligibleEndPlayers.some(
+            pB =>
+              pB.id !== pA.id &&
+              pB.totalRounded === pA.totalRounded &&
+              pB.avgRounded !== pA.avgRounded &&
+              pB.schnaepse !== pA.schnaepse
+          )
+        ) {
+          achievementMap.standard_ballkuenstler.earnedBy.add(pA.name);
+        }
+      });
+    }
   }
 
   const newlyUnlockedAchievements: Achievement[] = [];
@@ -947,9 +1065,128 @@ export const checkAchievements = (
     }
   });
 
+  const anchorBaseMs = typeof baseTimestampMs === 'number' && Number.isFinite(baseTimestampMs)
+    ? baseTimestampMs
+    : Date.now();
+
+  const addMultiTriggerForRound = (achId: string, roundNumber: number, playerNames: string[]) => {
+    if (playerNames.length === 0) return;
+    const def = achievementMap[achId];
+    if (!def) return;
+
+    const alreadyEarnedThisRound = new Set<string>();
+    previouslyEarned.forEach(prev => {
+      if (prev.id === achId && prev.roundNumber === roundNumber && prev.earnedBy) {
+        prev.earnedBy.forEach(name => {
+          const clean = String(name || '').trim().toLowerCase();
+          if (clean) alreadyEarnedThisRound.add(clean);
+        });
+      }
+    });
+
+    const brandNewNames = Array.from(new Set(playerNames)).filter(
+      name => !alreadyEarnedThisRound.has(String(name || '').trim().toLowerCase())
+    );
+
+    if (brandNewNames.length > 0) {
+      const createdAt = new Date(anchorBaseMs + (roundNumber - 1) * ACHIEVEMENT_ROUND_OFFSET_MS).toISOString();
+      newlyUnlockedAchievements.push({
+        id: def.id,
+        title: def.title,
+        description: def.description,
+        icon: def.icon,
+        rarity: def.rarity,
+        earnedBy: brandNewNames,
+        roundNumber,
+        createdAt
+      });
+    }
+  };
+
+  // --- Runden- & Ansage-Achievements (mehrfach pro Spiel über Runden auslösbar, ab Runde 1 bzw. Runde 2) ---
+  const bogeyCountByPlayerId: Record<string, number> = {};
+  const computedRanksForRounds = computeStandardRanksPerRound(players, completedRounds, tournamentMode);
+
+  completedRounds.forEach((r, rIdx) => {
+    if (r.isFinal) return;
+    const roundNumber = rIdx + 1;
+    const activeIdsInRound = players
+      .filter(p => r.results && r.results[p.id] !== undefined)
+      .map(p => p.id);
+
+    if (activeIdsInRound.length === 0) return;
+
+    const distByPid: Record<string, number> = {};
+    activeIdsInRound.forEach(pid => {
+      distByPid[pid] = Math.abs(r.results[pid] - r.targetWeight);
+    });
+    const maxDistInRound = Math.max(...Object.values(distByPid));
+
+    const robinHoodNames: string[] = [];
+    const bogeyNames: string[] = [];
+    const doubleBogeyNames: string[] = [];
+    const parNames: string[] = [];
+    const birdieNames: string[] = [];
+    const albatrossNames: string[] = [];
+    const holeInOneNames: string[] = [];
+
+    // Robin Hood: in derselben Runde Volltreffer (0g) UND gleichzeitig Wiegezwilling (gleiches Gewicht/Abstand wie ein anderer Spieler)
+    players.forEach(p => {
+      const w = r.results[p.id];
+      if (typeof w !== 'number' || Number.isNaN(w)) return;
+      const dist = Math.abs(w - r.targetWeight);
+      if (dist !== 0) return;
+      const hasTwinInRound = players.some(other => {
+        if (other.id === p.id) return false;
+        const otherW = r.results[other.id];
+        return typeof otherW === 'number' && !Number.isNaN(otherW) && otherW === w;
+      });
+      if (hasTwinInRound) {
+        robinHoodNames.push(p.name);
+      }
+    });
+
+    // Ansage-Achievements für den Ansager dieser regulären Runde
+    if (r.announcingPlayerId) {
+      const announcer = players.find(p => p.id === r.announcingPlayerId);
+      const aWeight = announcer ? r.results[announcer.id] : undefined;
+      if (announcer && typeof aWeight === 'number' && !Number.isNaN(aWeight)) {
+        const aDist = Math.abs(aWeight - r.targetWeight);
+        const exactIntDist = toExactIntDistance(aDist);
+
+        // Bogey & Double Bogey (ab Runde 2, Gleichstand beim weitesten Abstand zählt)
+        if (rIdx >= 1 && activeIdsInRound.length >= 2 && aDist >= maxDistInRound) {
+          bogeyNames.push(announcer.name);
+          bogeyCountByPlayerId[announcer.id] = (bogeyCountByPlayerId[announcer.id] || 0) + 1;
+          if (bogeyCountByPlayerId[announcer.id] % 2 === 0) {
+            doubleBogeyNames.push(announcer.name);
+          }
+        }
+
+        // Par (exakt 5g), Birdie (exakt 3g), Albatross (exakt 1g)
+        if (exactIntDist === 5) parNames.push(announcer.name);
+        if (exactIntDist === 3) birdieNames.push(announcer.name);
+        if (exactIntDist === 1) albatrossNames.push(announcer.name);
+
+        // Hole in One: Schnapszahl oder glatte Hunderterzahl angesagt und Volltreffer (0g)
+        if (exactIntDist === 0 && isSchnappszahlOrSmoothHundred(r.targetWeight)) {
+          holeInOneNames.push(announcer.name);
+        }
+      }
+    }
+
+    addMultiTriggerForRound('standard_robin_hood', roundNumber, robinHoodNames);
+    addMultiTriggerForRound('standard_bogey', roundNumber, bogeyNames);
+    addMultiTriggerForRound('standard_double_bogey', roundNumber, doubleBogeyNames);
+    addMultiTriggerForRound('standard_par', roundNumber, parNames);
+    addMultiTriggerForRound('standard_birdie', roundNumber, birdieNames);
+    addMultiTriggerForRound('standard_albatross', roundNumber, albatrossNames);
+    addMultiTriggerForRound('standard_hole_in_one', roundNumber, holeInOneNames);
+  });
+
   // --- Mario-Kart Platzierungs-Achievements (Standardspiel, ab Runde 2, mehrfach pro Spiel auslösbar) ---
   if (completedRounds.length >= 2 && players.length >= 2) {
-    const computedRanks = computeStandardRanksPerRound(players, completedRounds, tournamentMode);
+    const computedRanks = computedRanksForRounds;
     const useProvidedHistory =
       Boolean(roundHistory) &&
       Array.isArray(roundHistory?.ranksPerRound) &&
@@ -969,44 +1206,6 @@ export const checkAchievements = (
         })
       : computedRanks.rankMapsPerRound;
 
-    const anchorBaseMs = typeof baseTimestampMs === 'number' && Number.isFinite(baseTimestampMs)
-      ? baseTimestampMs
-      : Date.now();
-
-    const addMultiTriggerForRound = (achId: string, roundNumber: number, playerNames: string[]) => {
-      if (playerNames.length === 0) return;
-      const def = achievementMap[achId];
-      if (!def) return;
-
-      const alreadyEarnedThisRound = new Set<string>();
-      previouslyEarned.forEach(prev => {
-        if (prev.id === achId && prev.roundNumber === roundNumber && prev.earnedBy) {
-          prev.earnedBy.forEach(name => {
-            const clean = String(name || '').trim().toLowerCase();
-            if (clean) alreadyEarnedThisRound.add(clean);
-          });
-        }
-      });
-
-      const brandNewNames = Array.from(new Set(playerNames)).filter(
-        name => !alreadyEarnedThisRound.has(String(name || '').trim().toLowerCase())
-      );
-
-      if (brandNewNames.length > 0) {
-        const createdAt = new Date(anchorBaseMs + (roundNumber - 1) * ACHIEVEMENT_ROUND_OFFSET_MS).toISOString();
-        newlyUnlockedAchievements.push({
-          id: def.id,
-          title: def.title,
-          description: def.description,
-          icon: def.icon,
-          rarity: def.rarity,
-          earnedBy: brandNewNames,
-          roundNumber,
-          createdAt
-        });
-      }
-    };
-
     // Ausschluss Runde 1: Schleife startet strikt bei rIdx = 1 (Runde 2)
     for (let rIdx = 1; rIdx < completedRounds.length; rIdx++) {
       const roundNumber = rIdx + 1;
@@ -1014,6 +1213,12 @@ export const checkAchievements = (
       const prevRanks = effectiveRankMaps[rIdx - 1] || {};
       const currDisq = computedRanks.disqualifiedMapsPerRound[rIdx] || {};
       const currPart = computedRanks.participatedMapsPerRound[rIdx] || {};
+      const sortedCurr = computedRanks.sortedPlayerIdsPerRound[rIdx] || [];
+      const sortedPrev = computedRanks.sortedPlayerIdsPerRound[rIdx - 1] || [];
+      const activeCurrRanks = players
+        .filter(p => !currDisq[p.id] && typeof currRanks[p.id] === 'number')
+        .map(p => currRanks[p.id]);
+      const maxActiveRankCurr = activeCurrRanks.length > 0 ? Math.max(...activeCurrRanks) : 1;
 
       const isActiveInRound = (pid: string): boolean => {
         const hasRank = typeof currRanks[pid] === 'number' && typeof prevRanks[pid] === 'number';
@@ -1028,6 +1233,7 @@ export const checkAchievements = (
       const blitzNames: string[] = [];
       const pilzNames: string[] = [];
       const bulletBillNames: string[] = [];
+      const dreiGruenePanzerNames: string[] = [];
 
       // 6. Blitz: Alle Aufsteiger dieser Runde ermitteln
       const climbersThisRound = players.filter(p => isActiveInRound(p.id) && currRanks[p.id] < prevRanks[p.id]);
@@ -1120,6 +1326,29 @@ export const checkAchievements = (
         if (prevR >= 4 && currR === 1) {
           bulletBillNames.push(p.name);
         }
+
+        // 9. Drei grüne Panzer: Rang behalten (weder 1. noch Letzter), während Spieler direkt davor UND direkt dahinter wechseln
+        if (
+          players.length >= 3 &&
+          sortedCurr.length >= 3 &&
+          sortedPrev.length >= 3 &&
+          currR === prevR &&
+          currR > 1 &&
+          currR < maxActiveRankCurr
+        ) {
+          const currIdx = sortedCurr.indexOf(pid);
+          const prevIdx = sortedPrev.indexOf(pid);
+          if (
+            currIdx > 0 &&
+            currIdx < sortedCurr.length - 1 &&
+            prevIdx > 0 &&
+            prevIdx < sortedPrev.length - 1 &&
+            sortedCurr[currIdx - 1] !== sortedPrev[prevIdx - 1] &&
+            sortedCurr[currIdx + 1] !== sortedPrev[prevIdx + 1]
+          ) {
+            dreiGruenePanzerNames.push(p.name);
+          }
+        }
       });
 
       addMultiTriggerForRound('standard_blauer_panzer', roundNumber, blauerPanzerNames);
@@ -1130,6 +1359,7 @@ export const checkAchievements = (
       addMultiTriggerForRound('standard_blitz', roundNumber, blitzNames);
       addMultiTriggerForRound('standard_pilz', roundNumber, pilzNames);
       addMultiTriggerForRound('standard_bullet_bill', roundNumber, bulletBillNames);
+      addMultiTriggerForRound('standard_drei_gruene_panzer', roundNumber, dreiGruenePanzerNames);
     }
   }
 

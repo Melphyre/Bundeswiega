@@ -775,9 +775,9 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l1_total_sub6', level: 1, title: 'Erreiche ein Total von < 6 Gramm', xpReward: 5, metric: 'total_less_than', targetValue: 6.0, threshold: 6.0, targetCount: 1 },
   { id: 'l1_avg_sub25', level: 1, title: 'In einem Spiel einen Durchschnitt unter 2,5 Gramm', xpReward: 5, titleReward: 'Scharfschütze', metric: 'avg_less_than', targetValue: 2.5, threshold: 2.5, targetCount: 1 },
   { id: 'l1_zero_schnaepse', level: 1, title: 'In einem Standardspiel 0 Schnäpse', xpReward: 5, titleReward: 'Jungfrau', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 1, gameMode: 'Standardspiel' },
-  { id: 'l1_3x_standard_total_gt11', level: 1, title: 'Erziele 3x ein Total > 11g im Standardspiel', xpReward: 10, metric: 'total_greater_than', targetValue: 11, threshold: 11, targetCount: 3, gameMode: 'Standardspiel' },
-  { id: 'l1_3x_standard_avg_gt6', level: 1, title: 'Erziele 3x einen Durchschnitt > 6g im Standardspiel', xpReward: 10, metric: 'avg_greater_than', targetValue: 6, threshold: 6, targetCount: 3, gameMode: 'Standardspiel' },
-  { id: 'l1_3x_speed_score_gt19', level: 1, title: 'Erziele 3x einen Score > 19 im Speedwiegen', xpReward: 10, metric: 'score_greater_than', targetValue: 19, threshold: 19, targetCount: 3, gameMode: 'Speedwiegen' },
+  { id: 'l1_3x_standard_total_lt11', level: 1, title: 'Erziele 3x ein Total < 11g im Standardspiel', xpReward: 10, metric: 'total_less_than', targetValue: 11, threshold: 11, targetCount: 3, gameMode: 'Standardspiel' },
+  { id: 'l1_3x_standard_avg_lt6', level: 1, title: 'Erziele 3x einen Durchschnitt < 6g im Standardspiel', xpReward: 10, metric: 'avg_less_than', targetValue: 6, threshold: 6, targetCount: 3, gameMode: 'Standardspiel' },
+  { id: 'l1_3x_speed_score_lt19', level: 1, title: 'Erziele 3x einen Score < 19 im Speedwiegen', xpReward: 10, metric: 'score_less_than', targetValue: 19, threshold: 19, targetCount: 3, gameMode: 'Speedwiegen' },
 
   // --- LEVEL 2 ---
   { id: 'l2_10_standard', level: 2, title: 'Spiele 10 Standardspiele', xpReward: 10, metric: 'games_count', targetValue: 10, targetCount: 10, gameMode: 'Standardspiel' },
@@ -1462,7 +1462,8 @@ async function runServerEvaluateQuestsForUser(
           const threshold = (q as any).threshold !== undefined ? (q as any).threshold : q.targetValue;
           const matchCount = questResults.filter(r => {
             if (!matchesServerQuestGameMode(r, q.gameMode)) return false;
-            return r.total !== null && r.total !== undefined && !isNaN(Number(r.total)) && Number(r.total) < threshold;
+            const totalVal = getServerStandardTotal(r);
+            return totalVal !== null && totalVal < threshold;
           }).length;
           progress = Math.max(progress, matchCount);
           break;
@@ -1474,6 +1475,17 @@ async function runServerEvaluateQuestsForUser(
             if (!matchesServerQuestGameMode(r, q.gameMode)) return false;
             const totalVal = getServerStandardTotal(r);
             return totalVal !== null && totalVal > threshold;
+          }).length;
+          progress = Math.max(progress, matchCount);
+          break;
+        }
+
+        case 'score_less_than': {
+          const threshold = (q as any).threshold !== undefined ? (q as any).threshold : q.targetValue;
+          const matchCount = questResults.filter(r => {
+            if (!matchesServerQuestGameMode(r, q.gameMode)) return false;
+            const scoreVal = getServerSpeedNormalizedScore(r);
+            return scoreVal !== null && scoreVal < threshold;
           }).length;
           progress = Math.max(progress, matchCount);
           break;

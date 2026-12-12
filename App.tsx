@@ -45,6 +45,7 @@ import PlayerBadges from './src/components/PlayerBadges';
 import ExpandableDates from './src/components/ExpandableDates';
 import VerticalText from './src/components/VerticalText';
 import { AchievementIcon } from './src/components/KartIcon';
+import { PlayerUserIcon, ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './src/components/MetricIcons';
 import GameTable from './src/components/GameTable';
 
 import AdminAchievementsModal from './src/components/AdminAchievementsModal';
@@ -7060,7 +7061,7 @@ const App: React.FC = () => {
       <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
       {!spectatingGame && (
       <>
-      <header className="relative z-10 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
+      <header className="relative z-20 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
         <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
           <ScaleLoaderLogo
             src={LOGO_URL}
@@ -7197,7 +7198,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto pb-36 md:pb-12">
+      <main className="relative z-20 flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto pb-36 md:pb-12">
         {gameState === GameState.START && (
           <div className="text-center animate-in fade-in duration-700">
             <ScaleLoaderLogo
@@ -7505,7 +7506,8 @@ const App: React.FC = () => {
 
         {/* PLAYER_NAMES SCREEN */}
         {gameState === GameState.PLAYER_NAMES && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-28 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-8">
             <h2 className="text-2xl font-black mb-8 text-center">Spielernamen</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
               {players.map((p, i) => (
@@ -7583,15 +7585,20 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-safe shadow-2xl flex justify-center sm:p-0 sm:border-0 sm:bg-transparent">
-              <button onClick={handlePlayerNamesConfirm} className="w-full max-w-md sm:max-w-none text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
+            <div className="hidden sm:flex w-full justify-center">
+              <button onClick={handlePlayerNamesConfirm} className="w-full text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={handlePlayerNamesConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
+          </div>
+          </>
         )}
 
         {/* START_WEIGHTS SCREEN */}
         {gameState === GameState.START_WEIGHTS && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-24 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-8">
             <h2 className="text-2xl font-black mb-6 text-center">Startgewichte (g)</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
               {players.map((p, i) => (
@@ -7601,15 +7608,20 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
               <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
+          </div>
+          </>
         )}
 
         {/* ROUND_TARGET SCREEN */}
         {gameState === GameState.ROUND_TARGET && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-md text-center pb-24 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-md text-center pb-8">
             <h2 className="text-3xl font-black mb-4">Zielgewicht</h2>
 
             {(() => {
@@ -7658,10 +7670,14 @@ const App: React.FC = () => {
                 </div>
               );
             })()}
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
               <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 md:py-5 rounded-2xl active:scale-95 shadow-xl cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-xl cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
+          </div>
+          </>
         )}
 
         {/* GAMEPLAY SCREEN */}
@@ -7729,7 +7745,8 @@ const App: React.FC = () => {
         )}
 
         {gameState === GameState.TEAM_NAMES && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl pb-28 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl pb-8">
             <h2 className="text-2xl font-black mb-8 text-center">Team- & Spielernamen</h2>
             <div className="space-y-8">
               {teams.map((t, tIdx) => (
@@ -7816,14 +7833,19 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-safe shadow-2xl flex justify-center sm:p-0 sm:border-0 sm:bg-transparent">
-              <button onClick={handleTeamNamesConfirm} className="w-full max-w-md sm:max-w-none sm:mt-8 text-white font-bold py-4 rounded-2xl shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
+            <div className="hidden sm:flex w-full sm:mt-8 justify-center">
+              <button onClick={handleTeamNamesConfirm} className="w-full text-white font-bold py-4 rounded-2xl shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={handleTeamNamesConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
+          </div>
+          </>
         )}
 
         {gameState === GameState.TEAM_START_WEIGHTS && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl pb-24 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl pb-8">
             <h2 className="text-2xl font-black mb-8 text-center">Team-Startgewichte</h2>
             <div className="space-y-6">
               {teams.map((t, tIdx) => (
@@ -7844,14 +7866,19 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 mt-6 shadow-2xl justify-center">
               <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht</button>
+          </div>
+          </>
         )}
 
         {gameState === GameState.TEAM_ROUND_TARGET && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-md text-center pb-24 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-md text-center pb-8">
             <h2 className="text-3xl font-black mb-4">Team-Ziel</h2>
             {(() => {
               const activePlayers = players.filter(p => !p.isDisqualified);
@@ -7898,10 +7925,14 @@ const App: React.FC = () => {
                 </div>
               );
             })()}
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
               <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Start</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Start</button>
+          </div>
+          </>
         )}
 
         {gameState === GameState.TEAM_GAMEPLAY && (() => {
@@ -8385,7 +8416,8 @@ const App: React.FC = () => {
         )}
 
         {gameState === GameState.SPEED_CONFIG && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-24 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-8">
             <div className="flex flex-col sm:flex-row items-center justify-between mb-8 gap-3">
               <h2 className="text-2xl font-black">Zielgewichte festlegen</h2>
               {parseInt(speedLevels) === 10 && (
@@ -8437,10 +8469,14 @@ const App: React.FC = () => {
                 );
               })}
             </div>
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
               <button onClick={handleSpeedConfigConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Countdown starten</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={handleSpeedConfigConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Countdown starten</button>
+          </div>
+          </>
         )}
 
         {gameState === GameState.SPEED_COUNTDOWN && (
@@ -8727,7 +8763,8 @@ const App: React.FC = () => {
       })()}
 
         {gameState === GameState.FINAL_ROUND_TARGETS && (
-          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-24 sm:pb-8">
+          <>
+          <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-8">
             <h2 className="text-2xl font-black mb-8 text-center uppercase" style={{ color: BRAND_COLOR }}>Leergewicht schätzen</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
               {players.filter(p => !p.isDisqualified).map(p => (
@@ -8737,10 +8774,14 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
               <button onClick={handleFinalTargetsConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
             </div>
           </div>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
+            <button onClick={handleFinalTargetsConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
+          </div>
+          </>
         )}
 
         {gameState === GameState.FINAL_ROUND_RESULTS && (
@@ -9163,7 +9204,7 @@ const App: React.FC = () => {
       {/* --- MODALS --- */}
       {showExitWithoutSaveConfirm && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 animate-in fade-in">
             <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 ${
               darkMode ? 'bg-slate-900 border-amber-500/40 text-white' : 'bg-white border-amber-500/40 text-gray-900'
@@ -9236,7 +9277,7 @@ const App: React.FC = () => {
 
       {showSaveModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
               darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
@@ -9451,7 +9492,7 @@ const App: React.FC = () => {
 
       {showSummary && summaryData && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[400] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900 border-gray-200'}`}>
             <h3 className="text-3xl font-black mb-6 text-center uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>Rundenergebnis</h3>
@@ -9530,7 +9571,7 @@ const App: React.FC = () => {
 
       {showAchievements && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[450] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
             <div className="flex items-center justify-center space-x-3 mb-6">
@@ -9599,7 +9640,7 @@ const App: React.FC = () => {
 
       {showFinalIntro && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/75 backdrop-blur-sm animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/75 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[420] flex items-center justify-center p-4 text-center">
             <div className="max-w-lg w-full rounded-3xl p-6 sm:p-8 bg-slate-900 border border-yellow-500/30 shadow-2xl">
               <h2 className="text-5xl font-black mb-6 uppercase text-yellow-500 italic animate-pulse">Das Finale</h2>
@@ -9623,7 +9664,7 @@ const App: React.FC = () => {
 
       {disqualifiedNotice && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 shadow-2xl text-center`}>
               <i className="fas fa-skull-crossbones text-5xl text-red-500 mb-6"></i>
@@ -9642,7 +9683,7 @@ const App: React.FC = () => {
 
       {showAutoTargetModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[430] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-md w-full shadow-2xl border-2 border-emerald-500 ${darkMode ? 'bg-gray-800' : 'bg-white'} text-center`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-emerald-500">Auto-Zielgewicht</h3>
@@ -9659,7 +9700,7 @@ const App: React.FC = () => {
 
       {targetWeightError && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ungültig</h3>
@@ -9672,7 +9713,7 @@ const App: React.FC = () => {
 
       {startWeightError && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Eingabefehler</h3>
@@ -9685,7 +9726,7 @@ const App: React.FC = () => {
 
       {showResetConfirm && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full shadow-2xl text-center border-2 border-red-500 ${darkMode ? 'bg-slate-900' : 'bg-white'}`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Abbrechen?</h3>
@@ -9701,7 +9742,7 @@ const App: React.FC = () => {
 
       {showRecords && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-4 sm:p-6 md:p-8 max-w-4xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border-2 flex flex-col pb-36 sm:pb-8 relative ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-black'}`}>
             <div className="flex justify-between items-center mb-6">
@@ -10748,14 +10789,15 @@ const App: React.FC = () => {
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-gray-500/10 pb-3">
                           <div className="flex flex-col space-y-1 w-full sm:w-auto">
                             <span className="text-[10px] uppercase font-bold opacity-50 tracking-wider">Statistikreiter</span>
-                            <div className={`flex items-center space-x-1.5 p-1 rounded-xl ${darkMode ? 'bg-slate-900/60' : 'bg-black/5'} overflow-x-auto no-scrollbar scroll-smooth w-full sm:w-fit`}>
+                            <div className={`flex items-center gap-1.5 p-1 rounded-xl ${darkMode ? 'bg-slate-900/60' : 'bg-black/5'} overflow-x-auto no-scrollbar scroll-smooth w-full sm:w-fit`}>
                               {([
-                                { id: 'all', label: 'Spieler', icon: 'fas fa-user' },
-                                { id: 'highest_schnaepse', label: 'Schnappsrekord', icon: 'fas fa-fire' },
-                                { id: 'best_avg', label: 'Durchschnittsrekord', icon: 'fas fa-chart-bar' },
-                                { id: 'best_total', label: 'Total Rekord', icon: 'fas fa-award' },
+                                { id: 'all', label: 'Spieler', Icon: PlayerUserIcon },
+                                { id: 'highest_schnaepse', label: 'Schnappsrekord', Icon: ShotGlassIcon },
+                                { id: 'best_avg', label: 'Durchschnittsrekord', Icon: AverageDiameterIcon },
+                                { id: 'best_total', label: 'Total Rekord', Icon: TotalSigmaIcon },
                               ] as const).map(tab => {
                                 const isActive = activeStandardSubTab === tab.id;
+                                const TabIcon = tab.Icon;
                                 return (
                                   <button
                                     key={tab.id}
@@ -10764,13 +10806,13 @@ const App: React.FC = () => {
                                       setActiveStandardSubTab(tab.id);
                                     }}
                                     title={!isActive ? tab.label : undefined}
-                                    className={`py-1.5 px-3 rounded-lg font-black text-xs transition-all whitespace-nowrap cursor-pointer shrink-0 relative group flex items-center space-x-1.5 ${
+                                    className={`h-9 px-3 rounded-lg font-black text-xs leading-none transition-all whitespace-nowrap cursor-pointer shrink-0 relative group inline-flex items-center justify-center gap-1.5 ${
                                       isActive
                                         ? (darkMode ? 'bg-slate-700 text-white shadow' : 'bg-white text-gray-950 shadow')
-                                        : 'opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'
+                                        : (darkMode ? 'text-slate-300 opacity-70 hover:opacity-100 hover:bg-white/5' : 'text-slate-700 opacity-70 hover:opacity-100 hover:bg-black/5')
                                     }`}
                                   >
-                                    <i className={`${tab.icon} text-[11px] shrink-0`}></i>
+                                    <TabIcon className="w-4 h-4 shrink-0" />
                                     <span className={isActive ? 'inline' : 'hidden md:inline'}>
                                       {tab.label}
                                     </span>
@@ -11058,6 +11100,7 @@ const App: React.FC = () => {
                                                   title="Nach durchschnittlicher Abweichung sortieren"
                                                 >
                                                   <div className="inline-flex items-center justify-center space-x-1.5">
+                                                    <AverageDiameterIcon className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
                                                     <span>Durchschnittliche Abweichung</span>
                                                     <span className="inline-flex flex-col -space-y-1.5 ml-1 text-[9px] leading-none shrink-0">
                                                       <button
@@ -11086,6 +11129,7 @@ const App: React.FC = () => {
                                                   title="Nach Schnäpsen sortieren"
                                                 >
                                                   <div className="inline-flex items-center justify-center space-x-1.5">
+                                                    <ShotGlassIcon className="w-3.5 h-3.5 shrink-0" />
                                                     <span>Schnäpse</span>
                                                     <span className="inline-flex flex-col -space-y-1.5 ml-1 text-[9px] leading-none shrink-0">
                                                       <button
@@ -11114,6 +11158,7 @@ const App: React.FC = () => {
                                                   title="Nach Total sortieren"
                                                 >
                                                   <div className="inline-flex items-center justify-end space-x-1.5">
+                                                    <TotalSigmaIcon className="w-3.5 h-3.5 shrink-0 text-teal-500 dark:text-teal-400" />
                                                     <span>Total</span>
                                                     <span className="inline-flex flex-col -space-y-1.5 ml-1 text-[9px] leading-none shrink-0">
                                                       <button
@@ -11305,9 +11350,9 @@ const App: React.FC = () => {
 
                               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-white/5' : 'bg-black/5 border-black/5'}`}>
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 pb-2 border-b border-gray-500/10">
-                                  <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center">
-                                    <i className="fas fa-wine-glass-alt mr-2 text-pink-400"></i>
-                                    {schnaepseSortMode === 'gesamt' ? 'Rangliste: Schnäpse-Durchschnitt (pro Spiel)' : 'Rangliste: Meiste Schnäpse Einzelspiel'}
+                                  <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center gap-2">
+                                    <ShotGlassIcon className="w-4 h-4 shrink-0" />
+                                    <span>{schnaepseSortMode === 'gesamt' ? 'Rangliste: Schnäpse-Durchschnitt (pro Spiel)' : 'Rangliste: Meiste Schnäpse Einzelspiel'}</span>
                                   </h4>
                                   
                                   {/* Toggle buttons & Sortierlogik drehen */}
@@ -11559,9 +11604,9 @@ const App: React.FC = () => {
 
                               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-white/5' : 'bg-black/5 border-black/5'}`}>
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 pb-2 border-b border-gray-500/10">
-                                  <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center">
-                                    <i className="fas fa-crosshairs mr-2 text-emerald-400"></i>
-                                    Rangliste: Durchschnitt
+                                  <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center gap-2">
+                                    <AverageDiameterIcon className="w-4 h-4 shrink-0 text-emerald-400" />
+                                    <span>Rangliste: Durchschnitt</span>
                                   </h4>
                                   
                                   {/* Toggle buttons & Sortierlogik drehen */}
@@ -11821,9 +11866,9 @@ const App: React.FC = () => {
 
                               <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-white/5' : 'bg-black/5 border-black/5'}`}>
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 pb-2 border-b border-gray-500/10">
-                                  <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center">
-                                    <i className="fas fa-trophy mr-2 text-purple-400"></i>
-                                    Rangliste: Total
+                                  <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center gap-2">
+                                    <TotalSigmaIcon className="w-4 h-4 shrink-0 text-purple-400" />
+                                    <span>Rangliste: Total</span>
                                   </h4>
                                   
                                   {/* Toggle buttons & Sortierlogik drehen */}
@@ -12172,8 +12217,9 @@ const App: React.FC = () => {
                           <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-white/5' : 'bg-black/5 border-black/5'}`}>
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3 pb-2 border-b border-gray-500/10">
                               <div>
-                                <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center">
-                                  <i className="fas fa-medal mr-2 text-amber-400"></i>Persönliche Bestwerte (Ø Abstand)
+                                <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center gap-2">
+                                  <AverageDiameterIcon className="w-4 h-4 shrink-0 text-amber-400" />
+                                  <span>Persönliche Bestwerte (Ø Abstand)</span>
                                 </h4>
                                 <p className="text-[10px] opacity-50 uppercase font-bold">Niedrigster Ø-Abstand zählt</p>
                               </div>
@@ -12244,9 +12290,13 @@ const App: React.FC = () => {
                           <div className={`p-5 rounded-2xl border ${darkMode ? 'bg-slate-900/40 border-white/5' : 'bg-black/5 border-black/5'}`}>
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3 pb-2 border-b border-gray-500/10">
                               <div>
-                                <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center">
-                                  <i className={effectiveGameTab === 'Speedwiegen' ? "fas fa-stopwatch mr-2 text-yellow-500" : "fas fa-crown mr-2 text-yellow-500"}></i>
-                                  {effectiveGameTab === 'Speedwiegen' ? 'Schnellste Zeiten' : 'Meiste Schnäpse in einem Spiel'}
+                                <h4 className="text-sm font-black uppercase tracking-wider text-yellow-500 flex items-center gap-2">
+                                  {effectiveGameTab === 'Speedwiegen' ? (
+                                    <i className="fas fa-stopwatch text-yellow-500"></i>
+                                  ) : (
+                                    <ShotGlassIcon className="w-4 h-4 shrink-0" />
+                                  )}
+                                  <span>{effectiveGameTab === 'Speedwiegen' ? 'Schnellste Zeiten' : 'Meiste Schnäpse in einem Spiel'}</span>
                                 </h4>
                                 <p className="text-[10px] opacity-50 uppercase font-bold">
                                   {effectiveGameTab === 'Speedwiegen' ? 'Kürzeste benötigte Zeit' : 'Meiste erlangte Punkte / Schnäpse'}
@@ -12814,7 +12864,7 @@ const App: React.FC = () => {
 
       {showModeInfo && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
               <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>0,33 L Modus</h3>
@@ -12827,7 +12877,7 @@ const App: React.FC = () => {
 
       {showTournamentInfo && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
               <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>Turnier Modus</h3>
@@ -12843,7 +12893,7 @@ const App: React.FC = () => {
 
       {showSpeedKlassischModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
               darkMode ? 'bg-slate-900 border-yellow-500/30 text-white' : 'bg-white border-yellow-500/30 text-gray-900'
@@ -13126,7 +13176,7 @@ const App: React.FC = () => {
       {/* PWA Install Instructions Modal */}
       {showInstallModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[900] flex items-end md:items-center justify-center">
             <div className={`w-full md:max-w-sm rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] shadow-2xl ${
               darkMode ? 'bg-slate-900 text-white' : 'bg-white text-gray-900'
@@ -13273,7 +13323,7 @@ const App: React.FC = () => {
 
       {showRules && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 overflow-y-auto">
             <div className={`rounded-3xl p-8 max-w-lg w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
               <h3 className="text-2xl font-black mb-6 text-center uppercase" style={{ color: BRAND_COLOR }}>Die Regeln</h3>
@@ -13300,7 +13350,7 @@ const App: React.FC = () => {
       {/* Tournament Overview Modal */}
       {showTournamentOverview && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 animate-in fade-in">
             <div className={`rounded-3xl p-6 md:p-8 max-w-2xl w-full shadow-2xl border flex flex-col max-h-[85vh] ${
               darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
@@ -14283,7 +14333,7 @@ const App: React.FC = () => {
 
       {showStats && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/75 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/75 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-5xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border flex flex-col pb-24 sm:pb-8 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-black/10 text-black'}`}>
             <h3 className="text-3xl font-black mb-6 text-center uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>Abstandsverlauf</h3>
@@ -14702,7 +14752,7 @@ const App: React.FC = () => {
       {/* Leertrinken Modal */}
       {showEmptyWeightModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[750] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
             <div className={`w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
               darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
@@ -14790,7 +14840,7 @@ const App: React.FC = () => {
       {/* 👑 Admin Panel Modal */}
       {showAdminPanel && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[700] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe animate-in fade-in">
             <div className={`rounded-3xl p-6 md:p-8 ${showAdminSeasonalView ? 'max-w-2xl' : 'max-w-lg'} w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl space-y-6 pb-24 sm:pb-8 transition-all ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
             <div className="flex justify-between items-center">
@@ -15317,7 +15367,7 @@ const App: React.FC = () => {
       {/* 🔔 PUSH-BENACHRICHTIGUNGEN MODAL (für Gäste & eingeloggte Nutzer) */}
       {showPushModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
           <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in">
             <div className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
               <PushNotificationPanel

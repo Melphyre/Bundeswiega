@@ -130,7 +130,7 @@ export const StartPlayerDrawModal: React.FC<StartPlayerDrawModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
       <div className="fixed inset-0 z-[400] flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div
         className={`relative rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border-2 text-center transition-all ${

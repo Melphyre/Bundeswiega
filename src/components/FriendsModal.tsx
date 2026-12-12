@@ -206,7 +206,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/65 backdrop-blur-xs animate-fadeIn" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/65 backdrop-blur-xs animate-fadeIn" />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fadeIn">
         <div
           className={`w-full max-w-2xl rounded-3xl shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 overflow-hidden ${

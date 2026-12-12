@@ -32,7 +32,7 @@ export const WorldOfWiegenQuestlogModal: React.FC<WorldOfWiegenQuestlogModalProp
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
       <div className="fixed inset-0 z-[800] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div
         className={`p-5 sm:p-7 rounded-3xl max-w-xl w-full border shadow-2xl space-y-4 max-h-[92dvh] min-h-0 overflow-y-auto pb-16 flex flex-col ${

@@ -1576,7 +1576,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       ctx.globalCompositeOperation = isDarkMode ? 'screen' : 'source-over';
 
       const curtainCount = isMobile ? 2 : 3;
-      const baseOpacity = isDarkMode ? 0.34 : 0.2;
+      const baseOpacity = isDarkMode ? 0.26 : 0.15;
       const paletteMode = getDailyAuroraPaletteMode(referenceDateRef.current);
 
       for (let c = 0; c < curtainCount; c++) {
@@ -1745,10 +1745,10 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rotation);
-      ctx.globalAlpha = isDarkMode ? 0.88 : 0.78;
+      ctx.globalAlpha = isDarkMode ? 0.82 : 0.72;
 
       if (p.kind === 'snow') {
-        ctx.globalAlpha = 0.94;
+        ctx.globalAlpha = 0.86;
         ctx.shadowColor = 'rgba(125, 211, 252, 0.85)';
         ctx.shadowBlur = isMobile ? 5 : 8;
         ctx.fillStyle = p.color;
@@ -1763,7 +1763,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           ctx.fill();
         }
       } else if (p.kind === 'snow_crystal') {
-        ctx.globalAlpha = 0.95;
+        ctx.globalAlpha = 0.88;
         ctx.shadowColor = 'rgba(125, 211, 252, 0.9)';
         ctx.shadowBlur = isMobile ? 5 : 8;
         ctx.strokeStyle = p.color;
@@ -2460,7 +2460,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       <canvas
         ref={groundCanvasRef}
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[1] select-none"
+        className="pointer-events-none fixed inset-0 z-0 select-none"
       />
       <canvas
         ref={canvasRef}

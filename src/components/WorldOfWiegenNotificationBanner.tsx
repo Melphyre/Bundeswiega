@@ -44,7 +44,7 @@ export const WorldOfWiegenNotificationBanner: React.FC<WorldOfWiegenNotification
 
     return (
       <>
-        <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+        <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
         <div className="fixed inset-0 z-[890] flex items-center justify-center p-4 animate-in zoom-in-95 duration-200">
         <div
           className={`p-6 sm:p-7 rounded-3xl max-w-md w-full border-2 shadow-2xl space-y-5 text-center relative overflow-hidden ${
@@ -261,7 +261,7 @@ export const WorldOfWiegenNotificationBanner: React.FC<WorldOfWiegenNotification
   if (pendingQuestPlayer && !pendingQuest) {
     return (
       <>
-        <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+        <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
         <div className="fixed inset-0 z-[880] flex items-center justify-center p-3 sm:p-4 animate-in zoom-in-95 duration-200">
         <div
           className={`p-6 sm:p-7 rounded-3xl max-w-lg w-full border-2 border-amber-500/50 shadow-2xl space-y-5 text-center relative overflow-hidden ${
@@ -378,7 +378,7 @@ export const WorldOfWiegenNotificationBanner: React.FC<WorldOfWiegenNotification
 
     return (
       <>
-        <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+        <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
         <div className="fixed inset-0 z-[880] flex items-center justify-center p-3 sm:p-4 animate-in zoom-in-95 duration-200">
         <div
           className={`p-6 sm:p-7 rounded-3xl max-w-md w-full border-2 shadow-2xl space-y-4 text-center relative overflow-hidden ${

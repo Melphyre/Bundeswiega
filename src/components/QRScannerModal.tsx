@@ -278,7 +278,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[25] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
       <div className="fixed inset-0 z-[850] flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div
         className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border flex flex-col items-center relative overflow-hidden transition-all ${

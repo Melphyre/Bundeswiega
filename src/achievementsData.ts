@@ -4,6 +4,7 @@ import {
   calculateCompetitionRanks,
   calculateTeamCompetitionRanks,
   getRoundSummary,
+  getTargetRange,
   SPECIAL_NUMBERS,
   TOGETHER_ACHIEVEMENT_IDS
 } from '../utils.js';
@@ -100,6 +101,12 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'standard_birdie', title: 'Birdie', description: 'Sage das Zielgewicht an und liege exakt 3 g daneben.', icon: '🐤', rarity: 'uncommon' },
   { id: 'standard_albatross', title: 'Albatross', description: 'Sage das Zielgewicht an und liege exakt 1 g daneben.', icon: '🦅', rarity: 'rare' },
   { id: 'standard_hole_in_one', title: 'Hole in One', description: 'Sage eine Schnapszahl oder glatte Hunderterzahl an und lande einen Volltreffer.', icon: '🕳️', rarity: 'epic' },
+  { id: 'standard_schnappsfalle', title: 'Schnappsfalle', description: 'Sage ein Zielgewicht an, das direkt neben einer Schnappszahl liegt.', icon: '🪤', rarity: 'common' },
+  { id: 'standard_fallenkarte_aktiviert', title: 'Fallenkarte aktiviert', description: 'Sage eine Zahl neben einer Schnappszahl an und ein Mitspieler trifft exakt die Schnappszahl.', icon: '🃏', rarity: 'rare' },
+  { id: 'standard_ins_eigene_loch_gefallen', title: 'Ins eigene Loch gefallen', description: 'Sage eine Zahl neben einer Schnappszahl an und treffe selbst exakt die Schnappszahl.', icon: '🕳️', rarity: 'epic' },
+  { id: 'standard_doppelschnappsfalle', title: 'Doppelschnappsfalle', description: 'Sage eine Schnappszahl als Zielgewicht an.', icon: '🥂', rarity: 'common' },
+  { id: 'standard_vorsichtiger_schluck', title: 'Vorsichtiger Schluck', description: 'Sage ein Zielgewicht an, das weniger als 20 g unter dem höchsten verfügbaren Zielgewicht liegt.', icon: '💧', rarity: 'common' },
+  { id: 'standard_eine_gosch_voll', title: 'Eine Gosch voll', description: 'Sage ein Zielgewicht an, das weniger als 20 g über dem niedrigst möglichen Zielgewicht liegt.', icon: '🍺', rarity: 'common' },
 
   // Speedwiegen Achievements
   { id: 'speed_blitzpraezise', title: 'Blitzpräzise', description: 'Unter 3g Durchschnitt UND unter 90 Sekunden Gesamtzeit', icon: '⚡', rarity: 'epic' },
@@ -286,6 +293,31 @@ export function hasFirstStageZero(dists: number[]): boolean {
   return toExactIntDistance(dists[0]) === 0;
 }
 
+export function isSchnappszahl(n: number): boolean {
+  if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isInteger(n) || n < 10) {
+    return false;
+  }
+  const str = String(n);
+  return str.length >= 2 && str.split('').every(ch => ch === str[0]);
+}
+
+export function adjacentSchnappszahl(target: number, matchingWeight?: number): number | null {
+  if (typeof target !== 'number' || !Number.isFinite(target) || !Number.isInteger(target)) {
+    return null;
+  }
+  if (isSchnappszahl(target)) {
+    return null;
+  }
+  const candidates: number[] = [];
+  if (isSchnappszahl(target - 1)) candidates.push(target - 1);
+  if (isSchnappszahl(target + 1)) candidates.push(target + 1);
+  if (candidates.length === 0) return null;
+  if (typeof matchingWeight === 'number' && candidates.includes(matchingWeight)) {
+    return matchingWeight;
+  }
+  return candidates[0];
+}
+
 export function isSchnappszahlOrSmoothHundred(val: number): boolean {
   if (typeof val !== 'number' || !Number.isFinite(val) || !Number.isInteger(val) || val <= 0) {
     return false;
@@ -296,11 +328,7 @@ export function isSchnappszahlOrSmoothHundred(val: number): boolean {
   if (SPECIAL_NUMBERS.includes(val)) {
     return true;
   }
-  if (val >= 11) {
-    const str = String(val);
-    return str.length >= 2 && str.split('').every(ch => ch === str[0]);
-  }
-  return false;
+  return isSchnappszahl(val);
 }
 
 export const MULTI_TRIGGER_PER_GAME_ACHIEVEMENT_IDS = [
@@ -319,7 +347,13 @@ export const MULTI_TRIGGER_PER_GAME_ACHIEVEMENT_IDS = [
   'standard_par',
   'standard_birdie',
   'standard_albatross',
-  'standard_hole_in_one'
+  'standard_hole_in_one',
+  'standard_schnappsfalle',
+  'standard_fallenkarte_aktiviert',
+  'standard_ins_eigene_loch_gefallen',
+  'standard_doppelschnappsfalle',
+  'standard_vorsichtiger_schluck',
+  'standard_eine_gosch_voll'
 ];
 
 export const ACHIEVEMENT_ROUND_OFFSET_MS = 6 * 60 * 1000; // Mindestens 6 Minuten Abstand für Supabase-Dublettenschutz
@@ -1129,6 +1163,12 @@ export const checkAchievements = (
     const birdieNames: string[] = [];
     const albatrossNames: string[] = [];
     const holeInOneNames: string[] = [];
+    const schnappsfalleNames: string[] = [];
+    const fallenkarteAktiviertNames: string[] = [];
+    const insEigeneLochGefallenNames: string[] = [];
+    const doppelschnappsfalleNames: string[] = [];
+    const vorsichtigerSchluckNames: string[] = [];
+    const eineGoschVollNames: string[] = [];
 
     // Robin Hood: in derselben Runde Volltreffer (0g) UND gleichzeitig Wiegezwilling (gleiches Gewicht/Abstand wie ein anderer Spieler)
     players.forEach(p => {
@@ -1146,10 +1186,71 @@ export const checkAchievements = (
       }
     });
 
+    // minTarget / maxTarget dieser Runde bestimmen (direkt vom Round-Objekt oder aus vorherigen Füllständen abgeleitet)
+    const hasExplicitBounds =
+      typeof r.minTarget === 'number' &&
+      Number.isFinite(r.minTarget) &&
+      typeof r.maxTarget === 'number' &&
+      Number.isFinite(r.maxTarget);
+
+    let roundMinTarget: number | null = hasExplicitBounds ? r.minTarget! : null;
+    let roundMaxTarget: number | null = hasExplicitBounds ? r.maxTarget! : null;
+
+    if (!hasExplicitBounds) {
+      const prevDisq = rIdx > 0 ? (computedRanksForRounds.disqualifiedMapsPerRound[rIdx - 1] || {}) : {};
+      const prevWeights = players
+        .filter(p => !prevDisq[p.id])
+        .map(p => (rIdx === 0 ? p.startWeight : completedRounds[rIdx - 1]?.results?.[p.id]))
+        .filter((w): w is number => typeof w === 'number' && Number.isFinite(w) && w > 0);
+      if (prevWeights.length > 0) {
+        const computedRange = getTargetRange(prevWeights);
+        roundMinTarget = computedRange.min;
+        roundMaxTarget = computedRange.max;
+      }
+    }
+
     // Ansage-Achievements für den Ansager dieser regulären Runde
     if (r.announcingPlayerId) {
       const announcer = players.find(p => p.id === r.announcingPlayerId);
       const aWeight = announcer ? r.results[announcer.id] : undefined;
+      const roundTarget = r.targetWeight;
+
+      if (announcer && typeof roundTarget === 'number' && Number.isFinite(roundTarget)) {
+        // 1. Schnappsfalle & 2. Fallenkarte aktiviert & 3. Ins eigene Loch gefallen
+        const trapSchnapps = adjacentSchnappszahl(roundTarget);
+        if (trapSchnapps !== null) {
+          schnappsfalleNames.push(announcer.name);
+
+          const otherHitTrap = players.some(other => {
+            if (other.id === announcer.id) return false;
+            const ow = r.results[other.id];
+            return typeof ow === 'number' && Number.isFinite(ow) && ow === trapSchnapps;
+          });
+          if (otherHitTrap) {
+            fallenkarteAktiviertNames.push(announcer.name);
+          }
+
+          if (typeof aWeight === 'number' && Number.isFinite(aWeight) && aWeight === trapSchnapps) {
+            insEigeneLochGefallenNames.push(announcer.name);
+          }
+        }
+
+        // 4. Doppelschnappsfalle: Schnappszahl als Zielgewicht angesagt
+        if (isSchnappszahl(roundTarget)) {
+          doppelschnappsfalleNames.push(announcer.name);
+        }
+
+        // 5. Vorsichtiger Schluck & 6. Eine Gosch voll (Randbereich-Ansagen)
+        if (roundMaxTarget !== null && roundMinTarget !== null && roundMaxTarget >= roundMinTarget) {
+          if (roundTarget <= roundMaxTarget && (roundMaxTarget - roundTarget) < 20) {
+            vorsichtigerSchluckNames.push(announcer.name);
+          }
+          if (roundTarget >= roundMinTarget && (roundTarget - roundMinTarget) < 20) {
+            eineGoschVollNames.push(announcer.name);
+          }
+        }
+      }
+
       if (announcer && typeof aWeight === 'number' && !Number.isNaN(aWeight)) {
         const aDist = Math.abs(aWeight - r.targetWeight);
         const exactIntDist = toExactIntDistance(aDist);
@@ -1182,6 +1283,12 @@ export const checkAchievements = (
     addMultiTriggerForRound('standard_birdie', roundNumber, birdieNames);
     addMultiTriggerForRound('standard_albatross', roundNumber, albatrossNames);
     addMultiTriggerForRound('standard_hole_in_one', roundNumber, holeInOneNames);
+    addMultiTriggerForRound('standard_schnappsfalle', roundNumber, schnappsfalleNames);
+    addMultiTriggerForRound('standard_fallenkarte_aktiviert', roundNumber, fallenkarteAktiviertNames);
+    addMultiTriggerForRound('standard_ins_eigene_loch_gefallen', roundNumber, insEigeneLochGefallenNames);
+    addMultiTriggerForRound('standard_doppelschnappsfalle', roundNumber, doppelschnappsfalleNames);
+    addMultiTriggerForRound('standard_vorsichtiger_schluck', roundNumber, vorsichtigerSchluckNames);
+    addMultiTriggerForRound('standard_eine_gosch_voll', roundNumber, eineGoschVollNames);
   });
 
   // --- Mario-Kart Platzierungs-Achievements (Standardspiel, ab Runde 2, mehrfach pro Spiel auslösbar) ---

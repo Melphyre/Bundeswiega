@@ -12,6 +12,7 @@ import { Friend, ParsedRecord } from '../../types';
 import { MASTER_ACHIEVEMENTS_DEFINITIONS } from '../achievementsData';
 import AchievementBadge from './AchievementBadge';
 import { groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
+import { sendFriendRequest, acceptFriendRequest } from '../services/friendService';
 
 export type GameModeContextTab = 'Standard' | 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen';
 
@@ -35,6 +36,7 @@ export interface PlayerDetailsModalProps {
   isPlayerGuest: (name: string) => boolean;
   getPlayerXp: (name: string) => number;
   onSelectPlayer?: (name: string) => void;
+  onFriendStatusChanged?: () => void;
 }
 
 export interface TeamMemberStat {
@@ -71,7 +73,8 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   getPlayerLevel,
   isPlayerGuest,
   getPlayerXp,
-  onSelectPlayer
+  onSelectPlayer,
+  onFriendStatusChanged
 }) => {
   // Normalize initial mode
   const normalizedInitialMode = useMemo<'Standard' | 'Speedwiegen' | 'Teamwiegen'>(() => {
@@ -101,6 +104,10 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   const [selectedAchRarity, setSelectedAchRarity] = useState<string>('all');
   const [achSearchQuery, setAchSearchQuery] = useState<string>('');
   const [resolvedTargetProfile, setResolvedTargetProfile] = useState<{ id: string; username: string } | null>(null);
+  const [relationStatus, setRelationStatus] = useState<'none' | 'accepted' | 'outgoing_pending' | 'incoming_pending'>('none');
+  const [incomingFriendshipId, setIncomingFriendshipId] = useState<string | null>(null);
+  const [friendActionLoading, setFriendActionLoading] = useState<boolean>(false);
+  const [friendActionFeedback, setFriendActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Direkte Abfrage aus der game_results Tabelle (primär anhand user_id, fallback für Gäste ohne user_id)
   const [dbPlayerGames, setDbPlayerGames] = useState<any[]>([]);
@@ -257,6 +264,79 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
     resolveUserIdAndLoadData();
     return () => { isMounted = false; };
   }, [isOpen, playerName, supabaseUser, clerkUsers, friends]);
+
+  // Freundschaftsstatus (inkl. offener ausgehender/eingehender Anfragen) für Ziel-Profil laden
+  useEffect(() => {
+    setFriendActionFeedback(null);
+    setFriendActionLoading(false);
+
+    if (!isOpen || !playerName || !supabaseUser?.id || !resolvedTargetProfile?.id || resolvedTargetProfile.id === supabaseUser.id) {
+      setRelationStatus('none');
+      setIncomingFriendshipId(null);
+      return;
+    }
+
+    let isMounted = true;
+    const cleanTargetName = playerName.trim().toLowerCase();
+    const alreadyInFriends = friends.some(
+      (f) => f.id === resolvedTargetProfile.id || f.name?.trim().toLowerCase() === cleanTargetName
+    );
+    if (alreadyInFriends) {
+      setRelationStatus('accepted');
+      setIncomingFriendshipId(null);
+      return;
+    }
+
+    async function loadRelationStatus() {
+      try {
+        const [{ data: relSent }, { data: relRec }] = await Promise.all([
+          supabase
+            .from('friendships')
+            .select('id, status')
+            .eq('requester_id', supabaseUser.id)
+            .eq('receiver_id', resolvedTargetProfile!.id),
+          supabase
+            .from('friendships')
+            .select('id, status')
+            .eq('requester_id', resolvedTargetProfile!.id)
+            .eq('receiver_id', supabaseUser.id)
+        ]);
+
+        if (!isMounted) return;
+
+        const accepted = [...(relSent || []), ...(relRec || [])].some((r) => r.status === 'accepted');
+        if (accepted) {
+          setRelationStatus('accepted');
+          setIncomingFriendshipId(null);
+          return;
+        }
+
+        const outgoing = (relSent || []).find((r) => r.status === 'pending');
+        if (outgoing) {
+          setRelationStatus('outgoing_pending');
+          setIncomingFriendshipId(null);
+          return;
+        }
+
+        const incoming = (relRec || []).find((r) => r.status === 'pending');
+        if (incoming) {
+          setRelationStatus('incoming_pending');
+          setIncomingFriendshipId(incoming.id);
+          return;
+        }
+
+        setRelationStatus('none');
+        setIncomingFriendshipId(null);
+      } catch (err) {
+        console.warn('Could not load friendship status:', err);
+      }
+    }
+
+    loadRelationStatus();
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, playerName, supabaseUser?.id, resolvedTargetProfile?.id, friends]);
 
   // All parsed records from cache
   const allParsed = useMemo(() => {
@@ -761,8 +841,57 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   const isGuest = isPlayerGuest(playerName);
   const avatarUrl = getPlayerAvatarUrl(playerName);
   const isFriend = friends.some(
-    f => f.name?.trim().toLowerCase() === playerName.trim().toLowerCase() || f.id === playerName
+    f => f.name?.trim().toLowerCase() === playerName.trim().toLowerCase() || f.id === playerName || (resolvedTargetProfile?.id && f.id === resolvedTargetProfile.id)
   );
+  const isOwnProfile = Boolean(
+    supabaseUser?.id &&
+      (resolvedTargetProfile?.id === supabaseUser.id ||
+        (supabaseUser.user_metadata?.username || '').trim().toLowerCase() === playerName.trim().toLowerCase())
+  );
+  const effectiveIsFriend = isFriend || relationStatus === 'accepted';
+  const canShowFriendAction = Boolean(supabaseUser?.id) && !isOwnProfile && !isGuest && Boolean(resolvedTargetProfile?.id);
+
+  const handleSendFriendRequestFromModal = async () => {
+    if (!supabaseUser?.id || !resolvedTargetProfile?.id || friendActionLoading) return;
+    setFriendActionLoading(true);
+    setFriendActionFeedback(null);
+    try {
+      const targetQuery = resolvedTargetProfile.username || playerName;
+      const res = await sendFriendRequest(supabaseUser.id, targetQuery);
+      if (res.success) {
+        setRelationStatus('outgoing_pending');
+        setFriendActionFeedback({ type: 'success', text: res.message || 'Freundschaftsanfrage gesendet!' });
+        onFriendStatusChanged?.();
+      } else {
+        setFriendActionFeedback({ type: 'error', text: res.error || 'Anfrage konnte nicht gesendet werden.' });
+      }
+    } catch (err: any) {
+      setFriendActionFeedback({ type: 'error', text: err?.message || 'Anfrage konnte nicht gesendet werden.' });
+    } finally {
+      setFriendActionLoading(false);
+    }
+  };
+
+  const handleAcceptFriendRequestFromModal = async () => {
+    if (!incomingFriendshipId || friendActionLoading) return;
+    setFriendActionLoading(true);
+    setFriendActionFeedback(null);
+    try {
+      const res = await acceptFriendRequest(incomingFriendshipId);
+      if (res.success) {
+        setRelationStatus('accepted');
+        setIncomingFriendshipId(null);
+        setFriendActionFeedback({ type: 'success', text: res.message || 'Freundschaftsanfrage angenommen!' });
+        onFriendStatusChanged?.();
+      } else {
+        setFriendActionFeedback({ type: 'error', text: res.error || 'Fehler beim Annehmen der Anfrage.' });
+      }
+    } catch (err: any) {
+      setFriendActionFeedback({ type: 'error', text: err?.message || 'Fehler beim Annehmen der Anfrage.' });
+    } finally {
+      setFriendActionLoading(false);
+    }
+  };
 
   return (
     <>
@@ -876,13 +1005,52 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                 {getPlayerTitle(playerName) && (
                   <PlayerTitleBadge title={getPlayerTitle(playerName)} size="md" />
                 )}
-                {isFriend && (
+                {effectiveIsFriend ? (
                   <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                     <span>Befreundet</span>
                   </span>
-                )}
+                ) : canShowFriendAction ? (
+                  relationStatus === 'outgoing_pending' ? (
+                    <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                      <i className="fas fa-clock text-[9px]"></i>
+                      <span>Anfrage gesendet</span>
+                    </span>
+                  ) : relationStatus === 'incoming_pending' && incomingFriendshipId ? (
+                    <button
+                      type="button"
+                      onClick={handleAcceptFriendRequestFromModal}
+                      disabled={friendActionLoading}
+                      className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-500 hover:bg-emerald-600 text-white border border-emerald-400/30 transition-all cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm"
+                    >
+                      <i className={`fas ${friendActionLoading ? 'fa-spinner fa-spin' : 'fa-user-check'} text-[9px]`}></i>
+                      <span>{friendActionLoading ? 'Wird angenommen...' : 'Anfrage annehmen'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleSendFriendRequestFromModal}
+                      disabled={friendActionLoading}
+                      className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-teal-600 hover:bg-teal-500 text-white border border-teal-400/30 transition-all cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm"
+                    >
+                      <i className={`fas ${friendActionLoading ? 'fa-spinner fa-spin' : 'fa-user-plus'} text-[9px]`}></i>
+                      <span>{friendActionLoading ? 'Sende...' : 'Freundschaftsanfrage'}</span>
+                    </button>
+                  )
+                ) : null}
               </div>
+              {friendActionFeedback && (
+                <div
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-lg inline-flex items-center space-x-1.5 ${
+                    friendActionFeedback.type === 'success'
+                      ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                      : 'bg-red-500/15 text-red-500 border border-red-500/30'
+                  }`}
+                >
+                  <i className={`fas ${friendActionFeedback.type === 'success' ? 'fa-check-circle' : 'fa-exclamation-circle'} text-[10px]`}></i>
+                  <span>{friendActionFeedback.text}</span>
+                </div>
+              )}
 
               {/* Wiegschaft / Gilde */}
               {playerGuildInfo ? (

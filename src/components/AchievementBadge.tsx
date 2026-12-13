@@ -315,14 +315,54 @@ export const BADGE_ARTWORKS: Record<string, (accent: string, soft: string) => Re
       <path d="M32 33v14" stroke="#86efac" strokeWidth="2.4" strokeLinecap="round" />
     </g>
   ),
-  sixty_nine: (accent, soft) => (
-    <g>
-      <circle cx="32" cy="32" r="13" fill="none" stroke={accent} strokeWidth="2" />
-      <path d="M25 26a5 5 0 1110 0c0 4-5 5-5 8" fill="none" stroke={soft} strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M39 38a5 5 0 11-10 0c0-4 5-5 5-8" fill="none" stroke="#facc15" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="29" cy="25" r="2" fill={accent} />
-      <circle cx="35" cy="39" r="2" fill="#facc15" />
-    </g>
+  sixty_nine: () => (
+    <>
+      {/* OBEN: Liegende „9“ (Pink/Magenta) – Schleife links, Bogen nach rechts */}
+      <circle
+        cx="23"
+        cy="24"
+        r="5.2"
+        stroke="#f472b6"
+        strokeWidth="2.8"
+        fill="none"
+      />
+      <path
+        d="M28.2 24C28.2 19.5 34.5 19.5 41.5 23.5"
+        stroke="#f472b6"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <circle cx="21.5" cy="22.5" r="1.3" fill="#fbcfe8" />
+
+      {/* UNTEN: Liegende „6“ (Cyan/Blau) – Bogen von links, Schleife rechts */}
+      <circle
+        cx="41"
+        cy="40"
+        r="5.2"
+        stroke="#38bdf8"
+        strokeWidth="2.8"
+        fill="none"
+      />
+      <path
+        d="M35.8 40C35.8 44.5 29.5 44.5 22.5 40.5"
+        stroke="#38bdf8"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <circle cx="42.5" cy="41.5" r="1.3" fill="#e0f2fe" />
+
+      {/* Eindeutige „Nice“-Funkel- & Herz-Akzente */}
+      <path
+        d="M46.5 14.5L47.7 17.5L50.7 18.7L47.7 19.9L46.5 22.9L45.3 19.9L42.3 18.7L45.3 17.5L46.5 14.5Z"
+        fill="#fde047"
+      />
+      <path
+        d="M15.5 43.5C15.5 42 16.8 41.2 18 42.1C19.2 41.2 20.5 42 20.5 43.5C20.5 45.2 18 46.8 18 46.8C18 46.8 15.5 45.2 15.5 43.5Z"
+        fill="#fb7185"
+      />
+    </>
   ),
 
   // --- VERLAUF ---
@@ -638,6 +678,49 @@ export const BADGE_ARTWORKS: Record<string, (accent: string, soft: string) => Re
       <path d="M32 17v15" stroke="#facc15" strokeWidth="2.2" strokeDasharray="3 2" />
       <circle cx="32" cy="35" r="4.5" fill="#ffffff" stroke="#fde047" strokeWidth="1.6" />
       <path d="M22 22l2 2-2 2-2-2zM42 22l2 2-2 2-2-2z" fill="#fef08a" />
+    </g>
+  ),
+  standard_schnappsfalle: () => (
+    <g>
+      <path d="M23 19H41L38.5 45C38.3 46.5 37 47.5 35.5 47.5H28.5C27 47.5 25.7 46.5 25.5 45L23 19Z" fill="#0f172a" stroke="#e2e8f0" strokeWidth="2.2" />
+      <path d="M24.4 33H39.6L38.5 45H25.5L24.4 33Z" fill="#22c55e" />
+      <path d="M17 24L21 28L17 32M47 24L43 28L47 32" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  ),
+  standard_fallenkarte_aktiviert: () => (
+    <g>
+      <rect x="19" y="16" width="26" height="32" rx="4" fill="#1e1b4b" stroke="#7dd3fc" strokeWidth="2.2" />
+      <path d="M32 22L39 32L32 42L25 32L32 22Z" fill="#22c55e" stroke="#dcfce7" strokeWidth="1.6" />
+      <circle cx="32" cy="32" r="2.5" fill="#fef08a" />
+    </g>
+  ),
+  standard_ins_eigene_loch_gefallen: () => (
+    <g>
+      <ellipse cx="32" cy="38" rx="14" ry="6.5" fill="#09090b" stroke="#e879f9" strokeWidth="2.2" />
+      <ellipse cx="32" cy="38" rx="8" ry="3.2" fill="#22c55e" />
+      <path d="M32 15V33M27 28L32 34L37 28" stroke="#f5d0fe" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  ),
+  standard_doppelschnappsfalle: () => (
+    <g>
+      <path d="M16 21H29L27 44H18L16 21Z" fill="#14532d" stroke="#86efac" strokeWidth="2" />
+      <path d="M16.8 32H28.2L27 44H18L16.8 32Z" fill="#22c55e" />
+      <path d="M35 21H48L46 44H37L35 21Z" fill="#14532d" stroke="#86efac" strokeWidth="2" />
+      <path d="M35.8 32H47.2L46 44H37L35.8 32Z" fill="#22c55e" />
+    </g>
+  ),
+  standard_vorsichtiger_schluck: () => (
+    <g>
+      <path d="M22 18H42L39.5 45H24.5L22 18Z" fill="#0f172a" stroke="#e2e8f0" strokeWidth="2.2" />
+      <path d="M23.3 25H40.7L40.2 29H23.8L23.3 25Z" fill="#38bdf8" />
+      <path d="M27 14H37" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" />
+    </g>
+  ),
+  standard_eine_gosch_voll: () => (
+    <g>
+      <path d="M19 21H39V44C39 45.6 37.6 47 36 47H22C20.4 47 19 45.6 19 44V21Z" fill="#d97706" stroke="#fef3c7" strokeWidth="2.2" />
+      <path d="M39 26H44C46 26 47.5 27.5 47.5 29.5V36.5C47.5 38.5 46 40 44 40H39" stroke="#fef3c7" strokeWidth="2.2" />
+      <path d="M20 24H38" stroke="#fde047" strokeWidth="2.6" />
     </g>
   ),
 

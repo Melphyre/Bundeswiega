@@ -5025,7 +5025,7 @@ const App: React.FC = () => {
     }
 
     const currentAnnouncer = activePlayers.length > 0 ? activePlayers[announcingPlayerIndex % activePlayers.length] : null;
-    const newRounds = [...rounds, { targetWeight: target, results: {}, announcingPlayerId: currentAnnouncer?.id }];
+    const newRounds = [...rounds, { targetWeight: target, minTarget: range.min, maxTarget: range.max, results: {}, announcingPlayerId: currentAnnouncer?.id }];
 
     setRounds(newRounds);
     setCurrentRoundResults({});
@@ -9194,9 +9194,11 @@ const App: React.FC = () => {
             <span>Fragen oder dem Verein beitreten</span>
           </a>
         )}
-        <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="md:absolute md:bottom-4 md:right-4 p-3 rounded-full bg-gradient-to-tr from-yellow-400 via-pink-500 to-purple-600 text-white shadow-lg transition-transform hover:scale-110 active:scale-90 z-50 my-2 md:my-0 flex items-center justify-center w-fit h-fit">
-          <i className="fab fa-instagram text-xl"></i>
-        </a>
+        {gameState === GameState.START && (
+          <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="md:absolute md:bottom-4 md:right-4 p-3 rounded-full bg-gradient-to-tr from-yellow-400 via-pink-500 to-purple-600 text-white shadow-lg transition-transform hover:scale-110 active:scale-90 z-50 my-2 md:my-0 flex items-center justify-center w-fit h-fit">
+            <i className="fab fa-instagram text-xl"></i>
+          </a>
+        )}
       </footer>
 
       {/* Mobiler Pufferabstand für Smartphones */}
@@ -12886,6 +12888,11 @@ const App: React.FC = () => {
         isPlayerGuest={isPlayerGuest}
         getPlayerXp={getPlayerXp}
         onSelectPlayer={(name) => setSelectedPlayerForDetails(name)}
+        onFriendStatusChanged={() => {
+          if (supabaseUser?.id) {
+            loadFriendships(supabaseUser.id);
+          }
+        }}
       />
 
       {showModeInfo && (

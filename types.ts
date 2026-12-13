@@ -157,6 +157,8 @@ export interface Team {
 
 export interface Round {
   targetWeight: number;
+  minTarget?: number;
+  maxTarget?: number;
   individualTargets?: Record<string, number>; // For the final round (estimated empty weights)
   results: Record<string, number>; // playerId -> weight in grams
   isFinal?: boolean;

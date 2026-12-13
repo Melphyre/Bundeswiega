@@ -130,6 +130,12 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   standard_birdie: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 3g' },
   standard_albatross: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 1g' },
   standard_hole_in_one: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 0g && (isSchnappszahl(target) || target % 100 == 0)' },
+  standard_schnappsfalle: { category: 'announcement', condition: 'is_announcer && !isFinal && adjacentSchnappszahl(target) !== null' },
+  standard_fallenkarte_aktiviert: { category: 'announcement', condition: 'is_announcer && !isFinal && S = adjacentSchnappszahl(target) && exists_other(weight == S)' },
+  standard_ins_eigene_loch_gefallen: { category: 'announcement', condition: 'is_announcer && !isFinal && S = adjacentSchnappszahl(target) && announcer.weight == S' },
+  standard_doppelschnappsfalle: { category: 'announcement', condition: 'is_announcer && !isFinal && isSchnappszahl(target)' },
+  standard_vorsichtiger_schluck: { category: 'announcement', condition: 'is_announcer && !isFinal && target <= maxTarget && (maxTarget - target) < 20' },
+  standard_eine_gosch_voll: { category: 'announcement', condition: 'is_announcer && !isFinal && target >= minTarget && (target - minTarget) < 20' },
 
   // --- Speedwiegen Achievements ---
   speed_blitzpraezise: { category: 'speed', condition: 'speed: avg_dist < 3.0g && total_time < 90s' },

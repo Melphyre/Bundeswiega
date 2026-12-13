@@ -1070,6 +1070,117 @@ export const NAME_BORDER_PATTERNS: NameBorderPatternOption[] = [
   }
 ];
 
+export interface NameBorderColorOption {
+  id: string;
+  label: string;
+  hex: string;
+  minLevel: number;
+  requiredQuestId?: string;
+  questMetric?: 'schnapszahl' | 'hunderter' | 'stratege' | 'zwilling' | 'exactFiveG';
+  questTitle?: string;
+  questName?: string;
+  target?: number;
+  aliases: string[];
+}
+
+export const NAME_BORDER_COLORS: NameBorderColorOption[] = [
+  {
+    id: 'none',
+    label: 'Keine Farbe (Deaktiviert)',
+    hex: 'transparent',
+    minLevel: 0,
+    aliases: ['none', 'keine', 'transparent', '']
+  },
+  {
+    id: 'red',
+    label: 'Rot',
+    hex: '#ef4444',
+    minLevel: 3,
+    aliases: ['red', 'rot', '#ef4444', '#dc2626']
+  },
+  {
+    id: 'yellow',
+    label: 'Gelb',
+    hex: '#eab308',
+    minLevel: 3,
+    aliases: ['yellow', 'gelb', '#eab308', '#facc15']
+  },
+  {
+    id: 'blue',
+    label: 'Blau',
+    hex: '#3b82f6',
+    minLevel: 3,
+    aliases: ['blue', 'blau', '#3b82f6', '#2563eb']
+  },
+  {
+    id: 'green',
+    label: 'Grün',
+    hex: '#22c55e',
+    minLevel: 3,
+    aliases: ['green', 'gruen', 'grün', '#22c55e', '#16a34a']
+  },
+  {
+    id: 'pink',
+    label: 'Pink',
+    hex: '#ec4899',
+    minLevel: 3,
+    requiredQuestId: 'l3_border_pink',
+    questMetric: 'schnapszahl',
+    questTitle: '5x Schnapszahl treffen',
+    questName: 'Schnapszahl-Künstler',
+    target: 5,
+    aliases: ['pink', 'rosa', '#ec4899']
+  },
+  {
+    id: 'teal',
+    label: 'Türkis',
+    hex: '#14b8a6',
+    minLevel: 3,
+    requiredQuestId: 'l3_border_teal',
+    questMetric: 'hunderter',
+    questTitle: '5x glatte Hunderterzahl',
+    questName: 'Hunderter-Profi',
+    target: 5,
+    aliases: ['teal', 'turquoise', 'tuerkis', 'türkis', '#14b8a6', '#0d9488']
+  },
+  {
+    id: 'orange',
+    label: 'Orange',
+    hex: '#f97316',
+    minLevel: 4,
+    requiredQuestId: 'l4_border_orange',
+    questMetric: 'stratege',
+    questTitle: '5x Achievement "Stratege"',
+    questName: 'Taktischer Stratege',
+    target: 5,
+    aliases: ['orange', 'neon_orange', '#f97316', '#ff5e00']
+  },
+  {
+    id: 'purple',
+    label: 'Dunkelblau / Lila',
+    hex: '#a855f7',
+    minLevel: 4,
+    requiredQuestId: 'l4_border_purple',
+    questMetric: 'zwilling',
+    questTitle: '5x Wiegezwilling werden',
+    questName: 'Wiegezwilling',
+    target: 5,
+    aliases: ['purple', 'deep_purple', 'purpur', 'lila', 'violett', '#a855f7', '#4c1d95']
+  },
+  {
+    id: 'cyan',
+    label: 'Cyan / Mint',
+    hex: '#06b6d4',
+    minLevel: 4,
+    requiredQuestId: 'l4_border_cyan',
+    questMetric: 'exactFiveG',
+    questTitle: '5x exakt 5g Abstand (gesamt über Spiele)',
+    questName: 'Präzisions-Schuss',
+    target: 5,
+    aliases: ['cyan', 'mint', 'neon_mint', '#06b6d4', '#00ffa3']
+  }
+];
+
 export interface ParsedNameBorder {
   patternId: NameBorderPatternId;
   colorId: NameBgColorId;

@@ -3,6 +3,7 @@ import {
   NameBorderPatternId,
   NameBgColorId,
   NAME_BORDER_PATTERNS,
+  NAME_BORDER_COLORS,
   parseNameBorder,
   NameBorderPatternOption
 } from '../constants/nameTagConfig';
@@ -183,117 +184,23 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
     }
   ];
 
-  // 10 Farb-Swatches:
-  // 1x Deaktiviert ("Keine Farbe") + 4 Basis (Level 3) + 2 Quest (Level 3) + 3 Quest (Level 4)
-  const swatches = [
-    // 0. Keine Farbe (deaktiviert den Rahmen)
-    {
-      id: 'none',
-      label: 'Keine Farbe (Deaktiviert)',
-      hex: 'transparent',
-      minLevel: 0,
-      unlocked: true,
-      aliases: ['none', 'keine', 'transparent', '']
-    },
+  // Farb-Swatches aus zentraler Konfiguration NAME_BORDER_COLORS (mit identischer Freischalt-Logik)
+  const swatches = NAME_BORDER_COLORS.map((s) => {
+    const metricCount = s.questMetric ? (effectiveQuests[s.questMetric] || 0) : 0;
+    const target = s.target || 0;
+    const unlocked =
+      s.minLevel === 0
+        ? true
+        : s.questMetric
+          ? userLevel >= s.minLevel && metricCount >= target
+          : userLevel >= s.minLevel;
 
-    // Level 3 Basis-Farben
-    {
-      id: 'red',
-      label: 'Rot',
-      hex: '#ef4444',
-      minLevel: 3,
-      unlocked: userLevel >= 3,
-      aliases: ['red', 'rot', '#ef4444', '#dc2626']
-    },
-    {
-      id: 'yellow',
-      label: 'Gelb',
-      hex: '#eab308',
-      minLevel: 3,
-      unlocked: userLevel >= 3,
-      aliases: ['yellow', 'gelb', '#eab308', '#facc15']
-    },
-    {
-      id: 'blue',
-      label: 'Blau',
-      hex: '#3b82f6',
-      minLevel: 3,
-      unlocked: userLevel >= 3,
-      aliases: ['blue', 'blau', '#3b82f6', '#2563eb']
-    },
-    {
-      id: 'green',
-      label: 'Grün',
-      hex: '#22c55e',
-      minLevel: 3,
-      unlocked: userLevel >= 3,
-      aliases: ['green', 'gruen', 'grün', '#22c55e', '#16a34a']
-    },
-
-    // Level 3 Quest-Farben
-    {
-      id: 'pink',
-      label: 'Pink',
-      hex: '#ec4899',
-      minLevel: 3,
-      unlocked: userLevel >= 3 && (effectiveQuests.schnapszahl >= 5),
-      questTitle: '5x Schnapszahl treffen',
-      questName: 'Schnapszahl-Künstler',
-      progress: Math.min(5, effectiveQuests.schnapszahl || 0),
-      target: 5,
-      aliases: ['pink', 'rosa', '#ec4899']
-    },
-    {
-      id: 'teal',
-      label: 'Türkis',
-      hex: '#14b8a6',
-      minLevel: 3,
-      unlocked: userLevel >= 3 && (effectiveQuests.hunderter >= 5),
-      questTitle: '5x glatte Hunderterzahl',
-      questName: 'Hunderter-Profi',
-      progress: Math.min(5, effectiveQuests.hunderter || 0),
-      target: 5,
-      aliases: ['teal', 'turquoise', 'tuerkis', 'türkis', '#14b8a6', '#0d9488']
-    },
-
-    // Level 4 Quest-Farben
-    {
-      id: 'orange',
-      label: 'Orange',
-      hex: '#f97316',
-      minLevel: 4,
-      unlocked: userLevel >= 4 && (effectiveQuests.stratege >= 5),
-      questTitle: '5x Achievement "Stratege"',
-      questName: 'Taktischer Stratege',
-      progress: Math.min(5, effectiveQuests.stratege || 0),
-      target: 5,
-      aliases: ['orange', 'neon_orange', '#f97316', '#ff5e00']
-    },
-    {
-      id: 'purple',
-      label: 'Dunkelblau / Lila',
-      hex: '#a855f7',
-      minLevel: 4,
-      unlocked: userLevel >= 4 && (effectiveQuests.zwilling >= 5),
-      questTitle: '5x Wiegezwilling werden',
-      questName: 'Wiegezwilling',
-      progress: Math.min(5, effectiveQuests.zwilling || 0),
-      target: 5,
-      aliases: ['purple', 'deep_purple', 'purpur', 'lila', 'violett', '#a855f7', '#4c1d95']
-    },
-    {
-      id: 'cyan',
-      label: 'Cyan / Mint',
-      hex: '#06b6d4',
-      minLevel: 4,
-      unlocked: userLevel >= 4 && (effectiveQuests.exactFiveG >= 5),
-      questTitle: '5x exakt 5g Abstand (gesamt über Spiele)',
-      questName: 'Präzisions-Schuss',
-      progress: Math.min(5, effectiveQuests.exactFiveG || 0),
-      target: 5,
-      aliases: ['cyan', 'mint', 'neon_mint', '#06b6d4', '#00ffa3']
-    }
-  ];
+    return {
+      ...s,
+      unlocked,
+      progress: s.questMetric ? Math.min(target, metricCount) : undefined
+    };
+  });
 
   // Gesperrte Rahmen-Muster und 'Kein Rahmen' ausblenden: 'none' wird nicht mehr im Dropdown angezeigt
   const availablePatterns = borderPatterns.filter(p => p.unlocked && p.id !== 'none');

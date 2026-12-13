@@ -2235,7 +2235,7 @@ const App: React.FC = () => {
       questInitUserIdRef.current = null;
     }
   }, [supabaseUser?.id, gameState]);
-  const [playerCount, setPlayerCount] = useState(2);
+  const [playerCount, setPlayerCount] = useState(3);
   const [isShortMode, setIsShortMode] = useState(false);
   const [players, setPlayers] = useState<Player[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -4857,7 +4857,8 @@ const App: React.FC = () => {
   const handlePlayerCountConfirm = () => {
     const username = (isSignedIn && supabaseUser) ? (supabaseUser.user_metadata?.username || supabaseUser.email || '') : '';
     const hostAvatar = (isSignedIn && supabaseUser) ? (supabaseUser.user_metadata?.avatar_url || null) : null;
-    const initialPlayers = Array.from({ length: playerCount }, (_, i) => ({
+    const effectivePlayerCount = Math.max(3, playerCount);
+    const initialPlayers = Array.from({ length: effectivePlayerCount }, (_, i) => ({
       id: `p${i}`,
       name: i === 0 ? username : '',
       startWeight: 0,
@@ -7418,8 +7419,8 @@ const App: React.FC = () => {
         {gameState === GameState.PLAYER_COUNT && (
           <div className="p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-md text-center">
             <h2 className="text-2xl font-black mb-8">Spieleranzahl</h2>
-            <select value={playerCount} onChange={e => setPlayerCount(parseInt(e.target.value))} className="w-full p-4 rounded-xl border-2 mb-8 bg-transparent font-bold text-center" style={{ borderColor: BRAND_COLOR }}>
-              {[2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n} Spieler</option>)}
+            <select value={Math.max(3, playerCount)} onChange={e => setPlayerCount(Math.max(3, parseInt(e.target.value)))} className="w-full p-4 rounded-xl border-2 mb-8 bg-transparent font-bold text-center" style={{ borderColor: BRAND_COLOR }}>
+              {[3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n} Spieler</option>)}
             </select>
             <div className="flex flex-col space-y-4 items-center justify-center mb-8">
               <div className="flex items-center space-x-2">
@@ -7592,8 +7593,8 @@ const App: React.FC = () => {
               <button onClick={handlePlayerNamesConfirm} className="w-full text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={handlePlayerNamesConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={handlePlayerNamesConfirm} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
           </div>
           </>
         )}
@@ -7611,12 +7612,12 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
-              <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
+            <div className="hidden sm:flex w-full justify-center">
+              <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={onWeightsSubmit} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
           </div>
           </>
         )}
@@ -7673,12 +7674,12 @@ const App: React.FC = () => {
                 </div>
               );
             })()}
-            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
-              <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 md:py-5 rounded-2xl active:scale-95 shadow-xl cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
+            <div className="hidden sm:flex w-full justify-center">
+              <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl active:scale-95 shadow-xl cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={() => handleTargetWeightConfirm()} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
           </div>
           </>
         )}
@@ -7705,8 +7706,8 @@ const App: React.FC = () => {
                activeEffects={activeEffects}
                onOpenQuestlog={() => setShowWorldOfWiegenQuestlog(true)}
              />
-             <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-               <button onClick={handleNextRound} className="w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl active:scale-95 shadow-2xl cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Runde auswerten</button>
+             <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 sm:pt-2 flex justify-center pointer-events-none sm:pointer-events-auto">
+               <button onClick={handleNextRound} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Runde auswerten</button>
              </div>
           </div>
         )}
@@ -7840,8 +7841,8 @@ const App: React.FC = () => {
               <button onClick={handleTeamNamesConfirm} className="w-full text-white font-bold py-4 rounded-2xl shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={handleTeamNamesConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={handleTeamNamesConfirm} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Startgewichte</button>
           </div>
           </>
         )}
@@ -7869,12 +7870,12 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 mt-6 shadow-2xl justify-center">
-              <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht</button>
+            <div className="hidden sm:flex w-full mt-6 justify-center">
+              <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={onWeightsSubmit} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht</button>
           </div>
           </>
         )}
@@ -7928,12 +7929,12 @@ const App: React.FC = () => {
                 </div>
               );
             })()}
-            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
-              <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Start</button>
+            <div className="hidden sm:flex w-full justify-center">
+              <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Start</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={() => handleTargetWeightConfirm()} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Start</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={() => handleTargetWeightConfirm()} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Start</button>
           </div>
           </>
         )}
@@ -8472,12 +8473,12 @@ const App: React.FC = () => {
                 );
               })}
             </div>
-            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
-              <button onClick={handleSpeedConfigConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Countdown starten</button>
+            <div className="hidden sm:flex w-full justify-center">
+              <button onClick={handleSpeedConfigConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Countdown starten</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={handleSpeedConfigConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Countdown starten</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={handleSpeedConfigConfirm} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Countdown starten</button>
           </div>
           </>
         )}
@@ -8777,12 +8778,12 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="hidden sm:flex w-full bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 shadow-2xl justify-center">
-              <button onClick={handleFinalTargetsConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
+            <div className="hidden sm:flex w-full justify-center">
+              <button onClick={handleFinalTargetsConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
             </div>
           </div>
-          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-            <button onClick={handleFinalTargetsConfirm} className="w-full max-w-md text-white font-bold py-4 rounded-2xl shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
+          <div className="sm:hidden fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+            <button onClick={handleFinalTargetsConfirm} className="pointer-events-auto w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 shadow-lg active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Bestätigen</button>
           </div>
           </>
         )}
@@ -8808,8 +8809,8 @@ const App: React.FC = () => {
                activeEffects={activeEffects}
                onOpenQuestlog={() => setShowWorldOfWiegenQuestlog(true)}
              />
-             <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-t border-slate-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl flex justify-center">
-               <button onClick={handleFinalResultsConfirm} className="w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl active:scale-95 shadow-2xl cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Finale auswerten</button>
+             <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 sm:pt-2 flex justify-center pointer-events-none sm:pointer-events-auto">
+               <button onClick={handleFinalResultsConfirm} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Finale auswerten</button>
              </div>
           </div>
         )}

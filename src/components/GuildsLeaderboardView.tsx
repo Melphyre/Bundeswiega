@@ -817,7 +817,7 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                             setLogoPreviewGuild({ ...guild, rank });
                           }}
                           title="Profilbild in groß & Details ansehen"
-                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold border border-teal-500/30 bg-teal-500/10 text-teal-600 dark:text-teal-400 hover:bg-teal-500/20 active:scale-95 transition-all cursor-pointer flex items-center space-x-1 shadow-xs"
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold border border-teal-500/30 bg-teal-500/10 text-teal-600 dark:text-teal-400 hover:bg-teal-500/20 active:scale-95 transition-all cursor-pointer flex items-center space-x-1 shadow-sm"
                         >
                           <i className="fas fa-id-card text-[9px]"></i>
                           <span>Profil</span>
@@ -972,7 +972,7 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                     </div>
                     <div className="h-2 w-full rounded-full bg-black/20 dark:bg-white/10 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-teal-500 to-amber-400 transition-all duration-500 shadow-xs"
+                        className="h-full rounded-full bg-gradient-to-r from-teal-500 to-amber-400 transition-all duration-500 shadow-sm"
                         style={{ width: `${selectedLvlInfo.progressPercent}%` }}
                       />
                     </div>

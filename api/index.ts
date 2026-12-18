@@ -849,7 +849,7 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l4_teamwiegen_8', level: 4, title: 'Nimm an 8 Teamwiegen teil', xpReward: 20, metric: 'teamwiegen_count', targetValue: 8, targetCount: 8 },
   { id: 'l4_tournament_5', level: 4, title: 'Nimm an 5 Turnieren teil', xpReward: 25, metric: 'tournament_count', targetValue: 5, targetCount: 5 },
   { id: 'l4_5x_total_sub5', level: 4, title: 'Erreiche 5x ein Total unter 5 Gramm', xpReward: 20, metric: 'total_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 5 },
-  { id: 'l4_zero_schnaepse_speed', level: 4, title: 'Speedwiegen ohne einzigen Schnaps', xpReward: 25, titleReward: 'Blitzsauber', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 1, gameMode: 'Speedwiegen' },
+  { id: 'l4_5x_speed_sub100', level: 4, title: 'Beende 5x Speedwiegen in unter 100 Sekunden', xpReward: 25, titleReward: 'Blitzsauber', metric: 'speed_time_sub100_count', targetValue: 5, threshold: 100, targetCount: 5, gameMode: 'Speedwiegen' },
   { 
     id: 'l4_fire_animation_quest', 
     level: 4, 
@@ -957,7 +957,9 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 3, 
     targetCount: 3, 
     animationReward: 'hearts', 
-    rewardDescription: 'Rahmen: Herzchen-Regen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'hearts',
+    rewardDescription: 'Namenskärtchen-Rahmen: Herzchen-Regen' 
   },
   { 
     id: 'l5_border_flame', 
@@ -968,7 +970,9 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 3, 
     targetCount: 3, 
     animationReward: 'flame', 
-    rewardDescription: 'Rahmen: Wandernde Flamme' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'flame',
+    rewardDescription: 'Namenskärtchen-Rahmen: Wandernde Flamme' 
   },
   { 
     id: 'l5_border_lightning', 
@@ -979,7 +983,9 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 3, 
     targetCount: 3, 
     animationReward: 'lightning', 
-    rewardDescription: 'Rahmen: Elektrischer Blitz' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'lightning',
+    rewardDescription: 'Namenskärtchen-Rahmen: Elektrischer Blitz' 
   },
   { 
     id: 'l5_border_wave', 
@@ -990,18 +996,22 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 5, 
     targetCount: 5, 
     animationReward: 'wave', 
-    rewardDescription: 'Rahmen: Schwapp-Welle' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'wave',
+    rewardDescription: 'Namenskärtchen-Rahmen: Schwapp-Welle' 
   },
   { 
     id: 'l5_border_cyber', 
     level: 5, 
-    title: 'Doppelter Cyber-Rahmen: 5x Achievement "Kopfrechner"', 
+    title: 'Industrie-Neonrahmen: 5x Achievement "Kopfrechner"', 
     xpReward: 30, 
     metric: 'ach_kopfrechner_count', 
     targetValue: 5, 
     targetCount: 5, 
     animationReward: 'cyber', 
-    rewardDescription: 'Rahmen: Doppelter Cyber-Rahmen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'cyber',
+    rewardDescription: 'Namenskärtchen-Rahmen: Industrie-Neonrahmen (Flimmern)' 
   },
   { 
     id: 'l5_border_laser', 
@@ -1012,7 +1022,9 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 5, 
     targetCount: 5, 
     animationReward: 'laser', 
-    rewardDescription: 'Rahmen: Laufender Laser-Rahmen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'laser',
+    rewardDescription: 'Namenskärtchen-Rahmen: Laufender Laser-Rahmen' 
   },
   { 
     id: 'l5_border_snow', 
@@ -1023,7 +1035,9 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 5, 
     targetCount: 5, 
     animationReward: 'snow-frame', 
-    rewardDescription: 'Rahmen: Eiszapfen / Schnee' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'snow-frame',
+    rewardDescription: 'Namenskärtchen-Rahmen: Eiszapfen / Schnee' 
   },
   { 
     id: 'l5_border_matrix', 
@@ -1034,7 +1048,74 @@ const SERVER_LEVEL_QUESTS = [
     targetValue: 5, 
     targetCount: 5, 
     animationReward: 'matrix-frame', 
-    rewardDescription: 'Rahmen: Matrix-Code-Rahmen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'matrix-frame',
+    rewardDescription: 'Namenskärtchen-Rahmen: Matrix-Code-Rahmen' 
+  },
+
+  // Level-5 Quests für Profilbild-Rahmen (unabhängig von Namenskärtchen-Rahmen)
+  {
+    id: 'l5_av_simple',
+    level: 5,
+    title: 'Erster Schliff: Lege für deinen Namenshintergrund eine Farbe oder ein Muster fest',
+    xpReward: 25,
+    metric: 'name_bg_customized_count',
+    targetValue: 1,
+    targetCount: 1,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'simple',
+    rewardDescription: 'Profilbild-Rahmen: Einfacher Rahmen'
+  },
+  {
+    id: 'l5_av_neon_glow',
+    level: 5,
+    title: 'Stammgast an der Waage: Erreiche 10× ein Total < 11,0g im Standardspiel',
+    xpReward: 30,
+    metric: 'total_less_than',
+    targetValue: 11.0,
+    threshold: 11.0,
+    targetCount: 10,
+    gameMode: 'Standardspiel',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'neon-glow',
+    rewardDescription: 'Profilbild-Rahmen: Pulsierender Neon-Glow'
+  },
+  {
+    id: 'l5_av_cyber',
+    level: 5,
+    title: 'Nachtschicht in der Kneipe: Beende 3 Standardspiele mit mindestens 11 Runden',
+    xpReward: 30,
+    metric: 'standard_11plus_rounds_count',
+    targetValue: 3,
+    targetCount: 3,
+    gameMode: 'Standardspiel',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'cyber',
+    rewardDescription: 'Profilbild-Rahmen: Industrie-Neonrahmen (Flimmern)'
+  },
+  // Level-5 Quests für neue Namenshintergrund-Animationen
+  {
+    id: 'l5_bg_sakura_branches',
+    level: 5,
+    title: 'Kirschblütenzweige: Habe ein Profilbild, einen Hintergrund, einen Namenskärtchenrahmen und einen Profilrahmen eingestellt',
+    xpReward: 20,
+    metric: 'full_cosmetic_setup_count',
+    targetValue: 1,
+    targetCount: 1,
+    animationReward: 'sakura-branches',
+    rewardDescription: 'Namenshintergrund-Animation: Kirschblütenzweige'
+  },
+  {
+    id: 'l5_bg_pumpkin_spook',
+    level: 5,
+    title: 'Kürbisspukgesicht: Spiele ein Standardspiel zwischen 0 und 3 Uhr',
+    xpReward: 20,
+    metric: 'standard_night_0_3_count',
+    targetValue: 1,
+    targetCount: 1,
+    gameMode: 'Standardspiel',
+    animationReward: 'pumpkin-spook',
+    rewardDescription: 'Namenshintergrund-Animation: Kürbisspukgesicht'
   },
 
   // --- LEVEL 6 ---
@@ -1043,6 +1124,84 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l6_tournament_10', level: 6, title: 'Nimm an 10 Turnieren teil', xpReward: 35, metric: 'tournament_count', targetValue: 10, targetCount: 10 },
   { id: 'l6_5x_avg_sub2', level: 6, title: 'Erreiche 5x einen Durchschnitt unter 2 Gramm', xpReward: 35, titleReward: 'Konstanz-Monster', metric: 'avg_less_than', targetValue: 2.0, threshold: 2.0, targetCount: 5 },
   { id: 'l6_10x_total_sub4', level: 6, title: 'Erreiche 10x ein Total unter 4 Gramm', xpReward: 35, metric: 'total_less_than', targetValue: 4.0, threshold: 4.0, targetCount: 10 },
+  // Level-6 Quests für Profilbild-Rahmen
+  {
+    id: 'l6_av_wave',
+    level: 6,
+    title: 'Ruhige Hand, voller Krug: Lande in 5 Runden innerhalb von ±3g ohne Strafpunkt',
+    xpReward: 35,
+    metric: 'close_round_no_schnaps_count',
+    targetValue: 5,
+    targetCount: 5,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'wave',
+    rewardDescription: 'Profilbild-Rahmen: Schwapp-Welle'
+  },
+  {
+    id: 'l6_av_snow',
+    level: 6,
+    title: 'Eiskalt abserviert: Beende 2 Spiele als Gesamtsieger (Platz 1) mit max. 3 Strafpunkten',
+    xpReward: 35,
+    metric: 'win_max3_schnaepse_count',
+    targetValue: 2,
+    targetCount: 2,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'snow-frame',
+    rewardDescription: 'Profilbild-Rahmen: Eiszapfen / Schnee'
+  },
+  {
+    id: 'l6_av_hearts',
+    level: 6,
+    title: 'Teamplayer und Zwilling: Werde 10× Wiegezwilling (gleiches Gewicht wie ein Mitspieler)',
+    xpReward: 35,
+    metric: 'same_weight_count',
+    targetValue: 10,
+    targetCount: 10,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'hearts',
+    rewardDescription: 'Profilbild-Rahmen: Herzchen-Regen'
+  },
+  {
+    id: 'l6_av_flame',
+    level: 6,
+    title: 'Heißer Lauf: Halte eine Serie von 4 Runden in Folge mit < 5,0g Abstand',
+    xpReward: 35,
+    metric: 'streak_4_sub5g_count',
+    targetValue: 1,
+    targetCount: 1,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'flame',
+    rewardDescription: 'Profilbild-Rahmen: Wandernde Flamme'
+  },
+  // Level-6 Quests für neue einheitliche Rahmen (Namenskärtchen & Profilbild)
+  {
+    id: 'l6_frame_inferno',
+    level: 6,
+    title: 'Inferno: Erhalte an einem einzigen Tag mehr als 25 XP',
+    xpReward: 20,
+    metric: 'daily_xp_gt_25_count',
+    targetValue: 1,
+    targetCount: 1,
+    animationReward: 'inferno',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'inferno',
+    avatarFrameReward: 'inferno',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Inferno'
+  },
+  {
+    id: 'l6_frame_surf',
+    level: 6,
+    title: 'Brandung: Werde in drei aufeinanderfolgenden Spielen Erster, Zweiter oder Dritter',
+    xpReward: 20,
+    metric: 'consecutive_top3_3_count',
+    targetValue: 3,
+    targetCount: 3,
+    animationReward: 'surf',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'surf',
+    avatarFrameReward: 'surf',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Brandung'
+  },
 
   // --- LEVEL 7 ---
   { id: 'l7_75_games_total', level: 7, title: 'Absolviere 75 Spiele', xpReward: 40, metric: 'games_count', targetValue: 75, targetCount: 75 },
@@ -1050,6 +1209,74 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l7_tournament_12', level: 7, title: 'Nimm an 12 Turnieren teil', xpReward: 40, metric: 'tournament_count', targetValue: 12, targetCount: 12 },
   { id: 'l7_avg_sub1', level: 7, title: 'Perfektioniert: Durchschnitt unter 1,0 Gramm!', xpReward: 50, titleReward: 'Meister der Waage', metric: 'avg_less_than', targetValue: 1.0, threshold: 1.0, targetCount: 1 },
   { id: 'l7_10x_zero_schnaepse', level: 7, title: 'Absolviere 10 Spiele ohne einen Schnaps', xpReward: 40, titleReward: 'Nüchterner Meister', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 10 },
+  // Level-7 Quests für Profilbild-Rahmen
+  {
+    id: 'l7_av_lightning',
+    level: 7,
+    title: 'Hochspannung: Schließe 3 Speedwiegen mit Zeit < 110s UND Ø < 6,0g ab',
+    xpReward: 45,
+    metric: 'speed_sub110_avg_sub6_count',
+    targetValue: 3,
+    targetCount: 3,
+    gameMode: 'Speedwiegen',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'lightning',
+    rewardDescription: 'Profilbild-Rahmen: Elektrischer Blitz'
+  },
+  {
+    id: 'l7_av_laser',
+    level: 7,
+    title: 'Laser-Fokus: Lande 3 Volltreffer (0g Abstand) in einem einzigen Standardspiel',
+    xpReward: 45,
+    metric: 'standard_3_bullseyes_game_count',
+    targetValue: 1,
+    targetCount: 1,
+    gameMode: 'Standardspiel',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'laser',
+    rewardDescription: 'Profilbild-Rahmen: Laufender Laser-Rahmen'
+  },
+  {
+    id: 'l7_av_matrix',
+    level: 7,
+    title: 'System-Hacker: Treffe 3× eine Schnappszahl oder glatte Hunderterzahl in einem Spiel',
+    xpReward: 45,
+    metric: 'game_3_special_weights_count',
+    targetValue: 1,
+    targetCount: 1,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'matrix-frame',
+    rewardDescription: 'Profilbild-Rahmen: Matrix-Code-Rahmen'
+  },
+  // Level-7 Quests für neue einheitliche Rahmen (Namenskärtchen & Profilbild)
+  {
+    id: 'l7_frame_sakura_rain',
+    level: 7,
+    title: 'Kirschblütenregen: Logge dich an 14 Tagen ein',
+    xpReward: 20,
+    metric: 'unique_login_days_count',
+    targetValue: 14,
+    targetCount: 14,
+    animationReward: 'sakura-rain',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'sakura-rain',
+    avatarFrameReward: 'sakura-rain',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Kirschblütenregen'
+  },
+  {
+    id: 'l7_frame_halloween',
+    level: 7,
+    title: 'Halloween: Spiele 3 Spiele zwischen 22 und 03 Uhr oder im Oktober',
+    xpReward: 20,
+    metric: 'halloween_games_count',
+    targetValue: 3,
+    targetCount: 3,
+    animationReward: 'halloween',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'halloween',
+    avatarFrameReward: 'halloween',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Halloween'
+  },
 
   // --- LEVEL 8 ---
   { id: 'l8_50_standard', level: 8, title: 'Spiele 50 Standardspiele', xpReward: 45, metric: 'games_count', targetValue: 50, targetCount: 50, gameMode: 'Standardspiel' },
@@ -1142,6 +1369,122 @@ function getServerEventTimestampMs(record: any): number | null {
     if (!isNaN(parsed)) return parsed;
   }
   return null;
+}
+
+function getServerBerlinTimeParts(ms: number): { dateKey: string; month: number; hour: number } {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Berlin',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hour12: false
+    });
+    const parts = fmt.formatToParts(new Date(ms));
+    const getPart = (t: string) => parts.find(p => p.type === t)?.value || '';
+    const y = getPart('year');
+    const m = getPart('month');
+    const d = getPart('day');
+    const h = Number(getPart('hour')) % 24;
+    return {
+      dateKey: `${y}-${m}-${d}`,
+      month: Number(m) || (new Date(ms).getMonth() + 1),
+      hour: isNaN(h) ? 0 : h
+    };
+  } catch {
+    const dt = new Date(ms);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return { dateKey: `${y}-${m}-${d}`, month: dt.getMonth() + 1, hour: dt.getHours() };
+  }
+}
+
+function hasServerExplicitTimestamp(record: any): boolean {
+  if (!record) return false;
+  const iso = record.created_at || record.timestamp;
+  if (!iso) return false;
+  const parsed = new Date(iso).getTime();
+  return !isNaN(parsed);
+}
+
+function hasServerFullCosmeticSetup(profile: any, effectiveAvatarUrl?: string): boolean {
+  const avatar = effectiveAvatarUrl || profile?.avatar_url || profile?.image_url || '';
+  const hasAvatar =
+    typeof avatar === 'string' &&
+    avatar.trim() !== '' &&
+    !avatar.includes('unknown.svg');
+
+  const rawBg = typeof profile?.name_bg_color === 'string' ? profile.name_bg_color.trim().toLowerCase() : '';
+  const hasBg =
+    rawBg !== '' &&
+    rawBg !== 'none' &&
+    rawBg !== 'none:none' &&
+    rawBg !== 'transparent' &&
+    !rawBg.startsWith('none:');
+
+  const rawGlow = typeof profile?.name_glow === 'string' ? profile.name_glow.trim().toLowerCase() : '';
+  let hasGlow = false;
+  if (rawGlow && rawGlow !== 'none' && rawGlow !== 'none:none' && rawGlow !== 'transparent') {
+    if (rawGlow.includes(':')) {
+      const [pPart, cPart] = rawGlow.split(':');
+      hasGlow =
+        pPart !== 'none' && pPart !== 'transparent' && pPart !== 'keine' &&
+        cPart !== 'none' && cPart !== 'transparent' && cPart !== 'keine';
+    } else {
+      hasGlow = ![
+        'simple', 'neon-glow', 'hearts', 'flame', 'lightning', 'wave', 'cyber',
+        'laser', 'snow-frame', 'matrix-frame', 'inferno', 'surf', 'sakura-rain', 'halloween'
+      ].includes(rawGlow);
+    }
+  }
+
+  const rawAvatarFrame = typeof profile?.avatar_frame === 'string' ? profile.avatar_frame.trim().toLowerCase() : '';
+  let hasAvatarFrame = false;
+  if (rawAvatarFrame && rawAvatarFrame !== 'none' && rawAvatarFrame !== 'none:none' && rawAvatarFrame !== 'transparent') {
+    if (rawAvatarFrame.includes(':')) {
+      const [pPart] = rawAvatarFrame.split(':');
+      hasAvatarFrame = pPart !== 'none' && pPart !== 'transparent' && pPart !== 'keine';
+    } else {
+      hasAvatarFrame = true;
+    }
+  }
+
+  return hasAvatar && hasBg && hasGlow && hasAvatarFrame;
+}
+
+async function appendServerDailyXp(
+  userId: string,
+  xpToAdd: number,
+  tsMs: number = Date.now(),
+  existingMeta?: Record<string, any> | null
+): Promise<Record<string, any> | null> {
+  if (!userId || !xpToAdd || xpToAdd <= 0 || !supabaseAdmin?.auth?.admin) return existingMeta || null;
+  try {
+    let baseMeta: Record<string, any> = existingMeta ? { ...existingMeta } : {};
+    if (!existingMeta && supabaseAdmin.auth.admin.getUserById) {
+      const { data: uData } = await supabaseAdmin.auth.admin.getUserById(userId);
+      baseMeta = { ...(uData?.user?.user_metadata || {}) };
+    }
+    const { dateKey } = getServerBerlinTimeParts(tsMs);
+    const prevTracker = baseMeta.daily_xp_tracker;
+    let entries: Array<{ ts: number; xp: number }> = [];
+    if (prevTracker && prevTracker.date === dateKey && Array.isArray(prevTracker.entries)) {
+      entries = [...prevTracker.entries];
+    }
+    entries.push({ ts: tsMs, xp: Number(xpToAdd) });
+    if (entries.length > 200) entries = entries.slice(entries.length - 200);
+    const nextMeta = {
+      ...baseMeta,
+      daily_xp_tracker: { date: dateKey, entries }
+    };
+    await supabaseAdmin.auth.admin.updateUserById(userId, { user_metadata: nextMeta });
+    return nextMeta;
+  } catch (err) {
+    console.warn('appendServerDailyXp warning:', err);
+    return existingMeta || null;
+  }
 }
 
 const serverQuestEvalLocks = new Map<string, Promise<any>>();
@@ -1266,7 +1609,7 @@ function getServerSpeedNormalizedScore(r: any): number | null {
 async function serverEvaluateQuestsForUser(
   userId: string,
   roundIncrements: Record<string, number> = {},
-  options?: { eventTimestampIso?: string | null; isDuplicateGame?: boolean; isWinner?: boolean; eventGameMode?: string | null }
+  options?: { eventTimestampIso?: string | null; isDuplicateGame?: boolean; isWinner?: boolean; eventGameMode?: string | null; top3Outcome?: 'win' | 'loss' }
 ): Promise<{ updatedQuestProgress: any[]; bonusXpEarned: number; unlockedTitles: string[] }> {
   const prevLock = serverQuestEvalLocks.get(userId) || Promise.resolve();
   const runPromise = prevLock.then(() => runServerEvaluateQuestsForUser(userId, roundIncrements, options));
@@ -1284,25 +1627,30 @@ async function serverEvaluateQuestsForUser(
 async function runServerEvaluateQuestsForUser(
   userId: string,
   roundIncrements: Record<string, number> = {},
-  options?: { eventTimestampIso?: string | null; isDuplicateGame?: boolean; isWinner?: boolean; eventGameMode?: string | null }
+  options?: { eventTimestampIso?: string | null; isDuplicateGame?: boolean; isWinner?: boolean; eventGameMode?: string | null; top3Outcome?: 'win' | 'loss' }
 ): Promise<{ updatedQuestProgress: any[]; bonusXpEarned: number; unlockedTitles: string[] }> {
   const resultPayload = { updatedQuestProgress: [] as any[], bonusXpEarned: 0, unlockedTitles: [] as string[] };
   if (!userId || !supabaseAdmin) return resultPayload;
   try {
-    const [profRes, resultsRes, teamPlayersRes, qpRes, titlesRes, achRes] = await Promise.all([
+    const [profRes, resultsRes, teamPlayersRes, qpRes, titlesRes, achRes, authUserRes] = await Promise.all([
       supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabaseAdmin.from('game_results').select('*').eq('user_id', userId),
       supabaseAdmin.from('teamwiegen_players').select('game_id').eq('user_id', userId),
       supabaseAdmin.from('user_quest_progress').select('*').eq('user_id', userId),
       supabaseAdmin.from('user_titles').select('title').eq('user_id', userId),
-      supabaseAdmin.from('achievements').select('achievement_id, title, created_at').eq('user_id', userId)
+      supabaseAdmin.from('achievements').select('achievement_id, title, created_at').eq('user_id', userId),
+      supabaseAdmin.auth?.admin?.getUserById ? supabaseAdmin.auth.admin.getUserById(userId).catch(() => ({ data: null })) : Promise.resolve({ data: null })
     ]);
 
     const allAchRows: Array<{ achievement_id?: string; title?: string; created_at?: string | null }> = Array.isArray(achRes?.data) ? achRes.data : [];
 
     const profile = profRes?.data;
+    const authUserMeta: Record<string, any> = authUserRes?.data?.user?.user_metadata || {};
     const userLevel = profile ? Number(profile.level) || 1 : 1;
-    const effectiveAvatarUrl = profile?.avatar_url || profile?.image_url || '';
+    let effectiveAvatarUrl = profile?.avatar_url || profile?.image_url || '';
+    if ((!effectiveAvatarUrl || effectiveAvatarUrl.includes('unknown.svg')) && authUserMeta?.avatar_url) {
+      effectiveAvatarUrl = authUserMeta.avatar_url;
+    }
 
     let safeResults: any[] = Array.isArray(resultsRes?.data) ? [...resultsRes.data] : [];
     const teamGameIds: string[] = (teamPlayersRes?.data || []).map((tp: any) => tp.game_id).filter(Boolean);
@@ -1376,7 +1724,18 @@ async function runServerEvaluateQuestsForUser(
           typeof effectiveAvatarUrl === 'string' &&
           effectiveAvatarUrl.trim() !== '' &&
           !effectiveAvatarUrl.includes('unknown.svg');
-        const initialProgress = q.metric === 'profile_pic' && hasAvatar ? 1 : 0;
+        const hasCustomBg =
+          profile?.name_bg_color &&
+          typeof profile.name_bg_color === 'string' &&
+          profile.name_bg_color.trim() !== '' &&
+          profile.name_bg_color !== 'none' &&
+          profile.name_bg_color !== 'none:none';
+        const initialProgress =
+          (q.metric === 'profile_pic' && hasAvatar) ||
+          (q.metric === 'name_bg_customized_count' && hasCustomBg) ||
+          (q.metric === 'full_cosmetic_setup_count' && hasServerFullCosmeticSetup(profile, effectiveAvatarUrl))
+            ? 1
+            : 0;
         const initialCompleted = initialProgress >= targetCount;
 
         const initRow = {
@@ -1505,6 +1864,7 @@ async function runServerEvaluateQuestsForUser(
         case 'max_schnaepse': {
           const threshold = (q as any).threshold !== undefined ? (q as any).threshold : q.targetValue;
           const matchCount = questResults.filter(r => {
+            if (isSpeedServerRecord(r)) return false;
             if (!matchesServerQuestGameMode(r, q.gameMode)) return false;
             return r.schnaepse !== null && r.schnaepse !== undefined && Number(r.schnaepse) <= threshold;
           }).length;
@@ -1658,12 +2018,13 @@ async function runServerEvaluateQuestsForUser(
         }
 
         case 'speed_time_sub100_count': {
+          const threshold = (q as any).threshold !== undefined ? (q as any).threshold : 100;
           const count = storedProgress + metricInc;
           const sub100 = questResults.filter(r => {
-            const mode = (r.game_mode || '').toLowerCase();
-            const isSpeed = mode.includes('speed') || !!r.is_speed_mode;
-            const t = r.time_seconds !== undefined && r.time_seconds !== null ? Number(r.time_seconds) : (r.time !== undefined ? Number(r.time) : null);
-            return isSpeed && t !== null && t > 0 && t < 100;
+            if (!isSpeedServerRecord(r)) return false;
+            const rawT = r.time_seconds ?? r.time ?? r.Time ?? r.total_time;
+            const t = rawT !== undefined && rawT !== null && rawT !== '' ? Number(rawT) : NaN;
+            return !isNaN(t) && t > 0 && t < threshold;
           }).length;
           progress = Math.max(progress, count, sub100);
           break;
@@ -1696,6 +2057,156 @@ async function runServerEvaluateQuestsForUser(
           let count = storedProgress + metricInc;
           if (questAchievementIds.has('sharpshooter')) count = Math.max(count, 1);
           progress = Math.max(progress, count);
+          break;
+        }
+
+        case 'name_bg_customized_count': {
+          const hasCustomBg =
+            profile?.name_bg_color &&
+            typeof profile.name_bg_color === 'string' &&
+            profile.name_bg_color.trim() !== '' &&
+            profile.name_bg_color !== 'none' &&
+            profile.name_bg_color !== 'none:none';
+          const count = storedProgress + metricInc;
+          progress = Math.max(progress, count, hasCustomBg ? 1 : 0);
+          break;
+        }
+
+        case 'standard_11plus_rounds_count': {
+          const count = storedProgress + metricInc;
+          const gameMatches = questResults.filter(r => {
+            if (!matchesServerQuestGameMode(r, 'Standardspiel')) return false;
+            const rc = Array.isArray(r.rounds) ? r.rounds.length : Number(r.rounds_count || 0);
+            return rc >= 11;
+          }).length;
+          progress = Math.max(progress, count, gameMatches);
+          break;
+        }
+
+        case 'close_round_no_schnaps_count': {
+          const count = storedProgress + metricInc;
+          progress = Math.max(progress, count);
+          break;
+        }
+
+        case 'win_max3_schnaepse_count': {
+          const count = storedProgress + metricInc;
+          const winMatches = questResults.filter(r => {
+            if (isSpeedServerRecord(r)) return false;
+            const isWin = r.is_winner === true || r.rank === 1 || r.won === true;
+            const isDisq = Boolean(r.disqualified || r.isDisqualified);
+            const schnaps = r.schnaepse !== null && r.schnaepse !== undefined ? Number(r.schnaepse) : 999;
+            return isWin && !isDisq && schnaps <= 3;
+          }).length;
+          progress = Math.max(progress, count, winMatches);
+          break;
+        }
+
+        case 'streak_4_sub5g_count': {
+          const count = storedProgress + metricInc;
+          progress = Math.max(progress, count);
+          break;
+        }
+
+        case 'speed_sub110_avg_sub6_count': {
+          const count = storedProgress + metricInc;
+          const matchCount = questResults.filter(r => {
+            if (!isSpeedServerRecord(r)) return false;
+            const rawT = r.time_seconds ?? r.time ?? r.Time ?? r.total_time;
+            const t = rawT !== undefined && rawT !== null && rawT !== '' ? Number(rawT) : NaN;
+            const avgRaw = r.avg ?? r.average ?? r.average_distance;
+            const a = avgRaw !== undefined && avgRaw !== null && avgRaw !== '' ? Number(avgRaw) : NaN;
+            return !isNaN(t) && t > 0 && t < 110 && !isNaN(a) && a >= 0 && a < 6.0;
+          }).length;
+          progress = Math.max(progress, count, matchCount);
+          break;
+        }
+
+        case 'standard_3_bullseyes_game_count': {
+          let count = storedProgress + metricInc;
+          const hasStdBullseyeKing = questAchRows.some(
+            (a: any) => String(a.achievement_id || a.title) === 'bullseye_king'
+          );
+          if (hasStdBullseyeKing) count = Math.max(count, 1);
+          progress = Math.max(progress, count);
+          break;
+        }
+
+        case 'game_3_special_weights_count': {
+          const count = storedProgress + metricInc;
+          progress = Math.max(progress, count);
+          break;
+        }
+
+        case 'full_cosmetic_setup_count': {
+          const count = storedProgress + metricInc;
+          const isFull = hasServerFullCosmeticSetup(profile, effectiveAvatarUrl);
+          progress = Math.max(progress, count, isFull ? 1 : 0);
+          break;
+        }
+
+        case 'standard_night_0_3_count': {
+          const count = storedProgress + metricInc;
+          const nightMatches = questResults.filter(r => {
+            if (!matchesServerQuestGameMode(r, 'Standardspiel')) return false;
+            if (!hasServerExplicitTimestamp(r)) return false;
+            const ms = getServerEventTimestampMs(r);
+            if (ms === null) return false;
+            const { hour } = getServerBerlinTimeParts(ms);
+            return hour >= 0 && hour < 3;
+          }).length;
+          progress = Math.max(progress, count, nightMatches);
+          break;
+        }
+
+        case 'daily_xp_gt_25_count': {
+          const count = storedProgress + metricInc;
+          const { dateKey: todayKey } = getServerBerlinTimeParts(nowMs);
+          const tracker = authUserMeta?.daily_xp_tracker;
+          let dailySum = 0;
+          if (tracker && tracker.date === todayKey && Array.isArray(tracker.entries)) {
+            dailySum = tracker.entries
+              .filter((e: any) => e && typeof e.ts === 'number' && e.ts >= questCreatedAtMs && Number(e.xp) > 0)
+              .reduce((sum: number, e: any) => sum + Number(e.xp), 0);
+          }
+          progress = Math.max(progress, count, dailySum > 25 ? 1 : 0);
+          break;
+        }
+
+        case 'consecutive_top3_3_count': {
+          if (isEventEligible) {
+            if (options?.top3Outcome === 'win') {
+              progress = storedProgress + 1;
+            } else if (options?.top3Outcome === 'loss') {
+              progress = 0;
+            }
+          }
+          break;
+        }
+
+        case 'unique_login_days_count': {
+          const count = storedProgress + metricInc;
+          const loginDaysArr: Array<{ day: string; ts: number }> = Array.isArray(authUserMeta?.login_days) ? authUserMeta.login_days : [];
+          const uniqueDays = new Set<string>();
+          for (const entry of loginDaysArr) {
+            if (entry && entry.day && typeof entry.ts === 'number' && entry.ts >= questCreatedAtMs) {
+              uniqueDays.add(entry.day);
+            }
+          }
+          progress = Math.max(progress, count, uniqueDays.size);
+          break;
+        }
+
+        case 'halloween_games_count': {
+          const count = storedProgress + metricInc;
+          const halloweenMatches = questResults.filter(r => {
+            const ms = getServerEventTimestampMs(r);
+            if (ms === null) return false;
+            const { month, hour } = getServerBerlinTimeParts(ms);
+            if (month === 10) return true;
+            return hasServerExplicitTimestamp(r) && (hour >= 22 || hour < 3);
+          }).length;
+          progress = Math.max(progress, count, halloweenMatches);
           break;
         }
       }
@@ -1735,6 +2246,42 @@ async function runServerEvaluateQuestsForUser(
             resultPayload.unlockedTitles.push((q as any).titleReward);
           } catch (tErr) {
             console.warn('Backend title upsert warning:', tErr);
+          }
+        }
+      }
+    }
+
+    if (bonusXpEarned > 0) {
+      const updatedMeta = await appendServerDailyXp(userId, bonusXpEarned, nowMs, authUserMeta);
+      if (userLevel >= 6 && !completedQuestIds.has('l6_frame_inferno')) {
+        const infernoIdx = resultPayload.updatedQuestProgress.findIndex((p: any) => p.quest_id === 'l6_frame_inferno');
+        const infernoRow = infernoIdx >= 0 ? resultPayload.updatedQuestProgress[infernoIdx] : null;
+        if (infernoRow && !infernoRow.is_completed) {
+          const infernoStartMs = new Date(infernoRow.created_at || nowIso).getTime();
+          const { dateKey: todayKey } = getServerBerlinTimeParts(nowMs);
+          const tracker = updatedMeta?.daily_xp_tracker;
+          let dailySum = 0;
+          if (tracker && tracker.date === todayKey && Array.isArray(tracker.entries)) {
+            dailySum = tracker.entries
+              .filter((e: any) => e && typeof e.ts === 'number' && e.ts >= infernoStartMs && Number(e.xp) > 0)
+              .reduce((sum: number, e: any) => sum + Number(e.xp), 0);
+          }
+          if (dailySum > 25) {
+            const completedInferno = {
+              ...infernoRow,
+              current_progress: 1,
+              is_completed: true,
+              completed_at: nowIso,
+              updated_at: nowIso
+            };
+            try {
+              await supabaseAdmin.from('user_quest_progress').upsert(completedInferno, { onConflict: 'user_id,quest_id' });
+              resultPayload.updatedQuestProgress[infernoIdx] = completedInferno;
+              bonusXpEarned += 20;
+              completedQuestIds.add('l6_frame_inferno');
+            } catch (infErr) {
+              console.warn('Inferno bonus XP re-eval warning:', infErr);
+            }
           }
         }
       }
@@ -2132,6 +2679,45 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
       if (timeVal !== null && timeVal > 0 && timeVal < 100) {
         derivedIncrements.speed_time_sub100_count = (derivedIncrements.speed_time_sub100_count || 0) + 1;
       }
+      if (timeVal !== null && timeVal > 0 && timeVal < 110 && gameResultData.avg !== undefined && gameResultData.avg !== null && avgVal >= 0 && avgVal < 6.0) {
+        derivedIncrements.speed_sub110_avg_sub6_count = (derivedIncrements.speed_sub110_avg_sub6_count || 0) + 1;
+      }
+    } else {
+      const rankVal = gameResultData.rank !== undefined ? Number(gameResultData.rank) : (payload.rank !== undefined ? Number(payload.rank) : undefined);
+      const isWinVal = gameResultData.isWinner !== undefined ? Boolean(gameResultData.isWinner) : (payload.isWinner !== undefined ? Boolean(payload.isWinner) : (rankVal === 1));
+      const isDisqVal = Boolean(gameResultData.disqualified || gameResultData.isDisqualified || payload.disqualified);
+      if (isWinVal && !isDisqVal && schnapsVal <= 3) {
+        derivedIncrements.win_max3_schnaepse_count = (derivedIncrements.win_max3_schnaepse_count || 0) + 1;
+      }
+      if (!isTeamGame && !isTournamentGame) {
+        const roundsCount = Number(gameResultData.rounds_count || payload.rounds_count || 0);
+        if (roundsCount >= 11) {
+          derivedIncrements.standard_11plus_rounds_count = (derivedIncrements.standard_11plus_rounds_count || 0) + 1;
+        }
+        const bullseyesCount = Number(gameResultData.bullseyes_count || payload.bullseyes_count || 0);
+        const hasBullseyeKing = Array.isArray(payload.achievements) && payload.achievements.some((a: any) => String(a.id || a.achievement_id || '').toLowerCase() === 'bullseye_king');
+        if (bullseyesCount >= 3 || hasBullseyeKing) {
+          derivedIncrements.standard_3_bullseyes_game_count = (derivedIncrements.standard_3_bullseyes_game_count || 0) + 1;
+        }
+      }
+    }
+
+    if (Boolean(gameResultData.has_streak_4_sub5g || payload.has_streak_4_sub5g)) {
+      derivedIncrements.streak_4_sub5g_count = (derivedIncrements.streak_4_sub5g_count || 0) + 1;
+    }
+    const specialWeightsCount = Number(gameResultData.special_weights_count || payload.special_weights_count || 0);
+    if (specialWeightsCount >= 3) {
+      derivedIncrements.game_3_special_weights_count = (derivedIncrements.game_3_special_weights_count || 0) + 1;
+    }
+
+    const parsedSavedMs = savedGameCreatedAt ? new Date(savedGameCreatedAt).getTime() : NaN;
+    const gameCreatedMs = !isNaN(parsedSavedMs) ? parsedSavedMs : Date.now();
+    const { month: gameBerlinMonth, hour: gameBerlinHour } = getServerBerlinTimeParts(gameCreatedMs);
+    if (gameBerlinMonth === 10 || gameBerlinHour >= 22 || gameBerlinHour < 3) {
+      derivedIncrements.halloween_games_count = (derivedIncrements.halloween_games_count || 0) + 1;
+    }
+    if (!isSpeedGame && !isTeamGame && !isTournamentGame && gameBerlinHour >= 0 && gameBerlinHour < 3) {
+      derivedIncrements.standard_night_0_3_count = (derivedIncrements.standard_night_0_3_count || 0) + 1;
     }
 
     const roundIncrements: Record<string, number> = {};
@@ -2255,13 +2841,22 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
             finalProfileStats = profileUpdates;
           }
 
-          // 6. Quests synchron und lückenlos auswerten (erst ab quest.created_at)
+          // 6. Tages-XP-Tracker fortschreiben und Quests synchron auswerten (erst ab quest.created_at)
           try {
+            if (xpEarned > 0) {
+              await appendServerDailyXp(userId, xpEarned, gameCreatedMs);
+            }
+            const hasRank = rank !== undefined && !isNaN(rank) && rank >= 1;
+            const top3Outcome: 'win' | 'loss' | undefined =
+              hasRank && !isDisqualified && rank <= 3
+                ? 'win'
+                : ((hasRank || isDisqualified) ? 'loss' : undefined);
             const qRes = await serverEvaluateQuestsForUser(userId, roundIncrements, {
               eventTimestampIso: savedGameCreatedAt,
               isDuplicateGame: false,
               isWinner: isWinner && !isDisqualified,
-              eventGameMode: insertPayload.game_mode
+              eventGameMode: insertPayload.game_mode,
+              top3Outcome
             });
             finalQuestProgress = qRes.updatedQuestProgress;
             if (qRes.bonusXpEarned > 0) {
@@ -2344,7 +2939,19 @@ async function handleUpdateNameBg(req: VercelRequest, res: VercelResponse) {
     } catch {
       await supabaseAdmin.from('profiles').update({ name_bg_color: name_bg_color || 'none' }).eq('id', userId);
     }
-    return res.status(200).json({ success: true });
+
+    const isCustomBg =
+      Boolean(name_bg_color && String(name_bg_color).trim() !== '' && name_bg_color !== 'none' && name_bg_color !== 'none:none') ||
+      Boolean(bg_color && bg_color !== 'none') ||
+      Boolean(bg_animation && bg_animation !== 'none');
+    let questProgress: any[] = [];
+    try {
+      const qRes = await serverEvaluateQuestsForUser(userId, isCustomBg ? { name_bg_customized_count: 1 } : {});
+      questProgress = qRes.updatedQuestProgress;
+    } catch (qErr) {
+      console.warn('handleUpdateNameBg quest eval warning:', qErr);
+    }
+    return res.status(200).json({ success: true, questProgress });
   } catch (err: any) {
     console.error("handleUpdateNameBg Crash:", err);
     return res.status(200).json({ success: false, error: err?.message || 'Error' });
@@ -2361,7 +2968,14 @@ async function handleUpdateNameGlow(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ success: false });
     }
     await supabaseAdmin.from('profiles').update({ name_glow: name_glow || 'none' }).eq('id', userId);
-    return res.status(200).json({ success: true });
+    let questProgress: any[] = [];
+    try {
+      const qRes = await serverEvaluateQuestsForUser(userId, {});
+      questProgress = qRes.updatedQuestProgress;
+    } catch (qErr) {
+      console.warn('handleUpdateNameGlow quest eval warning:', qErr);
+    }
+    return res.status(200).json({ success: true, questProgress });
   } catch (err: any) {
     console.error("handleUpdateNameGlow Crash:", err);
     return res.status(200).json({ success: false, error: err?.message || 'Error' });
@@ -2388,9 +3002,76 @@ async function handleUpdateCosmetics(req: VercelRequest, res: VercelResponse) {
     if (Object.keys(updates).length > 0) {
       await supabaseAdmin.from('profiles').update(updates).eq('id', userId);
     }
-    return res.status(200).json({ success: true, updates });
+    const isCustomBg =
+      name_bg_color !== undefined &&
+      String(name_bg_color).trim() !== '' &&
+      name_bg_color !== 'none' &&
+      name_bg_color !== 'none:none';
+    let questProgress: any[] = [];
+    try {
+      const qRes = await serverEvaluateQuestsForUser(userId, isCustomBg ? { name_bg_customized_count: 1 } : {});
+      questProgress = qRes.updatedQuestProgress;
+    } catch (qErr) {
+      console.warn('handleUpdateCosmetics quest eval warning:', qErr);
+    }
+    return res.status(200).json({ success: true, updates, questProgress });
   } catch (err: any) {
     console.error("handleUpdateCosmetics Crash:", err);
+    return res.status(200).json({ success: false, error: err?.message || 'Error' });
+  }
+}
+
+// ─── 8e. RECORD DAILY LOGIN (POST /api/users/record-login) ───
+async function handleRecordLogin(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    const body = parseBody(req);
+    const authUserId = await getAuthenticatedUserId(req);
+    const rawUserId = authUserId || body?.userId || body?.user_id;
+    const userId = typeof rawUserId === 'string' && rawUserId.trim() ? rawUserId.trim() : null;
+    if (!userId || !supabaseAdmin) {
+      return res.status(200).json({ success: false, error: 'User ID missing or DB uninitialized' });
+    }
+
+    // Sicherstellen, dass bereits freigeschaltete Level-7-Quests vor Login-Eintrag initialisiert sind
+    await serverEvaluateQuestsForUser(userId, {});
+
+    let loginDaysCount = 0;
+    if (supabaseAdmin.auth?.admin?.getUserById) {
+      try {
+        const { data: uData } = await supabaseAdmin.auth.admin.getUserById(userId);
+        const existingMeta = { ...(uData?.user?.user_metadata || {}) };
+        const nowMs = Date.now();
+        const { dateKey } = getServerBerlinTimeParts(nowMs);
+        const prevDays: Array<{ day: string; ts: number }> = Array.isArray(existingMeta.login_days)
+          ? [...existingMeta.login_days]
+          : [];
+        if (!prevDays.some(entry => entry && entry.day === dateKey)) {
+          prevDays.push({ day: dateKey, ts: nowMs });
+          const trimmed = prevDays.length > 120 ? prevDays.slice(prevDays.length - 120) : prevDays;
+          await supabaseAdmin.auth.admin.updateUserById(userId, {
+            user_metadata: {
+              ...existingMeta,
+              login_days: trimmed
+            }
+          });
+          loginDaysCount = trimmed.length;
+        } else {
+          loginDaysCount = prevDays.length;
+        }
+      } catch (metaErr) {
+        console.warn('handleRecordLogin metadata update warning:', metaErr);
+      }
+    }
+
+    const qRes = await serverEvaluateQuestsForUser(userId, {});
+    return res.status(200).json({
+      success: true,
+      loginDaysCount,
+      questProgress: qRes.updatedQuestProgress
+    });
+  } catch (err: any) {
+    console.error('handleRecordLogin Crash:', err);
     return res.status(200).json({ success: false, error: err?.message || 'Error' });
   }
 }
@@ -4869,6 +5550,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (pathname === '/users/evaluate-quests' || pathname === '/evaluate-quests') {
       return await handleEvaluateQuests(req, res);
+    }
+    if (pathname === '/users/record-login' || pathname === '/record-login') {
+      return await handleRecordLogin(req, res);
     }
     if (pathname === '/users/list' || pathname === '/users') {
       return await handleUsersList(req, res);

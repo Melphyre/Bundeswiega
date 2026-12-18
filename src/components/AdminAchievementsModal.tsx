@@ -20,13 +20,18 @@ interface AdminAchievementsModalProps {
   isOpen: boolean;
   onClose: () => void;
   darkMode: boolean;
+  isAdmin?: boolean;
+  isTestUser?: boolean;
 }
 
 export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
   isOpen,
   onClose,
-  darkMode
+  darkMode,
+  isAdmin = false,
+  isTestUser = false
 }) => {
+  const isProtectedTestMode = isTestUser && !isAdmin;
   const [achievements, setAchievements] = useState<AdminAchievement[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRarity, setSelectedRarity] = useState<string>('all');
@@ -125,13 +130,18 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
       isCustomized: true
     };
 
-    const res = await saveAdminAchievement(updated);
+    const res = await saveAdminAchievement(updated, { localOnly: isProtectedTestMode });
     setIsSaving(false);
 
     if (res.success) {
       setAchievements(prev => prev.map(a => a.id === updated.id ? updated : a));
       setEditingAchievement(null);
-      setFeedbackMsg({ text: `Achievement "${updated.title}" erfolgreich gespeichert!`, type: 'success' });
+      setFeedbackMsg({
+        text: isProtectedTestMode
+          ? `🧪 Test-Modus: "${updated.title}" lokal gespeichert (produktive SQL-Datenbank geschützt).`
+          : `Achievement "${updated.title}" erfolgreich gespeichert!`,
+        type: 'success'
+      });
       setTimeout(() => setFeedbackMsg(null), 4000);
     } else {
       setFeedbackMsg({ text: `Fehler beim Speichern: ${res.error}`, type: 'error' });
@@ -161,6 +171,14 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
   };
 
   const handleSyncSqlAchievements = async () => {
+    if (isProtectedTestMode) {
+      setFeedbackMsg({
+        text: '🧪 Test-Modus: Globaler SQL-Datenbank-Abgleich ist zum Schutz produktiver Daten nur für Admins aktiv.',
+        type: 'error'
+      });
+      setTimeout(() => setFeedbackMsg(null), 5000);
+      return;
+    }
     setIsSyncingSql(true);
     setFeedbackMsg(null);
 
@@ -195,7 +213,7 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
   return (
     <div className="fixed inset-0 z-[800] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
       <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
-      <div className={`relative z-10 w-full max-w-6xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[94dvh] shadow-2xl border ${
+      <div className={`bw-modal-surface relative z-10 w-full max-w-6xl rounded-t-3xl md:rounded-3xl flex flex-col max-h-[94dvh] shadow-2xl border ${
         darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-slate-50 border-gray-300 text-gray-900'
       }`}>
         
@@ -206,8 +224,13 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
               🏆
             </div>
             <div>
-              <h3 className="text-lg md:text-xl font-black flex items-center space-x-2 text-amber-400">
+              <h3 className="text-lg md:text-xl font-black flex items-center space-x-2 text-amber-400 flex-wrap gap-y-1">
                 <span>Achievements Übersicht &amp; Verwaltung</span>
+                {isProtectedTestMode && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-400/30 font-bold">
+                    🧪 Test-Vollzugriff (Lokal)
+                  </span>
+                )}
               </h3>
               <p className="text-xs opacity-60 font-medium mt-0.5">
                 {achievements.length} Errungenschaften registriert • Trigger-Prüfung &amp; Live-Anpassung
@@ -291,7 +314,7 @@ export const AdminAchievementsModal: React.FC<AdminAchievementsModalProps> = ({
                 type="button"
                 onClick={handleSyncSqlAchievements}
                 disabled={isSyncingSql}
-                className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all flex items-center space-x-1.5 whitespace-nowrap cursor-pointer shadow-xs ${
+                className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all flex items-center space-x-1.5 whitespace-nowrap cursor-pointer shadow-sm ${
                   isSyncingSql
                     ? 'opacity-70 cursor-not-allowed bg-amber-500/10 border-amber-500/30 text-amber-400'
                     : 'border-amber-500/40 text-amber-500 dark:text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 active:scale-95'

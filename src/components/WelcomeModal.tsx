@@ -20,7 +20,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
       <div
         className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in"
         onClick={(e) => {
@@ -28,7 +28,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         }}
       >
       <div
-        className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-6 border-2 text-center relative animate-in zoom-in-95 ${
+        className={`bw-modal-surface rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-6 border-2 text-center relative animate-in zoom-in-95 ${
           darkMode
             ? 'bg-slate-900 border-slate-700 text-white'
             : 'bg-white border-slate-200 text-gray-900'

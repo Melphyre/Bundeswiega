@@ -19,6 +19,7 @@ import {
   LEADERBOARD_ROW_THEME_OPTIONS,
   parseAvatarFrame
 } from '../constants/cosmeticsConfig';
+import { normalizeFrameStyleId } from '../constants/frameStylesConfig';
 import { LEVEL_QUESTS, QuestDefinition, getQuestTarget } from './questEvaluator';
 
 export type RewardCategory =
@@ -68,8 +69,8 @@ export const REWARD_CATEGORY_META: Record<
   },
   name_border: {
     id: 'name_border',
-    label: 'Rahmen',
-    shortLabel: 'Rahmen',
+    label: 'Namenskärtchen-Rahmen',
+    shortLabel: 'Namens-Rahmen',
     icon: '🔲',
     faIcon: 'fa-border-all',
     badgeClass: 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30',
@@ -77,12 +78,12 @@ export const REWARD_CATEGORY_META: Record<
   },
   avatar_frame: {
     id: 'avatar_frame',
-    label: 'Profilrahmen',
-    shortLabel: 'Profilrahmen',
+    label: 'Profilbild-Rahmen',
+    shortLabel: 'Profil-Rahmen',
     icon: '🖼️',
     faIcon: 'fa-user-circle',
     badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30',
-    sourcesLabel: 'AVATAR_FRAME_OPTIONS, FRAME_COLOR_SWATCHES, LEVEL_REWARDS'
+    sourcesLabel: 'AVATAR_FRAME_OPTIONS, FRAME_COLOR_SWATCHES, LEVEL_REWARDS, LEVEL_QUESTS'
   },
   table_theme: {
     id: 'table_theme',
@@ -196,11 +197,24 @@ const slugifyId = (raw: string): string => {
     .replace(/^_+|_+$/g, '');
 };
 
+const isAvatarFrameQuest = (q: QuestDefinition): boolean => {
+  return (
+    q.rewardTargetType === 'both_frames' ||
+    q.rewardTargetType === 'avatar_frame' ||
+    Boolean(q.avatarFrameReward) ||
+    q.id.toLowerCase().includes('_av_')
+  );
+};
+
 const isBorderQuest = (q: QuestDefinition): boolean => {
+  if (q.rewardTargetType === 'both_frames') return true;
+  if (isAvatarFrameQuest(q)) return false;
   const idLower = q.id.toLowerCase();
   const descLower = (q.rewardDescription || '').toLowerCase();
   const titleLower = q.title.toLowerCase();
   return (
+    q.rewardTargetType === 'nametag_frame' ||
+    Boolean(q.nametagFrameReward) ||
     idLower.includes('border') ||
     idLower.includes('rahmen') ||
     descLower.includes('rahmen') ||
@@ -522,7 +536,7 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
 
   // Fallback-Scan auf LEVEL_QUESTS für Namenshintergrund-Quests, die evtl. noch nicht via requiredQuestId verknüpft wurden
   for (const q of LEVEL_QUESTS) {
-    if (isBorderQuest(q)) continue;
+    if (isBorderQuest(q) || isAvatarFrameQuest(q)) continue;
     if (q.colorReward) {
       // Prüfe ob bereits über requiredQuestId auf eine Farbe oder Animation gemappt
       const alreadyLinked = Array.from(itemMap.values()).some(
@@ -601,7 +615,9 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
     });
 
     const matchingQuests = LEVEL_QUESTS.filter(
-      q => isBorderQuest(q) && q.animationReward === pat.id
+      q =>
+        isBorderQuest(q) &&
+        (q.nametagFrameReward === pat.id || q.animationReward === pat.id)
     );
     if (matchingQuests.length > 0) {
       for (const q of matchingQuests) {
@@ -694,7 +710,7 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
   }
 
   // =========================================================================
-  // 4. PROFILRAHMEN (AVATAR_FRAME_OPTIONS + FRAME_COLOR_SWATCHES + LEVEL_REWARDS)
+  // 4. PROFILBILD-RAHMEN (AVATAR_FRAME_OPTIONS + FRAME_COLOR_SWATCHES + LEVEL_REWARDS + LEVEL_QUESTS)
   // =========================================================================
   for (const opt of AVATAR_FRAME_OPTIONS) {
     if (opt.id === 'none') continue;
@@ -703,7 +719,7 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
     const item = upsertItem(key, {
       id: opt.id,
       category: 'avatar_frame',
-      subType: 'Avatar-Rahmen',
+      subType: opt.requiredQuestId ? 'Profilbild-Rahmen (Quest)' : 'Profilbild-Rahmen (Meilenstein)',
       label: opt.label,
       description: opt.description,
       preview: {
@@ -713,12 +729,43 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
       }
     });
 
-    mergeSource(item, {
-      kind: 'level',
-      level: opt.requiredLevel,
-      label: `Level ${opt.requiredLevel}`,
-      originFile: 'cosmeticsConfig.ts (AVATAR_FRAME_OPTIONS)'
-    });
+    const matchingQuests = LEVEL_QUESTS.filter(
+      q =>
+        isAvatarFrameQuest(q) &&
+        (q.id === opt.requiredQuestId || q.avatarFrameReward === opt.id || q.animationReward === opt.id)
+    );
+
+    if (matchingQuests.length > 0) {
+      for (const q of matchingQuests) {
+        mergeSource(item, {
+          kind: 'quest',
+          level: q.level,
+          label: `Quest: ${q.title} (Lv. ${q.level})`,
+          questId: q.id,
+          questTitle: q.title,
+          xpReward: q.xpReward,
+          originFile: 'cosmeticsConfig.ts (AVATAR_FRAME_PATTERNS) + questEvaluator.ts'
+        });
+      }
+    } else if (opt.requiredQuestId) {
+      const q = questById.get(opt.requiredQuestId);
+      mergeSource(item, {
+        kind: 'quest',
+        level: q?.level ?? opt.requiredLevel,
+        label: q ? `Quest: ${q.title} (Lv. ${q.level})` : `Quest: ${opt.requiredQuestId}`,
+        questId: opt.requiredQuestId,
+        questTitle: q?.title || opt.questName,
+        xpReward: q?.xpReward,
+        originFile: 'cosmeticsConfig.ts (AVATAR_FRAME_PATTERNS) + questEvaluator.ts'
+      });
+    } else {
+      mergeSource(item, {
+        kind: 'level',
+        level: opt.requiredLevel,
+        label: `Level ${opt.requiredLevel}`,
+        originFile: 'cosmeticsConfig.ts (AVATAR_FRAME_OPTIONS)'
+      });
+    }
   }
 
   for (const sw of FRAME_COLOR_SWATCHES) {
@@ -726,9 +773,9 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
     const item = upsertItem(key, {
       id: `frame_color_${sw.id}`,
       category: 'avatar_frame',
-      subType: 'Avatar-Rahmenfarbe',
-      label: `${sw.label} (Avatar-Farbe)`,
-      description: 'Leuchtfarbe für alle Avatar-Rahmen (freigeschaltet mit Avatar-Rahmen ab Level 5)',
+      subType: 'Profilbild-Rahmenfarbe',
+      label: `${sw.label} (Profilbild-Farbe)`,
+      description: 'Frei wählbare Rahmenfarbe (Swatch) für alle freigeschalteten Profilbild-Rahmen (ab Level 5)',
       preview: {
         swatchHex: sw.hex
       }
@@ -743,13 +790,13 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
   }
 
   for (const lr of LEVEL_REWARDS) {
-    if (!lr.avatarFrame) continue;
+    if (!lr.avatarFrame || normalizeFrameStyleId(lr.avatarFrame) === 'none') continue;
     const key = `avatar_frame:pattern:${lr.avatarFrame}`;
     const parsed = parseAvatarFrame(lr.avatarFrame);
     const item = upsertItem(key, {
       id: lr.avatarFrame,
       category: 'avatar_frame',
-      subType: 'Avatar-Rahmen',
+      subType: 'Profilbild-Rahmen (Meilenstein)',
       label: lr.avatarFrameLabel || parsed.label,
       description: parsed.description,
       preview: {
@@ -765,6 +812,41 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
       label: `Level ${lr.level}`,
       originFile: 'levelSystem.ts (LEVEL_REWARDS)'
     });
+  }
+
+  // Fallback-Scan auf LEVEL_QUESTS für Avatar-Rahmen-Quests
+  for (const q of LEVEL_QUESTS) {
+    if (!isAvatarFrameQuest(q)) continue;
+    const rewardId = q.avatarFrameReward || q.animationReward;
+    if (!rewardId) continue;
+    const alreadyLinked = Array.from(itemMap.values()).some(
+      it => it.category === 'avatar_frame' && it.sources.some(s => s.questId === q.id)
+    );
+    if (!alreadyLinked) {
+      const key = `avatar_frame:pattern:${rewardId}`;
+      const parsed = parseAvatarFrame(rewardId);
+      const item = upsertItem(key, {
+        id: rewardId,
+        category: 'avatar_frame',
+        subType: 'Profilbild-Rahmen (Quest)',
+        label: q.rewardDescription || parsed.label || rewardId,
+        description: q.title,
+        preview: {
+          icon: parsed.icon,
+          swatchHex: parsed.colorHex,
+          cssClass: parsed.className
+        }
+      });
+      mergeSource(item, {
+        kind: 'quest',
+        level: q.level,
+        label: `Quest: ${q.title} (Lv. ${q.level})`,
+        questId: q.id,
+        questTitle: q.title,
+        xpReward: q.xpReward,
+        originFile: 'questEvaluator.ts (LEVEL_QUESTS)'
+      });
+    }
   }
 
   // =========================================================================

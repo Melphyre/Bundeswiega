@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { supabase, isSupabaseConfigured, DEFAULT_AVATAR_URL } from './supabaseClient';
 import { User, Session } from '@supabase/supabase-js';
 import { QRCodeCanvas as QRCode } from 'qrcode.react';
@@ -47,6 +47,9 @@ import VerticalText from './src/components/VerticalText';
 import AchievementBadge from './src/components/AchievementBadge';
 import { PlayerUserIcon, ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './src/components/MetricIcons';
 import GameTable from './src/components/GameTable';
+import { useScale, ScaleTarget } from './src/scale/useScale';
+import { ScaleSettingsToggle } from './src/components/ScaleSettingsToggle';
+import { ScaleBar } from './src/components/ScaleBar';
 
 import AdminAchievementsModal from './src/components/AdminAchievementsModal';
 import ProfileModal from './src/components/ProfileModal';
@@ -72,13 +75,23 @@ import {
 } from './src/utils/achievementGrounding';
 import TitleUnlockToast from './src/components/TitleUnlockToast';
 import { getUnlockedTitles, PlayerTitle } from './src/constants/titlesConfig';
+import { isTestRoleUser, isAdminRoleUser } from './src/utils/roleUtils';
 import { PlayerNameTag } from './src/components/PlayerNameTag';
 import { PlayerAvatar } from './src/components/PlayerAvatar';
 import { StandardPodiumProvider } from './src/contexts/StandardPodiumContext';
 import { computeStandardPodiumMap } from './src/utils/standardPodium';
 import { LeaderboardCard } from './src/components/LeaderboardCard';
-import { recordQuestStat, consumePendingQuestIncrements, clearAllPendingQuestIncrements } from './src/utils/questEvaluator';
+import {
+  recordQuestStat,
+  consumePendingQuestIncrements,
+  clearAllPendingQuestIncrements,
+  recordDailyLoginClient,
+  recordDailyXpClient,
+  recordTop3OutcomeClient,
+  getBerlinTimeParts
+} from './src/utils/questEvaluator';
 import { getColumnThemeClass, getRowThemeClass, getAvatarFrameClass } from './src/constants/cosmeticsConfig';
+import { sanitizeSerializedFrame } from './src/constants/frameStylesConfig';
 import { GuildsLeaderboardView } from './src/components/GuildsLeaderboardView';
 import {
   fetchFriendsAndRequests,
@@ -152,14 +165,20 @@ import {
 export const BUTTON_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/click-on-mouse.wav";
 export const WOW_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/Wow%21%5B1%5D.mp3";
 
+export const BUTTON_CLICK_VOLUME = 0.25;
+
 const buttonAudio = typeof window !== 'undefined' ? new Audio(BUTTON_SOUND_URL) : null;
-if (buttonAudio) buttonAudio.preload = 'auto';
+if (buttonAudio) {
+  buttonAudio.preload = 'auto';
+  buttonAudio.volume = BUTTON_CLICK_VOLUME;
+}
 
 const wowAudio = typeof window !== 'undefined' ? new Audio(WOW_SOUND_URL) : null;
 if (wowAudio) wowAudio.preload = 'auto';
 
 export const playGlobalClickSound = () => {
   if (!buttonAudio) return;
+  buttonAudio.volume = BUTTON_CLICK_VOLUME;
   buttonAudio.currentTime = 0;
   buttonAudio.play().catch(() => {});
 };
@@ -187,11 +206,15 @@ const App: React.FC = () => {
 
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
   const [supabaseSession, setSupabaseSession] = useState<Session | null>(null);
+  const [profileRole, setProfileRole] = useState<string>('');
   const [authLoading, setAuthLoading] = useState(true);
 
   const isSignedIn = !!supabaseUser;
   const user = supabaseUser;
-  const isAdmin = supabaseUser?.user_metadata?.role === 'admin';
+  const effectiveUserRoleSource = supabaseUser ? { ...supabaseUser, profileRole } : null;
+  const isAdmin = isSignedIn && isAdminRoleUser(effectiveUserRoleSource);
+  const isTestUser = isSignedIn && isTestRoleUser(effectiveUserRoleSource);
+  const hasAdminPanelAccess = isAdmin || isTestUser;
 
   // Auth Modal States
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -226,6 +249,37 @@ const App: React.FC = () => {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Täglichen Login-Tag (Europe/Berlin) für Level-7-Quest "Kirschblütenregen" erfassen
+  useEffect(() => {
+    const uid = supabaseUser?.id;
+    if (!uid) return;
+    const todayBerlin = getBerlinTimeParts(Date.now()).dateKey;
+    const pingKey = `bundeswiega_last_login_ping_${uid}`;
+    try {
+      if (localStorage.getItem(pingKey) === todayBerlin) return;
+    } catch {}
+    recordDailyLoginClient(uid);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (supabaseSession?.access_token) {
+      headers.Authorization = `Bearer ${supabaseSession.access_token}`;
+    }
+    fetch('/api/users/record-login', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ userId: uid })
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(json => {
+        if (json?.success) {
+          try {
+            localStorage.setItem(pingKey, todayBerlin);
+          } catch {}
+          window.dispatchEvent(new Event('questProgressUpdated'));
+        }
+      })
+      .catch(() => {});
+  }, [supabaseUser?.id, supabaseSession?.access_token]);
 
   const handleSignIn = async () => {
     setAuthSubmitLoading(true);
@@ -420,7 +474,7 @@ const App: React.FC = () => {
   const [qrError, setQrError] = useState<string | null>(null);
   const [playerAccountLinks, setPlayerAccountLinks] = useState<Record<string, { userId: string; userName: string; imageUrl?: string | null }>>({});
   const [teamMemberAccountLinks, setTeamMemberAccountLinks] = useState<Record<string, { userId: string; userName: string; imageUrl?: string | null }>>({});
-  const [clerkUsers, setClerkUsers] = useState<Array<{ id: string; name: string; email?: string; imageUrl?: string; title?: string }>>([]);
+  const [clerkUsers, setClerkUsers] = useState<Array<{ id: string; name: string; username?: string; email?: string; role?: string; level?: number; xp?: number; imageUrl?: string; title?: string }>>([]);
   const [adminUsersLoading, setAdminUsersLoading] = useState(false);
   const [adminUsersError, setAdminUsersError] = useState<string | null>(null);
   const [accountResultsSaved, setAccountResultsSaved] = useState<string[]>([]);
@@ -642,31 +696,41 @@ const App: React.FC = () => {
 
   // Avatar-Rahmen-Lookup für Spieleranzeigen im gesamten System
   const getPlayerAvatarFrame = (playerNameOrId?: string, playerObj?: Player): string | undefined => {
-    if ((playerObj as any)?.avatar_frame && (playerObj as any).avatar_frame !== 'none') return (playerObj as any).avatar_frame;
+    const sanitizeNonNone = (val?: string | null): string | undefined => {
+      if (!val) return undefined;
+      const clean = sanitizeSerializedFrame(val);
+      return clean !== 'none' ? clean : undefined;
+    };
+
+    const directObjFrame = sanitizeNonNone((playerObj as any)?.avatar_frame);
+    if (directObjFrame) return directObjFrame;
     if (!playerNameOrId) return undefined;
     const target = playerNameOrId.trim().toLowerCase();
 
     // 0. Direkter Match in players-Liste
     const foundInPlayers = players.find(p => p.id === playerNameOrId || p.name?.trim().toLowerCase() === target);
-    if ((foundInPlayers as any)?.avatar_frame && (foundInPlayers as any).avatar_frame !== 'none') return (foundInPlayers as any).avatar_frame;
+    const inPlayersFrame = sanitizeNonNone((foundInPlayers as any)?.avatar_frame);
+    if (inPlayersFrame) return inPlayersFrame;
 
     // 1. Eingeloggter Benutzer
     const currentName = (supabaseUser?.user_metadata?.username || '').trim().toLowerCase();
     const currentId = supabaseUser?.id;
     if ((currentName && currentName === target) || (currentId && currentId === playerNameOrId)) {
-      const frame = userAvatarFrame || supabaseUser?.user_metadata?.avatar_frame;
-      if (frame && frame !== 'none') return frame;
+      const frame = sanitizeNonNone(userAvatarFrame || supabaseUser?.user_metadata?.avatar_frame);
+      if (frame) return frame;
     }
 
     // 2. Verknüpfte Spieler-Accounts per Player-ID oder Name
     const directLinked = (playerAccountLinks as any)[playerNameOrId];
     if (directLinked) {
-      if (directLinked.avatar_frame && directLinked.avatar_frame !== 'none') return directLinked.avatar_frame;
+      const linkedFrame = sanitizeNonNone(directLinked.avatar_frame);
+      if (linkedFrame) return linkedFrame;
       const match = clerkUsers.find(u => u.id === directLinked.userId);
-      if ((match as any)?.avatar_frame && (match as any).avatar_frame !== 'none') return (match as any).avatar_frame;
+      const matchFrame = sanitizeNonNone((match as any)?.avatar_frame);
+      if (matchFrame) return matchFrame;
       try {
-        const stored = localStorage.getItem(`bundeswiega_user_avatar_frame_${directLinked.userId}`);
-        if (stored && stored !== 'none') return stored;
+        const stored = sanitizeNonNone(localStorage.getItem(`bundeswiega_user_avatar_frame_${directLinked.userId}`));
+        if (stored) return stored;
       } catch {}
     }
 
@@ -674,12 +738,14 @@ const App: React.FC = () => {
       l => l.userName?.trim().toLowerCase() === target || l.userId === playerNameOrId
     );
     if (linked) {
-      if (linked.avatar_frame && linked.avatar_frame !== 'none') return linked.avatar_frame;
+      const linkedFrame = sanitizeNonNone(linked.avatar_frame);
+      if (linkedFrame) return linkedFrame;
       const match = clerkUsers.find(u => u.id === linked.userId);
-      if ((match as any)?.avatar_frame && (match as any).avatar_frame !== 'none') return (match as any).avatar_frame;
+      const matchFrame = sanitizeNonNone((match as any)?.avatar_frame);
+      if (matchFrame) return matchFrame;
       try {
-        const stored = localStorage.getItem(`bundeswiega_user_avatar_frame_${linked.userId}`);
-        if (stored && stored !== 'none') return stored;
+        const stored = sanitizeNonNone(localStorage.getItem(`bundeswiega_user_avatar_frame_${linked.userId}`));
+        if (stored) return stored;
       } catch {}
     }
 
@@ -687,18 +753,23 @@ const App: React.FC = () => {
     const matchUser = clerkUsers.find(
       u => u.id === playerNameOrId || u.name?.trim().toLowerCase() === target || (u as any).username?.trim().toLowerCase() === target
     );
-    if ((matchUser as any)?.avatar_frame && (matchUser as any).avatar_frame !== 'none') return (matchUser as any).avatar_frame;
+    const matchUserFrame = sanitizeNonNone((matchUser as any)?.avatar_frame);
+    if (matchUserFrame) return matchUserFrame;
 
     // 3.5. Freunde-Liste
     const matchFriend = friends?.find(
       f => f.id === playerNameOrId || f.name?.trim().toLowerCase() === target
     );
-    if (matchFriend?.avatar_frame && matchFriend.avatar_frame !== 'none') return matchFriend.avatar_frame;
+    const matchFriendFrame = sanitizeNonNone(matchFriend?.avatar_frame);
+    if (matchFriendFrame) return matchFriendFrame;
 
     // 4. LocalStorage Fallback
     try {
-      const stored = localStorage.getItem(`bundeswiega_user_avatar_frame_${playerNameOrId}`) || localStorage.getItem(`bundeswiega_user_avatar_frame_${target}`);
-      if (stored && stored !== 'none') return stored;
+      const stored = sanitizeNonNone(
+        localStorage.getItem(`bundeswiega_user_avatar_frame_${playerNameOrId}`) ||
+        localStorage.getItem(`bundeswiega_user_avatar_frame_${target}`)
+      );
+      if (stored) return stored;
     } catch {}
 
     return undefined;
@@ -1152,6 +1223,7 @@ const App: React.FC = () => {
   const resetUserStates = () => {
     setSupabaseUser(null);
     setSupabaseSession(null);
+    setProfileRole('');
     setProfileStats({
       gamesPlayed: 0,
       totalSchnaepse: 0,
@@ -1207,6 +1279,7 @@ const App: React.FC = () => {
       }
 
       if (prof) {
+        setProfileRole(typeof prof.role === 'string' ? prof.role : '');
         if (prof.username) {
           setProfileUsername(prof.username);
         }
@@ -1217,7 +1290,9 @@ const App: React.FC = () => {
         setUserNameBgColor(activeNameBg);
         const activeNameGlow = prof.name_glow || supabaseUser?.user_metadata?.name_glow || localStorage.getItem(`bundeswiega_user_name_glow_${currentUserId}`) || 'none';
         setUserNameGlow(activeNameGlow);
-        const activeFrame = prof.avatar_frame || supabaseUser?.user_metadata?.avatar_frame || localStorage.getItem(`bundeswiega_user_avatar_frame_${currentUserId}`) || 'none';
+        const activeFrame = sanitizeSerializedFrame(
+          prof.avatar_frame || supabaseUser?.user_metadata?.avatar_frame || localStorage.getItem(`bundeswiega_user_avatar_frame_${currentUserId}`) || 'none'
+        );
         setUserAvatarFrame(activeFrame);
         const activeColTheme = prof.ingame_column_theme || supabaseUser?.user_metadata?.ingame_column_theme || localStorage.getItem(`bundeswiega_user_col_theme_${currentUserId}`) || 'none';
         setUserColumnTheme(activeColTheme);
@@ -2381,6 +2456,64 @@ const App: React.FC = () => {
   // Announcer State
   const [announcingPlayerIndex, setAnnouncingPlayerIndex] = useState<number>(0);
 
+  // Bluetooth-Waage (Cosori CNS-R101S) auf Eltern-Ebene, damit GATT-Verbindung über alle Phasen bestehen bleibt
+  const playersRef = useRef<Player[]>(players);
+  playersRef.current = players;
+  const isScaleManualInputFocusedRef = useRef<boolean>(false);
+
+  const handleScaleApplyGrams = useCallback((grams: number, target: ScaleTarget | null) => {
+    if (!target) return;
+    const clampedStr = String(Math.min(999, Math.max(0, Math.round(grams))));
+    if (target.phase === 'start') {
+      setTempWeights((prev) => {
+        if (target.playerIndex < 0 || target.playerIndex >= prev.length) return prev;
+        const next = [...prev];
+        next[target.playerIndex] = clampedStr;
+        return next;
+      });
+      return;
+    }
+    if (target.phase === 'round') {
+      const targetPlayer = playersRef.current[target.playerIndex];
+      if (!targetPlayer || targetPlayer.isDisqualified) return;
+      setCurrentRoundResults((prev) => ({ ...prev, [targetPlayer.id]: clampedStr }));
+    }
+  }, []);
+
+  const scale = useScale({
+    onApplyGrams: handleScaleApplyGrams,
+    isUserEditing: () => isScaleManualInputFocusedRef.current,
+  });
+
+  useEffect(() => {
+    if (!scale.scaleEnabledInGame) return;
+    if (gameState === GameState.START_WEIGHTS || gameState === GameState.TEAM_START_WEIGHTS) {
+      scale.setActiveTarget((prev) =>
+        prev?.phase === 'start' ? prev : { phase: 'start', playerIndex: 0 }
+      );
+    } else if (
+      gameState === GameState.GAMEPLAY ||
+      gameState === GameState.FINAL_ROUND_RESULTS ||
+      gameState === GameState.TEAM_GAMEPLAY
+    ) {
+      const firstActiveIdx = Math.max(0, playersRef.current.findIndex((p) => !p.isDisqualified));
+      scale.setActiveTarget({ phase: 'round', playerIndex: firstActiveIdx });
+    }
+  }, [gameState, scale.scaleEnabledInGame]);
+
+  const scaleTargetLabel = useMemo(() => {
+    if (!scale.activeTarget) return undefined;
+    const targetPlayer = players[scale.activeTarget.playerIndex];
+    const pLabel = targetPlayer?.name?.trim() || `Spieler ${scale.activeTarget.playerIndex + 1}`;
+    if (scale.activeTarget.phase === 'start') {
+      return `Startgewicht · ${pLabel}`;
+    }
+    if (gameState === GameState.FINAL_ROUND_RESULTS) {
+      return `Finale · ${pLabel}`;
+    }
+    return `Runde ${Math.max(1, rounds.length)} · ${pLabel}`;
+  }, [scale.activeTarget, players, gameState, rounds.length]);
+
   // Records States
   const [showRecords, setShowRecords] = useState(false);
   const [recordsData, setRecordsData] = useState<any[][] | null>(null);
@@ -2667,6 +2800,15 @@ const App: React.FC = () => {
             ? Math.round(avg * (Number(gameResult.levels) || 1) * 100) / 100
             : Math.round((avg + schnaepse) * 100) / 100);
 
+      const isTourney = String(canonicalMode || '').toLowerCase().includes('turnier') || Boolean(gameResult.tournament_name || gameResult.tournament_table);
+      const { month: berlinMonth, hour: berlinHour } = getBerlinTimeParts(Date.now());
+      if (berlinMonth === 10 || berlinHour >= 22 || berlinHour < 3) {
+        recordQuestStat(userId, 'halloween_games_count', 1);
+      }
+      if (!isSpeed && !isTeam && !isTourney && berlinHour >= 0 && berlinHour < 3) {
+        recordQuestStat(userId, 'standard_night_0_3_count', 1);
+      }
+
       const pendingIncrements = consumePendingQuestIncrements(userId);
       const res = await fetch('/api/users/save-game-result', {
         method: 'POST',
@@ -2702,6 +2844,14 @@ const App: React.FC = () => {
 
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Unbekannter Fehler');
+
+      if (Number(json.xpEarned) > 0) {
+        recordDailyXpClient(userId, Number(json.xpEarned));
+      }
+      const hasGameRank = gameResult.rank !== undefined && !isNaN(Number(gameResult.rank)) && Number(gameResult.rank) >= 1;
+      if (hasGameRank || gameResult.disqualified) {
+        recordTop3OutcomeClient(userId, !gameResult.disqualified && Number(gameResult.rank) <= 3);
+      }
 
       setAccountResultsSaved(prev => (prev.includes(userId) ? prev : [...prev, userId]));
 
@@ -3663,6 +3813,57 @@ const App: React.FC = () => {
     return avgDistance;
   };
 
+  const computePlayerRoundQuestMetadata = (playerId: string, roundsList: Round[]) => {
+    let bullseyesCount = 0;
+    let specialWeightsCount = 0;
+    let currentSub5Streak = 0;
+    let hasStreak4Sub5g = false;
+    let completedRoundsCount = 0;
+    for (const r of roundsList) {
+      const w = r?.results?.[playerId];
+      if (typeof w !== 'number' || isNaN(w)) {
+        currentSub5Streak = 0;
+        continue;
+      }
+      completedRoundsCount++;
+      const tgt = (r.isFinal && r.individualTargets) ? r.individualTargets[playerId] : r.targetWeight;
+      const dist = typeof tgt === 'number' && !isNaN(tgt) ? Math.abs(w - tgt) : null;
+      if (dist !== null && Math.abs(dist) < 0.05) {
+        bullseyesCount++;
+      }
+      if (dist !== null && dist < 5.0) {
+        currentSub5Streak++;
+        if (currentSub5Streak >= 4) hasStreak4Sub5g = true;
+      } else {
+        currentSub5Streak = 0;
+      }
+      const isSchnaps = SPECIAL_NUMBERS.includes(w) || (w >= 11 && String(w).split('').every(ch => ch === String(w)[0]));
+      const isSmoothHundred = w > 0 && w % 100 === 0;
+      if (isSchnaps || isSmoothHundred) {
+        specialWeightsCount++;
+      }
+    }
+    return {
+      rounds_count: completedRoundsCount || roundsList.length,
+      bullseyes_count: bullseyesCount,
+      special_weights_count: specialWeightsCount,
+      has_streak_4_sub5g: hasStreak4Sub5g
+    };
+  };
+
+  const countSpeedSpecialWeights = (levelsCount: number, resultsMap: Record<number, string>) => {
+    let count = 0;
+    for (let i = 1; i <= levelsCount; i++) {
+      const w = parseInt(String(resultsMap[i] ?? '0'), 10);
+      if (!isNaN(w) && w > 0) {
+        const isSchnaps = SPECIAL_NUMBERS.includes(w) || (w >= 11 && String(w).split('').every(ch => ch === String(w)[0]));
+        const isSmoothHundred = w % 100 === 0;
+        if (isSchnaps || isSmoothHundred) count++;
+      }
+    }
+    return count;
+  };
+
   // Automatismus: Nach Spielende alle registrierten Spieler-Accounts in Supabase speichern
   useEffect(() => {
     const autoSaveAccounts = async () => {
@@ -3694,6 +3895,15 @@ const App: React.FC = () => {
         console.log(`Speichere für ${playerName} (${userId}):`, { gameMode, avg, schnaepse, total, isSpeed, timeSec });
 
         try {
+          const isTeamAuto = String(gameMode || '').toLowerCase().includes('team') || Boolean(extraFields.isTeamMode || extraFields.isTeamGame);
+          const isTourneyAuto = String(gameMode || '').toLowerCase().includes('turnier');
+          const { month: berlinMonth, hour: berlinHour } = getBerlinTimeParts(Date.now());
+          if (berlinMonth === 10 || berlinHour >= 22 || berlinHour < 3) {
+            recordQuestStat(userId, 'halloween_games_count', 1);
+          }
+          if (!isSpeed && !isTeamAuto && !isTourneyAuto && berlinHour >= 0 && berlinHour < 3) {
+            recordQuestStat(userId, 'standard_night_0_3_count', 1);
+          }
           const pendingIncrements = consumePendingQuestIncrements(userId);
           const targetNameLower = String(playerName || '').trim().toLowerCase();
           const res = await fetch('/api/users/save-game-result', {
@@ -3733,6 +3943,13 @@ const App: React.FC = () => {
             console.error(`Speichern fehlgeschlagen für ${playerName}:`, json.error);
           } else {
             console.log(`✅ Erfolgreich gespeichert für ${playerName}`, json);
+            if (Number(json.xpEarned) > 0) {
+              recordDailyXpClient(userId, Number(json.xpEarned));
+            }
+            const hasAutoRank = extraFields.rank !== undefined && !isNaN(Number(extraFields.rank)) && Number(extraFields.rank) >= 1;
+            if (hasAutoRank || extraFields.disqualified) {
+              recordTop3OutcomeClient(userId, !extraFields.disqualified && Number(extraFields.rank) <= 3);
+            }
             setAccountResultsSaved(prev => (prev.includes(userId) ? prev : [...prev, userId]));
             if (json.xpEarned !== undefined) {
               setRoundPlayerXp(prev => ({
@@ -3795,6 +4012,13 @@ const App: React.FC = () => {
               const ranked = rankedPlayers.find(sp => sp.id === player.id);
               const avg = ranked ? ranked.avg : calculateAverageDistance(player.id, rounds);
               const rank = ranked ? ranked.rank : 1;
+              const isWin = rank === 1 && !player.isDisqualified;
+              const roundMeta = computePlayerRoundQuestMetadata(player.id, rounds);
+              if (roundMeta.rounds_count >= 11) recordQuestStat(targetUserId, 'standard_11plus_rounds_count', 1);
+              if (isWin && (Number(player.schnaepse) || 0) <= 3) recordQuestStat(targetUserId, 'win_max3_schnaepse_count', 1);
+              if (roundMeta.has_streak_4_sub5g) recordQuestStat(targetUserId, 'streak_4_sub5g_count', 1);
+              if (roundMeta.bullseyes_count >= 3) recordQuestStat(targetUserId, 'standard_3_bullseyes_game_count', 1);
+              if (roundMeta.special_weights_count >= 3) recordQuestStat(targetUserId, 'game_3_special_weights_count', 1);
               await saveForPlayer(
                 targetUserId,
                 player.name,
@@ -3803,8 +4027,9 @@ const App: React.FC = () => {
                 isShortMode ? 'Standardspiel (0,33L)' : 'Standardspiel (500ml)',
                 {
                   rank,
-                  isWinner: rank === 1 && !player.isDisqualified,
-                  disqualified: player.isDisqualified
+                  isWinner: isWin,
+                  disqualified: player.isDisqualified,
+                  ...roundMeta
                 }
               );
             }
@@ -3826,6 +4051,11 @@ const App: React.FC = () => {
               if (team) {
                 const teamRank = rankedTeams.find(st => st.id === team.id)?.rank || 1;
                 const avg = calculateAverageDistance(player.id, rounds);
+                const roundMeta = computePlayerRoundQuestMetadata(player.id, rounds);
+                const isTeamWin = teamRank === 1;
+                if (isTeamWin && (Number(team.points) || 0) <= 3) recordQuestStat(targetUserId, 'win_max3_schnaepse_count', 1);
+                if (roundMeta.has_streak_4_sub5g) recordQuestStat(targetUserId, 'streak_4_sub5g_count', 1);
+                if (roundMeta.special_weights_count >= 3) recordQuestStat(targetUserId, 'game_3_special_weights_count', 1);
                 await saveForPlayer(
                   targetUserId,
                   player.name || teamMemberAccountLinks[player.id]?.userName || 'Teamspieler',
@@ -3836,11 +4066,12 @@ const App: React.FC = () => {
                     team_name: team.name,
                     isTeamMode: true,
                     isTeamGame: true,
-                    isTeamWinner: teamRank === 1,
+                    isTeamWinner: isTeamWin,
                     teamPlayerUserIds: allTeamUserIds,
                     memberUserIds: allTeamUserIds,
                     rank: teamRank,
-                    isWinner: teamRank === 1
+                    isWinner: isTeamWin,
+                    ...roundMeta
                   }
                 );
               }
@@ -3859,6 +4090,7 @@ const App: React.FC = () => {
             setSpeedPlayerName(effectiveSpeedName);
           }
           const { totalLevels, totalDiff, timeSec, avgDistance } = getSpeedGameMetrics();
+          const speedSpecialWeights = countSpeedSpecialWeights(totalLevels, speedResults);
 
           await saveForPlayer(
             targetSpeedUserId,
@@ -3871,7 +4103,8 @@ const App: React.FC = () => {
               time_seconds: timeSec,
               isSpeedMode: true,
               total: totalDiff,
-              player_name: effectiveSpeedName
+              player_name: effectiveSpeedName,
+              special_weights_count: speedSpecialWeights
             }
           );
         }
@@ -4139,6 +4372,19 @@ const App: React.FC = () => {
               ...(a.createdAt ? { createdAt: a.createdAt, created_at: a.createdAt } : {})
             }));
 
+          const tourneyRoundMeta = origPlayer
+            ? computePlayerRoundQuestMetadata(origPlayer.id, rounds)
+            : { rounds_count: rounds.length, bullseyes_count: 0, special_weights_count: 0, has_streak_4_sub5g: false };
+          const isTourneyWin = p.rank === 1 && !isPlayerDisqualified;
+          if (resolvedUserId) {
+            if (isTourneyWin && (Number(p.schnaepse) || 0) <= 3) recordQuestStat(resolvedUserId, 'win_max3_schnaepse_count', 1);
+            if (tourneyRoundMeta.has_streak_4_sub5g) recordQuestStat(resolvedUserId, 'streak_4_sub5g_count', 1);
+            if (tourneyRoundMeta.special_weights_count >= 3) recordQuestStat(resolvedUserId, 'game_3_special_weights_count', 1);
+            const { month: berlinMonth, hour: berlinHour } = getBerlinTimeParts(Date.now());
+            if (berlinMonth === 10 || berlinHour >= 22 || berlinHour < 3) {
+              recordQuestStat(resolvedUserId, 'halloween_games_count', 1);
+            }
+          }
           const pendingIncrements = resolvedUserId ? consumePendingQuestIncrements(resolvedUserId) : {};
           const res = await fetch('/api/users/save-game-result', {
             method: 'POST',
@@ -4156,9 +4402,10 @@ const App: React.FC = () => {
                 tournament_name: activeTournamentTable.tournamentName,
                 tournament_table: targetTableId,
                 rank: p.rank,
-                isWinner: p.rank === 1 && !isPlayerDisqualified,
+                isWinner: isTourneyWin,
                 tournamentRank: isFinalTable && !isPlayerDisqualified ? p.rank : undefined,
-                disqualified: isPlayerDisqualified
+                disqualified: isPlayerDisqualified,
+                ...tourneyRoundMeta
               },
               achievements: playerAchievements,
               questStats: pendingIncrements,
@@ -4168,7 +4415,15 @@ const App: React.FC = () => {
 
           if (res.ok) {
             persistedTourneyPlayerNames.add(normName);
+            const json = await res.json();
             if (resolvedUserId) {
+              if (Number(json.xpEarned) > 0) {
+                recordDailyXpClient(resolvedUserId, Number(json.xpEarned));
+              }
+              const hasTourneyRank = p.rank !== undefined && !isNaN(Number(p.rank)) && Number(p.rank) >= 1;
+              if (hasTourneyRank || isPlayerDisqualified) {
+                recordTop3OutcomeClient(resolvedUserId, !isPlayerDisqualified && Number(p.rank) <= 3);
+              }
               newlySavedUserIds.add(resolvedUserId);
               setAccountResultsSaved(prev => (prev.includes(resolvedUserId) ? prev : [...prev, resolvedUserId]));
             } else {
@@ -4177,7 +4432,6 @@ const App: React.FC = () => {
                 setSavedGuestItemIds(prev => (prev.includes(guestItemKey) ? prev : [...prev, guestItemKey]));
               }
             }
-            const json = await res.json();
             if (json.xpEarned !== undefined) {
               setRoundPlayerXp(prev => ({
                 ...prev,
@@ -5295,6 +5549,13 @@ const App: React.FC = () => {
           if (dist !== null && Math.abs(dist - 1) < 0.05) {
             recordQuestStat(targetUserId, 'ach_knapp_daneben_count', 1);
           }
+          // 9. Ruhige Hand, voller Krug (Level 6 Avatar-Rahmen: innerhalb ±3g ohne Strafpunkt in dieser Runde)
+          const roundPenaltyPoints = Array.isArray(summary?.pointsToAward)
+            ? summary.pointsToAward.filter((id: string) => id === p.id).length
+            : 0;
+          if (dist !== null && dist <= 3.0 && roundPenaltyPoints === 0) {
+            recordQuestStat(targetUserId, 'close_round_no_schnaps_count', 1);
+          }
         }
       });
     } catch (questStatErr) {
@@ -5835,6 +6096,13 @@ const App: React.FC = () => {
         if (computedTimeSec > 0 && computedTimeSec < 100) {
           recordQuestStat(effectiveSpeedUserId, 'speed_time_sub100_count', 1);
         }
+        if (computedTimeSec > 0 && computedTimeSec < 110 && computedAvg >= 0 && computedAvg < 6.0) {
+          recordQuestStat(effectiveSpeedUserId, 'speed_sub110_avg_sub6_count', 1);
+        }
+        const speedSpecialWeights = countSpeedSpecialWeights(lastLevel, updatedResults);
+        if (speedSpecialWeights >= 3) {
+          recordQuestStat(effectiveSpeedUserId, 'game_3_special_weights_count', 1);
+        }
       } catch (speedStatErr) {
         console.warn('Error recording speed quest stats:', speedStatErr);
       }
@@ -6130,6 +6398,11 @@ const App: React.FC = () => {
         if (dist !== null && Math.abs(dist - 5) < 0.05) recordQuestStat(targetUserId, 'exact_five_g_count', 1);
         if (Math.round(weight) === 67) recordQuestStat(targetUserId, 'ach_67_count', 1);
         if (dist !== null && Math.abs(dist - 1) < 0.05) recordQuestStat(targetUserId, 'ach_knapp_daneben_count', 1);
+        const pTeam = updatedTeams.find(t => t.playerIds?.includes(p.id));
+        const teamPenaltiesThisRound = pTeam ? (penaltyPoints[pTeam.id] || 0) : 0;
+        if (dist !== null && dist <= 3.0 && teamPenaltiesThisRound === 0) {
+          recordQuestStat(targetUserId, 'close_round_no_schnaps_count', 1);
+        }
       });
     } catch (teamQuestErr) {
       console.warn('Error recording team quest statistics:', teamQuestErr);
@@ -6642,6 +6915,7 @@ const App: React.FC = () => {
 
             if (isSpeedMode) {
               const { totalLevels, totalDiff, timeSec, avgDistance } = getSpeedGameMetrics();
+              const speedSpecialWeights = countSpeedSpecialWeights(totalLevels, speedResults);
               const ok = await saveResultToSupabase(
                 targetUid,
                 {
@@ -6653,8 +6927,9 @@ const App: React.FC = () => {
                   levels: totalLevels,
                   time_seconds: timeSec,
                   isSpeedMode: true,
-                  player_name: accRes.name
-                },
+                  player_name: accRes.name,
+                  special_weights_count: speedSpecialWeights
+                } as any,
                 itemAchievements
               );
               if (ok) {
@@ -6665,6 +6940,13 @@ const App: React.FC = () => {
             } else if (isTeamMode) {
               const rank = accRes.teamRank || 1;
               const isWinner = rank === 1;
+              const origPlayer = players.find(pl => pl.id === accRes.id || pl.name === accRes.originalName);
+              const roundMeta = origPlayer
+                ? computePlayerRoundQuestMetadata(origPlayer.id, rounds)
+                : { rounds_count: rounds.length, bullseyes_count: 0, special_weights_count: 0, has_streak_4_sub5g: false };
+              if (isWinner && (Number(accRes.schnaepse) || 0) <= 3) recordQuestStat(targetUid, 'win_max3_schnaepse_count', 1);
+              if (roundMeta.has_streak_4_sub5g) recordQuestStat(targetUid, 'streak_4_sub5g_count', 1);
+              if (roundMeta.special_weights_count >= 3) recordQuestStat(targetUid, 'game_3_special_weights_count', 1);
               const ok = await saveResultToSupabase(
                 targetUid,
                 {
@@ -6681,8 +6963,9 @@ const App: React.FC = () => {
                   memberUserIds: allTeamUserIds,
                   rank,
                   isWinner,
-                  player_name: accRes.name
-                },
+                  player_name: accRes.name,
+                  ...roundMeta
+                } as any,
                 itemAchievements
               );
               if (ok) {
@@ -6698,6 +6981,14 @@ const App: React.FC = () => {
               const rank = ranked?.rank;
               const isDisqualified = Boolean(origPlayer?.isDisqualified);
               const isWinner = rank === 1 && !isDisqualified;
+              const roundMeta = origPlayer
+                ? computePlayerRoundQuestMetadata(origPlayer.id, rounds)
+                : { rounds_count: rounds.length, bullseyes_count: 0, special_weights_count: 0, has_streak_4_sub5g: false };
+              if (roundMeta.rounds_count >= 11) recordQuestStat(targetUid, 'standard_11plus_rounds_count', 1);
+              if (isWinner && (Number(accRes.schnaepse) || 0) <= 3) recordQuestStat(targetUid, 'win_max3_schnaepse_count', 1);
+              if (roundMeta.has_streak_4_sub5g) recordQuestStat(targetUid, 'streak_4_sub5g_count', 1);
+              if (roundMeta.bullseyes_count >= 3) recordQuestStat(targetUid, 'standard_3_bullseyes_game_count', 1);
+              if (roundMeta.special_weights_count >= 3) recordQuestStat(targetUid, 'game_3_special_weights_count', 1);
               const ok = await saveResultToSupabase(
                 targetUid,
                 {
@@ -6709,8 +7000,9 @@ const App: React.FC = () => {
                   rank,
                   isWinner,
                   disqualified: isDisqualified,
-                  player_name: accRes.name
-                },
+                  player_name: accRes.name,
+                  ...roundMeta
+                } as any,
                 itemAchievements
               );
               if (ok) {
@@ -7062,20 +7354,20 @@ const App: React.FC = () => {
         enabled={seasonalEnabled}
         referenceDate={simulatedSkyDate ?? seasonalClock}
       />
-      <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} relative min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
+      <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} relative z-10 min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
       {!spectatingGame && (
       <>
       <header className="relative z-20 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
-        <div className="flex items-center space-x-3 cursor-pointer" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
+        <div className="flex items-center space-x-2.5 sm:space-x-3 cursor-pointer shrink-0" onClick={() => gameState !== GameState.START && setShowResetConfirm(true)}>
           <ScaleLoaderLogo
             src={LOGO_URL}
             alt="Logo"
             showLabel={false}
-            className="w-10 h-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+            className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] shrink-0"
           />
-          <h1 className="text-2xl font-black tracking-tighter bw-text-contour" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tighter bw-text-contour whitespace-nowrap" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center justify-end flex-wrap gap-1.5 sm:gap-2 min-w-0 max-w-full">
           {/* Host Spectator Presence während eines laufenden Spiels */}
           {activeGameId && gameState !== GameState.START && (
             <LiveSpectatorPresence
@@ -7103,7 +7395,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className={`px-2.5 sm:px-3.5 py-2 rounded-xl border-2 border-black font-bold text-xs flex items-center justify-center sm:gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95 ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-teal-800 hover:bg-white'}`}
+              className={`px-2.5 sm:px-3.5 py-2 rounded-xl border-2 border-black font-bold text-xs flex items-center justify-center sm:gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95 shrink-0 ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-teal-800 hover:bg-white'}`}
               title="1. Bundeswiega teilen"
               aria-label="1. Bundeswiega teilen"
             >
@@ -7113,43 +7405,43 @@ const App: React.FC = () => {
           )}
           {gameState === GameState.START && (
             !isSignedIn ? (
-              <>
+              <div className="flex items-center flex-wrap justify-end gap-1.5 sm:gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => { setAuthMode('login'); setAuthError(null); setShowAuthModal(true); }}
-                  className={`px-4 py-2 rounded-xl border-2 border-black font-bold text-sm cursor-pointer transition-all active:scale-95 ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
+                  className={`px-3 sm:px-4 py-2 rounded-xl border-2 border-black font-bold text-xs sm:text-sm cursor-pointer transition-all active:scale-95 whitespace-nowrap ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                 >
                   Anmelden
                 </button>
                 <button
                   type="button"
                   onClick={() => { setAuthMode('register'); setAuthError(null); setShowAuthModal(true); }}
-                  className="px-4 py-2 rounded-xl text-white font-bold text-sm cursor-pointer hover:opacity-80 transition-all active:scale-95"
+                  className="px-3 sm:px-4 py-2 rounded-xl text-white font-bold text-xs sm:text-sm cursor-pointer hover:opacity-80 transition-all active:scale-95 whitespace-nowrap"
                   style={{ backgroundColor: BRAND_COLOR }}
                 >
                   Registrieren
                 </button>
-              </>
+              </div>
             ) : (
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileModal(true);
-                  }}
-                  className="px-3 py-2 rounded-xl text-white font-bold text-xs flex items-center space-x-2 cursor-pointer hover:opacity-90 shadow transition-all"
-                  style={{ backgroundColor: BRAND_COLOR }}
-                  title="Profil verwalten"
-                >
-                  <PlayerAvatar
-                    url={supabaseUser?.user_metadata?.avatar_url}
-                    name={supabaseUser?.user_metadata?.username || 'Mein Profil'}
-                    showPodium={false}
-                    className="w-5 h-5"
-                  />
-                  <PlayerNameTag name={supabaseUser?.user_metadata?.username || 'Profil'} colorKey={userNameBgColor} className="px-1.5 py-0.5" />
+              <div className="flex items-center flex-wrap justify-end gap-1.5 sm:gap-2 min-w-0 max-w-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileModal(true);
+                    }}
+                    className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 sm:gap-2 cursor-pointer hover:opacity-90 shadow transition-all w-fit min-w-0 max-w-[190px] sm:max-w-[260px]"
+                    style={{ backgroundColor: BRAND_COLOR }}
+                    title="Profil verwalten"
+                  >
+                    <PlayerAvatar
+                      url={supabaseUser?.user_metadata?.avatar_url}
+                      name={supabaseUser?.user_metadata?.username || 'Mein Profil'}
+                      showPodium={false}
+                      className="w-5 h-5 shrink-0"
+                    />
+                    <PlayerNameTag name={supabaseUser?.user_metadata?.username || 'Profil'} colorKey={userNameBgColor} glowKey={userNameGlow} className="px-1.5 py-0.5 w-fit max-w-[115px] sm:max-w-[175px]" />
                   {pendingRequests.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-black animate-pulse">
+                    <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-black animate-pulse shrink-0">
                       {pendingRequests.length}
                     </span>
                   )}
@@ -7157,7 +7449,9 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className={`px-3 py-2 rounded-xl border-2 border-black font-bold text-xs cursor-pointer transition-colors ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
+                  title="Abmelden"
+                  aria-label="Abmelden"
+                  className={`px-3 py-2 rounded-xl border-2 border-black font-bold text-xs cursor-pointer transition-colors shrink-0 ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                 >
                   <i className="fas fa-sign-out-alt"></i>
                 </button>
@@ -7168,19 +7462,19 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPushModal(true)}
-              className={`p-2 rounded-full border-2 border-black cursor-pointer transition-colors ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-teal-800 hover:bg-white'}`}
+              className={`p-2 rounded-full border-2 border-black cursor-pointer transition-colors shrink-0 ${darkMode ? 'bg-slate-900/85 text-teal-300 hover:bg-slate-800' : 'bg-white/90 text-teal-800 hover:bg-white'}`}
               title="Push-Benachrichtigungen verwalten"
               aria-label="Push-Benachrichtigungen verwalten"
             >
               <i className="fas fa-bell"></i>
             </button>
           )}
-          <div className="flex items-center space-x-1">
+          <div className="flex items-center gap-1 shrink-0">
             {themePreference !== 'auto' && (
               <button
                 type="button"
                 onClick={() => setThemePreference('auto')}
-                className={`px-2.5 py-1 rounded-full border-2 border-black text-[10px] font-bold uppercase cursor-pointer transition ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
+                className={`px-2.5 py-1 rounded-full border-2 border-black text-[10px] font-bold uppercase cursor-pointer transition whitespace-nowrap ${darkMode ? 'bg-slate-900/85 text-white hover:bg-slate-800' : 'bg-white/90 text-slate-900 hover:bg-white'}`}
                 title="Automatisches Tag/Nacht-Theme wiederherstellen"
               >
                 Auto
@@ -7189,7 +7483,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setThemePreference(darkMode ? 'light' : 'dark')}
-              className={`p-2 rounded-full border-2 border-black cursor-pointer transition-colors ${darkMode ? 'bg-slate-900/85 hover:bg-slate-800' : 'bg-white/90 hover:bg-white'}`}
+              className={`p-2 rounded-full border-2 border-black cursor-pointer transition-colors shrink-0 ${darkMode ? 'bg-slate-900/85 hover:bg-slate-800' : 'bg-white/90 hover:bg-white'}`}
               title={
                 themePreference === 'auto'
                   ? 'Theme-Modus fest umschalten'
@@ -7204,13 +7498,13 @@ const App: React.FC = () => {
 
       <main className="relative z-20 flex-1 flex flex-col items-center justify-center max-w-4xl w-full mx-auto pb-36 md:pb-12">
         {gameState === GameState.START && (
-          <div className="text-center animate-in fade-in duration-700">
+          <div className="text-center animate-in fade-in duration-700 w-full">
             <ScaleLoaderLogo
               src={LOGO_URL}
               alt="Bundeswiega Logo"
-              className="w-64 h-64 mx-auto mb-12 drop-shadow-2xl"
+              className="w-56 h-56 sm:w-64 sm:h-64 mx-auto mb-8 sm:mb-12 drop-shadow-2xl"
             />
-            <h1 className="text-5xl font-black mb-12 tracking-tighter uppercase bw-text-contour-lg" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
+            <h1 className="text-3xl sm:text-5xl font-black mb-8 sm:mb-12 tracking-tighter uppercase bw-text-contour-lg px-2 whitespace-nowrap" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
             <div className="flex flex-col space-y-3 w-full max-w-sm sm:max-w-md mx-auto px-4">
               {/* 1. OBERER BEREICH: 2 Spalten (Links: Standardspiel hochkant, Rechts: Teamwiegen + Speedwiegen übereinander) */}
               <div className="grid grid-cols-2 gap-3 w-full">
@@ -7307,7 +7601,7 @@ const App: React.FC = () => {
                       </span>
                       <i className="fas fa-satellite-dish text-red-100 text-2xl sm:text-3xl"></i>
                       {activeFriendsGamesCount > 0 && (
-                        <span className="bg-white text-red-600 text-xs px-1.5 py-0.5 rounded-full font-black animate-pulse shadow-xs">
+                        <span className="bg-white text-red-600 text-xs px-1.5 py-0.5 rounded-full font-black animate-pulse shadow-sm">
                           {activeFriendsGamesCount}
                         </span>
                       )}
@@ -7330,14 +7624,14 @@ const App: React.FC = () => {
                 <span>Regeln</span>
               </button>
 
-              {isAdmin && (
+              {hasAdminPanelAccess && (
                 <button
                   onClick={openAdminPanel}
                   className="w-full text-white font-bold py-3.5 sm:py-4 rounded-2xl shadow-lg active:scale-95 flex items-center justify-center space-x-2 cursor-pointer transition-transform text-sm sm:text-base"
-                  style={{ backgroundColor: '#DC2626' }}
+                  style={{ backgroundColor: isAdmin ? '#DC2626' : '#0891B2' }}
                 >
-                  <i className="fas fa-shield-alt"></i>
-                  <span>👑 Admin Panel</span>
+                  <i className={isAdmin ? 'fas fa-shield-alt' : 'fas fa-flask'}></i>
+                  <span>{isAdmin ? '👑 Admin Panel' : '🧪 Test & Admin Panel'}</span>
                 </button>
               )}
 
@@ -7503,6 +7797,17 @@ const App: React.FC = () => {
                   </div>
                 )}
               </div>
+              {/* Automatische Waage (nur sichtbar bei kompatiblen Browsern) */}
+              {scale.isSupported && (
+                <div className="w-full pt-2 border-t border-gray-500/20">
+                  <ScaleSettingsToggle
+                    isSupported={scale.isSupported}
+                    enabled={scale.scaleEnabledInGame}
+                    onChange={scale.setScaleEnabledInGame}
+                    darkMode={darkMode}
+                  />
+                </div>
+              )}
             </div>
             <button onClick={handlePlayerCountConfirm} className="w-full text-white font-bold py-4 rounded-2xl active:scale-95 shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Namen eingeben</button>
           </div>
@@ -7604,13 +7909,59 @@ const App: React.FC = () => {
           <>
           <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-xl pb-8">
             <h2 className="text-2xl font-black mb-6 text-center">Startgewichte (g)</h2>
+            <ScaleBar scale={scale} targetLabel={scaleTargetLabel} darkMode={darkMode} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
-              {players.map((p, i) => (
-                <div key={p.id} className="relative">
-                  <label className="text-[10px] font-bold opacity-50 uppercase mb-1 block">{p.name}</label>
-                  <input type="number" min="0" max="999" value={tempWeights[i]} onChange={e => { const nw = [...tempWeights]; nw[i] = e.target.value.slice(0, 3); setTempWeights(nw); }} className={`w-full p-2 rounded-lg border-2 bg-transparent font-bold ${darkMode ? 'text-white border-white/20' : 'text-black border-black/20'}`} style={{ borderColor: tempWeights[i] ? BRAND_COLOR : '' }} />
-                </div>
-              ))}
+              {players.map((p, i) => {
+                const isScaleTarget = scale.isSupported && scale.scaleEnabledInGame && scale.activeTarget?.phase === 'start' && scale.activeTarget.playerIndex === i;
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => {
+                      if (scale.scaleEnabledInGame) {
+                        scale.setActiveTarget({ phase: 'start', playerIndex: i });
+                      }
+                    }}
+                    className={`relative rounded-xl p-2 transition-all ${
+                      scale.scaleEnabledInGame ? 'cursor-pointer' : ''
+                    } ${
+                      isScaleTarget
+                        ? darkMode
+                          ? 'bg-teal-500/15 ring-2 ring-teal-400/70'
+                          : 'bg-teal-50 ring-2 ring-teal-500/70'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[10px] font-bold opacity-60 uppercase truncate">{p.name}</label>
+                      {isScaleTarget && (
+                        <span className="text-[9px] font-black uppercase text-teal-600 dark:text-teal-300 shrink-0">⚖️ Ziel</span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      max="999"
+                      value={tempWeights[i]}
+                      onFocus={() => {
+                        isScaleManualInputFocusedRef.current = true;
+                        if (scale.scaleEnabledInGame) {
+                          scale.setActiveTarget({ phase: 'start', playerIndex: i });
+                        }
+                      }}
+                      onBlur={() => {
+                        isScaleManualInputFocusedRef.current = false;
+                      }}
+                      onChange={e => {
+                        const nw = [...tempWeights];
+                        nw[i] = e.target.value.slice(0, 3);
+                        setTempWeights(nw);
+                      }}
+                      className={`w-full p-2 rounded-lg border-2 bg-transparent font-bold tabular-nums ${darkMode ? 'text-white border-white/20' : 'text-black border-black/20'}`}
+                      style={{ borderColor: tempWeights[i] ? BRAND_COLOR : '' }}
+                    />
+                  </div>
+                );
+              })}
             </div>
             <div className="hidden sm:flex w-full justify-center">
               <button onClick={onWeightsSubmit} className="w-full max-w-md text-white font-bold py-4 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Zielgewicht festlegen</button>
@@ -7644,7 +7995,7 @@ const App: React.FC = () => {
                     <PlayerAvatar
                       url={announcerAvatar}
                       name={currentAnnouncer.name}
-                      className="w-8 h-8 border-2 shadow-xs"
+                      className="w-8 h-8 border-2 shadow-sm"
                       style={{ borderColor: col }}
                     />
                     <PlayerNameTag name={currentAnnouncer.name} colorKey={getPlayerNameBgColor(currentAnnouncer.id, currentAnnouncer)} className="text-base font-black px-2 py-0.5" />
@@ -7688,6 +8039,9 @@ const App: React.FC = () => {
         {gameState === GameState.GAMEPLAY && (
           <div className="w-full space-y-4 animate-in fade-in pb-40 flex flex-col items-center">
              <h2 className="text-2xl font-black uppercase text-center bw-text-contour" style={{ color: '#2dd4bf' }}>Runde {rounds.length}</h2>
+             <div className="w-full max-w-2xl">
+               <ScaleBar scale={scale} targetLabel={scaleTargetLabel} darkMode={darkMode} />
+             </div>
              <GameTable 
                showInputs={true} 
                players={players} 
@@ -7705,6 +8059,9 @@ const App: React.FC = () => {
                activeQuests={activeQuests}
                activeEffects={activeEffects}
                onOpenQuestlog={() => setShowWorldOfWiegenQuestlog(true)}
+               scaleActivePlayerIndex={scale.isSupported && scale.scaleEnabledInGame && scale.activeTarget?.phase === 'round' ? scale.activeTarget.playerIndex : null}
+               onSelectScaleTargetPlayer={scale.scaleEnabledInGame ? (idx) => scale.setActiveTarget({ phase: 'round', playerIndex: idx }) : undefined}
+               onScaleInputFocusChange={(focused) => { isScaleManualInputFocusedRef.current = focused; }}
              />
              <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 sm:pt-2 flex justify-center pointer-events-none sm:pointer-events-auto">
                <button onClick={handleNextRound} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Runde auswerten</button>
@@ -7732,17 +8089,29 @@ const App: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-center space-x-4 mb-8">
-              <div className="flex items-center space-x-2">
-                <div className="relative inline-block w-10 h-6">
-                  <input type="checkbox" id="team-sm-count" checked={isShortMode} onChange={e => setIsShortMode(e.target.checked)} className="opacity-0 w-0 h-0" />
-                  <label htmlFor="team-sm-count" className={`absolute cursor-pointer top-0 left-0 right-0 bottom-0 rounded-full transition-colors ${isShortMode ? '' : 'bg-gray-400'}`} style={{ backgroundColor: isShortMode ? BRAND_COLOR : undefined }}>
-                    <span className={`absolute left-1 bottom-1 bg-white w-4 h-4 rounded-full transition-transform ${isShortMode ? 'translate-x-4' : ''}`}></span>
-                  </label>
+            <div className="flex flex-col items-center space-y-4 mb-8">
+              <div className="flex items-center justify-center space-x-4">
+                <div className="flex items-center space-x-2">
+                  <div className="relative inline-block w-10 h-6">
+                    <input type="checkbox" id="team-sm-count" checked={isShortMode} onChange={e => setIsShortMode(e.target.checked)} className="opacity-0 w-0 h-0" />
+                    <label htmlFor="team-sm-count" className={`absolute cursor-pointer top-0 left-0 right-0 bottom-0 rounded-full transition-colors ${isShortMode ? '' : 'bg-gray-400'}`} style={{ backgroundColor: isShortMode ? BRAND_COLOR : undefined }}>
+                      <span className={`absolute left-1 bottom-1 bg-white w-4 h-4 rounded-full transition-transform ${isShortMode ? 'translate-x-4' : ''}`}></span>
+                    </label>
+                  </div>
+                  <label htmlFor="team-sm-count" className="font-bold text-sm">0,33 L Modus</label>
                 </div>
-                <label htmlFor="team-sm-count" className="font-bold text-sm">0,33 L Modus</label>
+                <button onClick={() => setShowModeInfo(true)} className="w-6 h-6 rounded-full border border-gray-500 text-xs flex items-center justify-center text-gray-500"><i className="fas fa-question"></i></button>
               </div>
-              <button onClick={() => setShowModeInfo(true)} className="w-6 h-6 rounded-full border border-gray-500 text-xs flex items-center justify-center text-gray-500"><i className="fas fa-question"></i></button>
+              {scale.isSupported && (
+                <div className="w-full pt-2 border-t border-gray-500/20">
+                  <ScaleSettingsToggle
+                    isSupported={scale.isSupported}
+                    enabled={scale.scaleEnabledInGame}
+                    onChange={scale.setScaleEnabledInGame}
+                    darkMode={darkMode}
+                  />
+                </div>
+              )}
             </div>
             <button onClick={handleTeamSetupConfirm} className="w-full text-white font-bold py-4 rounded-2xl shadow-lg" style={{ backgroundColor: BRAND_COLOR }}>Teams benennen</button>
           </div>
@@ -7851,6 +8220,7 @@ const App: React.FC = () => {
           <>
           <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl pb-8">
             <h2 className="text-2xl font-black mb-8 text-center">Team-Startgewichte</h2>
+            <ScaleBar scale={scale} targetLabel={scaleTargetLabel} darkMode={darkMode} />
             <div className="space-y-6">
               {teams.map((t, tIdx) => (
                 <div key={t.id} className="p-4 rounded-2xl bg-black/10">
@@ -7859,10 +8229,50 @@ const App: React.FC = () => {
                     {t.playerIds.map(pid => {
                       const p = players.find(px => px.id === pid)!;
                       const pGlobalIdx = players.indexOf(p);
+                      const isScaleTarget = scale.isSupported && scale.scaleEnabledInGame && scale.activeTarget?.phase === 'start' && scale.activeTarget.playerIndex === pGlobalIdx;
                       return (
-                        <div key={pid}>
-                          <label className="text-[10px] font-bold opacity-40">{p.name}</label>
-                          <input type="number" min="0" max="999" value={tempWeights[pGlobalIdx]} onChange={e => { const nw = [...tempWeights]; nw[pGlobalIdx] = e.target.value.slice(0, 3); setTempWeights(nw); }} className="w-full p-2 rounded-lg border bg-transparent font-bold" />
+                        <div
+                          key={pid}
+                          onClick={() => {
+                            if (scale.scaleEnabledInGame && pGlobalIdx >= 0) {
+                              scale.setActiveTarget({ phase: 'start', playerIndex: pGlobalIdx });
+                            }
+                          }}
+                          className={`rounded-xl p-2 transition-all ${
+                            isScaleTarget
+                              ? darkMode
+                                ? 'bg-teal-500/15 ring-2 ring-teal-400/70'
+                                : 'bg-teal-50 ring-2 ring-teal-500/70'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="text-[10px] font-bold opacity-60 truncate">{p.name}</label>
+                            {isScaleTarget && (
+                              <span className="text-[9px] font-black uppercase text-teal-600 dark:text-teal-300 shrink-0">⚖️ Ziel</span>
+                            )}
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            max="999"
+                            value={tempWeights[pGlobalIdx]}
+                            onFocus={() => {
+                              isScaleManualInputFocusedRef.current = true;
+                              if (scale.scaleEnabledInGame && pGlobalIdx >= 0) {
+                                scale.setActiveTarget({ phase: 'start', playerIndex: pGlobalIdx });
+                              }
+                            }}
+                            onBlur={() => {
+                              isScaleManualInputFocusedRef.current = false;
+                            }}
+                            onChange={e => {
+                              const nw = [...tempWeights];
+                              nw[pGlobalIdx] = e.target.value.slice(0, 3);
+                              setTempWeights(nw);
+                            }}
+                            className="w-full p-2 rounded-lg border bg-transparent font-bold tabular-nums"
+                          />
                         </div>
                       );
                     })}
@@ -7900,7 +8310,7 @@ const App: React.FC = () => {
                     <PlayerAvatar
                       url={announcerAvatar}
                       name={currentAnnouncer.name}
-                      className="w-8 h-8 border-2 shadow-xs"
+                      className="w-8 h-8 border-2 shadow-sm"
                       style={{ borderColor: col }}
                     />
                     <PlayerNameTag name={currentAnnouncer.name} colorKey={getPlayerNameBgColor(currentAnnouncer.id, currentAnnouncer)} className="text-base font-black px-2 py-0.5" />
@@ -7950,6 +8360,7 @@ const App: React.FC = () => {
 
           return (
             <div className="p-6 md:p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl text-center space-y-6">
+              <ScaleBar scale={scale} targetLabel={scaleTargetLabel} darkMode={darkMode} />
               {/* Standings bar (Zwischenstand) */}
               <div className={`w-full p-3 rounded-2xl ${darkMode ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'} border flex items-center justify-around text-xs font-bold flex-wrap gap-2`}>
                 {teams.map((t, idx) => (
@@ -8082,8 +8493,24 @@ const App: React.FC = () => {
                           min="0"
                           max="999"
                           value={currentRoundResults[player.id] || ''}
+                          onFocus={() => {
+                            isScaleManualInputFocusedRef.current = true;
+                            const pIdx = players.findIndex((px) => px.id === player.id);
+                            if (scale.scaleEnabledInGame && pIdx >= 0) {
+                              scale.setActiveTarget({ phase: 'round', playerIndex: pIdx });
+                            }
+                          }}
+                          onBlur={() => {
+                            isScaleManualInputFocusedRef.current = false;
+                          }}
+                          onClick={() => {
+                            const pIdx = players.findIndex((px) => px.id === player.id);
+                            if (scale.scaleEnabledInGame && pIdx >= 0) {
+                              scale.setActiveTarget({ phase: 'round', playerIndex: pIdx });
+                            }
+                          }}
                           onChange={e => setCurrentRoundResults({ ...currentRoundResults, [player.id]: e.target.value.slice(0, 3) })}
-                          className="w-full p-3 rounded-xl border-2 bg-transparent text-center font-black text-2xl"
+                          className="w-full p-3 rounded-xl border-2 bg-transparent text-center font-black text-2xl tabular-nums"
                           style={{ borderColor: BRAND_COLOR }}
                           placeholder="g"
                         />
@@ -8428,7 +8855,7 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowSpeedKlassischModal(true)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-black bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/25 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-3.5 py-2 rounded-xl text-xs font-black bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/25 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
                   title="Vorgefertigte Stufen für Standard-Dose (520g) oder alternatives Gefäß aufrufen"
                 >
                   <i className="fas fa-crown text-[11px]"></i>
@@ -8623,7 +9050,7 @@ const App: React.FC = () => {
 
               {/* Formel-Erklärung */}
               <div className={`mb-6 p-3 rounded-2xl border text-xs font-bold flex flex-col sm:flex-row items-center justify-between gap-2 ${
-                darkMode ? 'bg-slate-800/60 border-slate-700/60 text-gray-300' : 'bg-white border-gray-200 text-gray-700 shadow-xs'
+                darkMode ? 'bg-slate-800/60 border-slate-700/60 text-gray-300' : 'bg-white border-gray-200 text-gray-700 shadow-sm'
               }`}>
                 <div className="flex items-center gap-2">
                   <span className="text-amber-400 font-black">Score-Formel:</span>
@@ -8791,6 +9218,9 @@ const App: React.FC = () => {
         {gameState === GameState.FINAL_ROUND_RESULTS && (
           <div className="w-full space-y-4 animate-in fade-in pb-40 flex flex-col items-center">
              <h2 className="text-2xl font-black uppercase text-center" style={{ color: BRAND_COLOR }}>Leergewicht messen</h2>
+             <div className="w-full max-w-2xl">
+               <ScaleBar scale={scale} targetLabel={scaleTargetLabel} darkMode={darkMode} />
+             </div>
              <GameTable 
                showInputs={true} 
                players={players} 
@@ -8808,6 +9238,9 @@ const App: React.FC = () => {
                activeQuests={activeQuests}
                activeEffects={activeEffects}
                onOpenQuestlog={() => setShowWorldOfWiegenQuestlog(true)}
+               scaleActivePlayerIndex={scale.isSupported && scale.scaleEnabledInGame && scale.activeTarget?.phase === 'round' ? scale.activeTarget.playerIndex : null}
+               onSelectScaleTargetPlayer={scale.scaleEnabledInGame ? (idx) => scale.setActiveTarget({ phase: 'round', playerIndex: idx }) : undefined}
+               onScaleInputFocusChange={(focused) => { isScaleManualInputFocusedRef.current = focused; }}
              />
              <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 sm:pt-2 flex justify-center pointer-events-none sm:pointer-events-auto">
                <button onClick={handleFinalResultsConfirm} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Finale auswerten</button>
@@ -9210,7 +9643,7 @@ const App: React.FC = () => {
       {/* --- MODALS --- */}
       {showExitWithoutSaveConfirm && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 animate-in fade-in">
             <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 ${
               darkMode ? 'bg-slate-900 border-amber-500/40 text-white' : 'bg-white border-amber-500/40 text-gray-900'
@@ -9283,7 +9716,7 @@ const App: React.FC = () => {
 
       {showSaveModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
               darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
@@ -9498,7 +9931,7 @@ const App: React.FC = () => {
 
       {showSummary && summaryData && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[400] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900 border-gray-200'}`}>
             <h3 className="text-3xl font-black mb-6 text-center uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>Rundenergebnis</h3>
@@ -9577,7 +10010,7 @@ const App: React.FC = () => {
 
       {showAchievements && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[450] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-lg w-full shadow-2xl border-2 overflow-y-auto max-h-[92dvh] min-h-0 pb-24 sm:pb-8 ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
             <div className="flex items-center justify-center space-x-3 mb-6">
@@ -9676,7 +10109,7 @@ const App: React.FC = () => {
 
       {disqualifiedNotice && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 shadow-2xl text-center`}>
               <i className="fas fa-skull-crossbones text-5xl text-red-500 mb-6"></i>
@@ -9695,7 +10128,7 @@ const App: React.FC = () => {
 
       {showAutoTargetModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[430] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-md w-full shadow-2xl border-2 border-emerald-500 ${darkMode ? 'bg-gray-800' : 'bg-white'} text-center`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-emerald-500">Auto-Zielgewicht</h3>
@@ -9712,7 +10145,7 @@ const App: React.FC = () => {
 
       {targetWeightError && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ungültig</h3>
@@ -9725,7 +10158,7 @@ const App: React.FC = () => {
 
       {startWeightError && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full ${darkMode ? 'bg-slate-900' : 'bg-white'} border-4 border-red-500 text-center shadow-2xl`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Eingabefehler</h3>
@@ -9738,7 +10171,7 @@ const App: React.FC = () => {
 
       {showResetConfirm && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-sm w-full shadow-2xl text-center border-2 border-red-500 ${darkMode ? 'bg-slate-900' : 'bg-white'}`}>
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Abbrechen?</h3>
@@ -9754,7 +10187,7 @@ const App: React.FC = () => {
 
       {showRecords && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-4 sm:p-6 md:p-8 max-w-4xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border-2 flex flex-col pb-36 sm:pb-8 relative ${darkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-200 text-black'}`}>
             <div className="flex justify-between items-center mb-6">
@@ -9873,7 +10306,7 @@ const App: React.FC = () => {
                         {recordsGamesSubTab === 'Standardspiel' && (
                           <div
                             id="records-min-games-toggle-container"
-                            className="flex items-center gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-xs shrink-0"
+                            className="flex items-center gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-sm shrink-0"
                           >
                             <button
                               type="button"
@@ -9935,7 +10368,7 @@ const App: React.FC = () => {
 
                         <div
                           id="records-volume-toggle-container"
-                          className="flex items-center gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-xs shrink-0"
+                          className="flex items-center gap-2 bg-white/70 dark:bg-slate-800/80 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-sm shrink-0"
                         >
                           <button
                             type="button"
@@ -10551,7 +10984,7 @@ const App: React.FC = () => {
 
                                     {/* Freigeschaltet Häufigkeit - prominent sofort ersichtlich */}
                                     <div className="mt-3.5 flex items-center justify-between gap-2 pt-2.5 border-t border-gray-500/10">
-                                      <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-black text-xs shadow-xs">
+                                      <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-black text-xs shadow-sm">
                                         <i className="fas fa-trophy text-[11px]"></i>
                                         <span>{ach.awards.length}× freigeschaltet</span>
                                       </div>
@@ -10667,7 +11100,7 @@ const App: React.FC = () => {
                                                                 url={getPlayerAvatarUrl(pName)}
                                                                 avatar_frame={getPlayerAvatarFrame(pName)}
                                                                 name={pName}
-                                                                className="w-7 h-7 rounded-full border border-white/10 shadow-xs object-cover"
+                                                                className="w-7 h-7 rounded-full border border-white/10 shadow-sm object-cover"
                                                               />
                                                             </button>
                                                             <button
@@ -10918,7 +11351,7 @@ const App: React.FC = () => {
                                           playGlobalClickSound();
                                           setActivePlayerNameTab(e.target.value);
                                         }}
-                                        className={`w-full py-2.5 px-3.5 rounded-xl font-bold text-xs md:text-sm border cursor-pointer shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500/50 ${
+                                        className={`w-full py-2.5 px-3.5 rounded-xl font-bold text-xs md:text-sm border cursor-pointer shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 ${
                                           darkMode 
                                             ? 'bg-slate-800 border-slate-700 text-white' 
                                             : 'bg-white border-gray-300 text-gray-900'
@@ -11023,7 +11456,7 @@ const App: React.FC = () => {
                                                 url={getPlayerAvatarUrl(currentActivePlayer)}
                                                 avatar_frame={getPlayerAvatarFrame(currentActivePlayer)}
                                                 name={currentActivePlayer}
-                                                className="w-10 h-10 rounded-full border border-white/10 shadow-xs object-cover"
+                                                className="w-10 h-10 rounded-full border border-white/10 shadow-sm object-cover"
                                               />
                                               <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-black/70 text-[8px] flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
                                                 🔍
@@ -11052,7 +11485,7 @@ const App: React.FC = () => {
                                               }</span>
                                             </span>
 
-                                            <div className="inline-flex rounded-xl p-0.5 border border-gray-500/20 bg-black/20 shadow-xs">
+                                            <div className="inline-flex rounded-xl p-0.5 border border-gray-500/20 bg-black/20 shadow-sm">
                                               <button
                                                 type="button"
                                                 onClick={() => {
@@ -11311,7 +11744,7 @@ const App: React.FC = () => {
                                         url={getPlayerAvatarUrl(topAvgSchnaepse.name)}
                                         avatar_frame={getPlayerAvatarFrame(topAvgSchnaepse.name)}
                                         name={topAvgSchnaepse.name}
-                                        className="w-12 h-12 rounded-full border border-yellow-500/40 shadow-xs object-cover"
+                                        className="w-12 h-12 rounded-full border border-yellow-500/40 shadow-sm object-cover"
                                       />
                                       <span className="absolute -top-1.5 -right-1 text-sm">👑</span>
                                     </button>
@@ -11349,7 +11782,7 @@ const App: React.FC = () => {
                                         url={getPlayerAvatarUrl(topSingle.playerName)}
                                         avatar_frame={getPlayerAvatarFrame(topSingle.playerName)}
                                         name={topSingle.playerName}
-                                        className="w-12 h-12 rounded-full border border-indigo-500/40 shadow-xs object-cover"
+                                        className="w-12 h-12 rounded-full border border-indigo-500/40 shadow-sm object-cover"
                                       />
                                       <span className="absolute -top-1.5 -right-1 text-sm">🍻</span>
                                     </button>
@@ -11416,7 +11849,7 @@ const App: React.FC = () => {
                                         playGlobalClickSound();
                                         setSchnaepseSortDir(prev => prev === 'desc' ? 'asc' : 'desc');
                                       }}
-                                      className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-xs ${
+                                      className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-sm ${
                                         schnaepseSortDir === 'asc'
                                           ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
                                           : (darkMode ? 'bg-black/20 text-gray-300 border-white/10 hover:bg-black/30' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100')
@@ -11565,7 +11998,7 @@ const App: React.FC = () => {
                                         url={getPlayerAvatarUrl(topCareerAvg.name)}
                                         avatar_frame={getPlayerAvatarFrame(topCareerAvg.name)}
                                         name={topCareerAvg.name}
-                                        className="w-12 h-12 rounded-full border border-emerald-500/40 shadow-xs object-cover"
+                                        className="w-12 h-12 rounded-full border border-emerald-500/40 shadow-sm object-cover"
                                       />
                                       <span className="absolute -top-1.5 -right-1 text-sm">🎯</span>
                                     </button>
@@ -11603,7 +12036,7 @@ const App: React.FC = () => {
                                         url={getPlayerAvatarUrl(topSingleAvg.playerName)}
                                         avatar_frame={getPlayerAvatarFrame(topSingleAvg.playerName)}
                                         name={topSingleAvg.playerName}
-                                        className="w-12 h-12 rounded-full border border-amber-500/40 shadow-xs object-cover"
+                                        className="w-12 h-12 rounded-full border border-amber-500/40 shadow-sm object-cover"
                                       />
                                       <span className="absolute -top-1.5 -right-1 text-sm">⚡</span>
                                     </button>
@@ -11670,7 +12103,7 @@ const App: React.FC = () => {
                                         playGlobalClickSound();
                                         setAvgSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
                                       }}
-                                      className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-xs ${
+                                      className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-sm ${
                                         avgSortDir === 'desc'
                                           ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
                                           : (darkMode ? 'bg-black/20 text-gray-300 border-white/10 hover:bg-black/30' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100')
@@ -11824,7 +12257,7 @@ const App: React.FC = () => {
                                         url={getPlayerAvatarUrl(topSingleTotal.playerName)}
                                         avatar_frame={getPlayerAvatarFrame(topSingleTotal.playerName)}
                                         name={topSingleTotal.playerName}
-                                        className="w-12 h-12 rounded-full border border-purple-500/40 shadow-xs object-cover"
+                                        className="w-12 h-12 rounded-full border border-purple-500/40 shadow-sm object-cover"
                                       />
                                       <span className="absolute -top-1.5 -right-1 text-sm">🏆</span>
                                     </button>
@@ -11864,7 +12297,7 @@ const App: React.FC = () => {
                                           url={getPlayerAvatarUrl(topCareerAverageTotal.name)}
                                           avatar_frame={getPlayerAvatarFrame(topCareerAverageTotal.name)}
                                           name={topCareerAverageTotal.name}
-                                          className="w-12 h-12 rounded-full border border-blue-500/40 shadow-xs object-cover"
+                                          className="w-12 h-12 rounded-full border border-blue-500/40 shadow-sm object-cover"
                                         />
                                         <span className="absolute -top-1.5 -right-1 text-sm">📊</span>
                                       </button>
@@ -11932,7 +12365,7 @@ const App: React.FC = () => {
                                         playGlobalClickSound();
                                         setTotalSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
                                       }}
-                                      className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-xs ${
+                                      className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-sm ${
                                         totalSortDir === 'desc'
                                           ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
                                           : (darkMode ? 'bg-black/20 text-gray-300 border-white/10 hover:bg-black/30' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100')
@@ -12180,7 +12613,7 @@ const App: React.FC = () => {
                                 playGlobalClickSound();
                                 setSpeedmeisterSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
                               }}
-                              className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-xs self-start sm:self-auto ${
+                              className={`p-1.5 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer border shadow-sm self-start sm:self-auto ${
                                 speedmeisterSortDir === 'desc'
                                   ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
                                   : (darkMode ? 'bg-black/20 text-gray-300 border-white/10 hover:bg-black/30' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100')
@@ -12263,7 +12696,7 @@ const App: React.FC = () => {
                                     setTeamBestsSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
                                   }
                                 }}
-                                className={`p-1 px-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer border shadow-xs self-start sm:self-auto ${
+                                className={`p-1 px-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer border shadow-sm self-start sm:self-auto ${
                                   activeBestsSortDir === 'desc'
                                     ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
                                     : (darkMode ? 'bg-black/20 text-gray-300 border-white/10 hover:bg-black/30' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100')
@@ -12342,7 +12775,7 @@ const App: React.FC = () => {
                                     setTeamPointsSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
                                   }
                                 }}
-                                className={`p-1 px-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer border shadow-xs self-start sm:self-auto ${
+                                className={`p-1 px-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 cursor-pointer border shadow-sm self-start sm:self-auto ${
                                   (isSpeedTab ? activePointsSortDir === 'desc' : activePointsSortDir === 'asc')
                                     ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
                                     : (darkMode ? 'bg-black/20 text-gray-300 border-white/10 hover:bg-black/30' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100')
@@ -12456,7 +12889,7 @@ const App: React.FC = () => {
                                     }</span>
                                   </span>
 
-                                  <div className="inline-flex rounded-xl p-0.5 border border-gray-500/20 bg-black/20 shadow-xs">
+                                  <div className="inline-flex rounded-xl p-0.5 border border-gray-500/20 bg-black/20 shadow-sm">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -12739,7 +13172,7 @@ const App: React.FC = () => {
                                             url={getPlayerAvatarUrl(item.playerName)}
                                             avatar_frame={getPlayerAvatarFrame(item.playerName)}
                                             name={item.playerName}
-                                            className="w-7 h-7 rounded-full border border-white/10 shadow-xs object-cover"
+                                            className="w-7 h-7 rounded-full border border-white/10 shadow-sm object-cover"
                                           />
                                         </button>
                                         <button 
@@ -12898,7 +13331,7 @@ const App: React.FC = () => {
 
       {showModeInfo && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
               <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>0,33 L Modus</h3>
@@ -12911,7 +13344,7 @@ const App: React.FC = () => {
 
       {showTournamentInfo && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4">
             <div className={`rounded-3xl p-8 max-w-sm w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
               <h3 className="text-xl font-black mb-4 text-center uppercase" style={{ color: BRAND_COLOR }}>Turnier Modus</h3>
@@ -12927,7 +13360,7 @@ const App: React.FC = () => {
 
       {showSpeedKlassischModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 animate-in fade-in overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl border-2 space-y-6 max-h-[92dvh] min-h-0 overflow-y-auto pb-24 sm:pb-8 ${
               darkMode ? 'bg-slate-900 border-yellow-500/30 text-white' : 'bg-white border-yellow-500/30 text-gray-900'
@@ -12973,7 +13406,7 @@ const App: React.FC = () => {
                           onClick={() => setSpeedKlassischStartWeight('520')}
                           className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer font-black ${
                             !isCustomVessel
-                              ? 'bg-[#D4AF37] text-black shadow-xs'
+                              ? 'bg-[#D4AF37] text-black shadow-sm'
                               : 'opacity-70 hover:opacity-100'
                           }`}
                         >
@@ -12986,7 +13419,7 @@ const App: React.FC = () => {
                           }}
                           className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer font-black ${
                             isCustomVessel
-                              ? 'bg-[#D4AF37] text-black shadow-xs'
+                              ? 'bg-[#D4AF37] text-black shadow-sm'
                               : 'opacity-70 hover:opacity-100'
                           }`}
                         >
@@ -13210,7 +13643,7 @@ const App: React.FC = () => {
       {/* PWA Install Instructions Modal */}
       {showInstallModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[900] flex items-end md:items-center justify-center">
             <div className={`w-full md:max-w-sm rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] shadow-2xl ${
               darkMode ? 'bg-slate-900 text-white' : 'bg-white text-gray-900'
@@ -13357,7 +13790,7 @@ const App: React.FC = () => {
 
       {showRules && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 overflow-y-auto">
             <div className={`rounded-3xl p-8 max-w-lg w-full shadow-2xl ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
               <h3 className="text-2xl font-black mb-6 text-center uppercase" style={{ color: BRAND_COLOR }}>Die Regeln</h3>
@@ -13384,7 +13817,7 @@ const App: React.FC = () => {
       {/* Tournament Overview Modal */}
       {showTournamentOverview && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 animate-in fade-in">
             <div className={`rounded-3xl p-6 md:p-8 max-w-2xl w-full shadow-2xl border flex flex-col max-h-[85vh] ${
               darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
@@ -14367,7 +14800,7 @@ const App: React.FC = () => {
 
       {showStats && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/75 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/75 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe">
             <div className={`rounded-3xl p-6 md:p-8 max-w-5xl w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl border flex flex-col pb-24 sm:pb-8 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-black/10 text-black'}`}>
             <h3 className="text-3xl font-black mb-6 text-center uppercase tracking-tighter" style={{ color: BRAND_COLOR }}>Abstandsverlauf</h3>
@@ -14613,7 +15046,7 @@ const App: React.FC = () => {
                         {participantsList.map((name, pIdx) => (
                           <span
                             key={`${name}-${pIdx}`}
-                            className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-xs font-bold border shadow-xs ${
+                            className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-xs font-bold border shadow-sm ${
                               darkMode ? 'bg-slate-800 border-slate-600 text-white' : 'bg-white border-gray-200 text-gray-800'
                             }`}
                           >
@@ -14786,9 +15219,9 @@ const App: React.FC = () => {
       {/* Leertrinken Modal */}
       {showEmptyWeightModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[750] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in">
-            <div className={`w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
+            <div className={`bw-modal-surface w-full md:max-w-md rounded-t-3xl md:rounded-3xl flex flex-col max-h-[92dvh] md:max-h-[90vh] shadow-2xl border-t-2 md:border-2 ${
               darkMode ? 'bg-slate-900 border-[#238183]/30 text-white' : 'bg-white border-[#238183]/30 text-gray-900'
             }`}>
             <div className="flex items-center justify-between p-6 pb-4 border-b border-[#238183]/20 flex-shrink-0">
@@ -14874,13 +15307,18 @@ const App: React.FC = () => {
       {/* 👑 Admin Panel Modal */}
       {showAdminPanel && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[700] flex items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain pb-safe animate-in fade-in">
-            <div className={`rounded-3xl p-6 md:p-8 ${showAdminSeasonalView ? 'max-w-2xl' : 'max-w-lg'} w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl space-y-6 pb-24 sm:pb-8 transition-all ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
-            <div className="flex justify-between items-center">
-              <h3 className="text-xl font-black uppercase tracking-tight flex items-center space-x-2 text-red-500">
-                <i className="fas fa-shield-alt"></i>
-                <span>👑 Admin Panel</span>
+            <div className={`bw-modal-surface rounded-3xl p-6 md:p-8 ${showAdminSeasonalView ? 'max-w-2xl' : 'max-w-lg'} w-full max-h-[92dvh] min-h-0 overflow-y-auto shadow-2xl space-y-6 pb-24 sm:pb-8 transition-all ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-black'}`}>
+            <div className="flex justify-between items-center gap-2">
+              <h3 className={`text-xl font-black uppercase tracking-tight flex items-center space-x-2 flex-wrap gap-y-1 ${isAdmin ? 'text-red-500' : 'text-cyan-400'}`}>
+                <i className={isAdmin ? 'fas fa-shield-alt' : 'fas fa-flask'}></i>
+                <span>{isAdmin ? '👑 Admin Panel' : '🧪 Test & Admin Panel'}</span>
+                {isTestUser && !isAdmin && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-400/30 font-bold normal-case">
+                    Test-Vollzugriff
+                  </span>
+                )}
               </h3>
               <button onClick={() => setShowAdminPanel(false)} className="text-gray-400 hover:text-white transition-colors cursor-pointer">
                 <i className="fas fa-times text-xl"></i>
@@ -15032,7 +15470,9 @@ const App: React.FC = () => {
                   </div>
                   <div className="flex justify-between items-center">
                     <span>Rolle:</span>
-                    <span className="font-bold text-red-500">👑 Admin</span>
+                    <span className={`font-bold ${isAdmin ? 'text-red-500' : isTestUser ? 'text-cyan-400' : 'text-gray-400'}`}>
+                      {isAdmin ? '👑 Admin' : isTestUser ? '🧪 Test (Vollzugriff)' : 'Spieler'}
+                    </span>
                   </div>
 
                   {/* Registrierte Nutzer Liste */}
@@ -15073,9 +15513,14 @@ const App: React.FC = () => {
                               <div className="min-w-0">
                                 <div className="font-bold truncate text-xs flex items-center gap-1.5">
                                   <span>{u.name || u.username}</span>
-                                  {u.role === 'admin' && (
+                                  {isAdminRoleUser(u) && (
                                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 font-black border border-red-500/30">
                                       ADMIN
+                                    </span>
+                                  )}
+                                  {isTestRoleUser(u) && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-black border border-cyan-500/30">
+                                      TEST
                                     </span>
                                   )}
                                 </div>
@@ -15145,6 +15590,7 @@ const App: React.FC = () => {
         isGuest={!supabaseUser?.id}
         darkMode={darkMode}
         isAdmin={isAdmin}
+        isTestUser={isTestUser}
         profileTab={profileTab}
         setProfileTab={setProfileTab}
         profileUsername={profileUsername}
@@ -15216,6 +15662,8 @@ const App: React.FC = () => {
         isOpen={showAdminAchievementsModal}
         onClose={() => setShowAdminAchievementsModal(false)}
         darkMode={darkMode}
+        isAdmin={isAdmin}
+        isTestUser={isTestUser}
       />
 
       {/* 🎖️ TITEL & LEVEL ADMIN MODAL */}
@@ -15292,6 +15740,7 @@ const App: React.FC = () => {
         onClose={() => setShowLiveGamesModal(false)}
         currentUserId={supabaseUser?.id || ''}
         isAdmin={isAdmin}
+        isTestUser={isTestUser}
         onSelectGame={(selectedGame) => {
           setShowLiveGamesModal(false);
           setSpectatingGame(selectedGame);
@@ -15401,9 +15850,9 @@ const App: React.FC = () => {
       {/* 🔔 PUSH-BENACHRICHTIGUNGEN MODAL (für Gäste & eingeloggte Nutzer) */}
       {showPushModal && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+          <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
           <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in">
-            <div className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
+            <div className={`bw-modal-surface w-full max-w-md rounded-3xl p-6 shadow-2xl border space-y-4 ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
               <PushNotificationPanel
                 userId={supabaseUser?.id || null}
                 darkMode={darkMode}

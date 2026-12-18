@@ -1,8 +1,10 @@
 import React from 'react';
-import { DEFAULT_AVATAR_URL, handleAvatarError, getAvatarUrl } from '../supabaseClient';
+import { handleAvatarError, getAvatarUrl } from '../supabaseClient';
 import { parseAvatarFrame } from '../constants/cosmeticsConfig';
+import { resolveUnifiedFramePatternId } from '../constants/frameStylesConfig';
 import { usePlayerStandardPodium } from '../contexts/StandardPodiumContext';
 import { PodiumSizeVariant, StandardPodiumBadge } from './StandardPodiumBadge';
+import { UnifiedFrameOverlay } from './UnifiedFrameOverlay';
 
 export interface PlayerAvatarProps {
   /** Die URL des Profilbilds (null, undefined oder "" nutzt automatisch unknown.svg) */
@@ -17,7 +19,7 @@ export interface PlayerAvatarProps {
   style?: React.CSSProperties;
   /** Größe: Vordefiniert oder über className steuerbar */
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'custom';
-  /** Freigeschalteter Kosmetik-Rahmen (z. B. oak_wood, neon-glow, neon-glow:#3B82F6, etc.) */
+  /** Freigeschalteter Kosmetik-Rahmen (z. B. simple, neon-glow, flame:#F97316, etc.) */
   avatar_frame?: string | null;
   avatarFrame?: string | null;
   frame?: string | null;
@@ -81,15 +83,28 @@ function resolvePodiumLayout(
   return { visible: true, variant: 'md' };
 }
 
+function isCompactAvatarSize(size: string | undefined, className: string): boolean {
+  if (size === 'xs' || size === 'sm' || size === 'md') return true;
+  if (size === 'lg' || size === 'xl') return false;
+  const widthMatches = Array.from(className.matchAll(/(?:^|\s)(?:[a-z]+:)?w-(\d+(?:\.\d+)?)(?=\s|$)/g));
+  if (widthMatches.length > 0) {
+    const maxWidthToken = Math.max(...widthMatches.map((m) => parseFloat(m[1])));
+    return maxWidthToken <= 8;
+  }
+  return false;
+}
+
+function stripStaticBorderClasses(classes: string): string {
+  return classes
+    .split(/\s+/)
+    .filter((token) => token && !/^(?:[a-z]+:)?border(?:-[a-z0-9/[\].-]+)?$/i.test(token))
+    .join(' ');
+}
+
 /**
  * Universelle Avatar-Komponente für alle Spieler & Accounts.
- * - Rendert ein <img>-Element mit der übergebenen avatar_url / url.
- * - Nutzt automatisch DEFAULT_AVATAR_URL (unknown.svg aus Supabase Storage 'avatars'),
- *   falls kein Profilbild hinterlegt ist.
- * - Fängt 404- bzw. Ladefehler per onError ab und schaltet auf unknown.svg um.
- * - Unterstützt freigeschaltete Avatar-Rahmen (decoupled Muster & Leuchtfarben).
- * - Zeigt unterhalb des Profilbilds automatisch das Siegerpodest (500 ml / 0,33 L),
- *   sofern der Spieler in den Standardspiel-Top-3 (3+ Spiele Ø) platziert ist.
+ * Nutzt für alle 10 einheitlichen Rahmen-Stile aus FRAME_STYLES die gemeinsame
+ * UnifiedFrameOverlay-Engine (runde Variante mit freier Swatch-Farbwahl über --frame-color).
  */
 export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   url,
@@ -112,8 +127,9 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   const effectiveFrame = avatar_frame || avatarFrame || frame;
   const parsed = parseAvatarFrame(effectiveFrame);
   const frameClass = parsed.className;
+  const unifiedPatternId = parsed.pattern !== 'none' ? resolveUnifiedFramePatternId(parsed.pattern) : null;
+  const compact = isCompactAvatarSize(size, className);
 
-  // Wenn ein Rahmen aktiv ist, dynamische Styles (--frame-color, borderColor) anwenden
   const dynamicStyle = parsed.pattern !== 'none'
     ? { ...style, ...parsed.style }
     : style;
@@ -125,30 +141,57 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
     (([1, 2, 3] as const).some((r) => (podium['500ml']?.ranks[r]?.length ?? 0) > 0) ||
       ([1, 2, 3] as const).some((r) => (podium['0,33L']?.ranks[r]?.length ?? 0) > 0));
 
-  const imgElement = (
-    <img
-      src={finalSrc}
-      alt={name ? `Profilbild von ${name}` : 'Profilbild'}
-      title={title}
-      onClick={onClick}
-      onError={handleAvatarError}
-      className={`rounded-full object-cover select-none shrink-0 ${onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''} ${sizeClass} ${frameClass} ${className}`}
-      style={dynamicStyle}
-      loading="lazy"
-    />
-  );
+  let avatarVisual: React.ReactNode;
+
+  if (unifiedPatternId) {
+    const wrapperClass = stripStaticBorderClasses(`${sizeClass} ${className}`.trim());
+    avatarVisual = (
+      <UnifiedFrameOverlay
+        patternId={unifiedPatternId}
+        colorHex={parsed.colorHex}
+        shape="circle"
+        compact={compact}
+        className={`${wrapperClass} ${frameClass}`}
+        innerClassName="overflow-hidden block"
+        style={style}
+        title={title}
+      >
+        <img
+          src={finalSrc}
+          alt={name ? `Profilbild von ${name}` : 'Profilbild'}
+          title={title}
+          onClick={onClick}
+          onError={handleAvatarError}
+          className={`w-full h-full rounded-full object-cover select-none block ${onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''}`}
+          loading="lazy"
+        />
+      </UnifiedFrameOverlay>
+    );
+  } else {
+    avatarVisual = (
+      <img
+        src={finalSrc}
+        alt={name ? `Profilbild von ${name}` : 'Profilbild'}
+        title={title}
+        onClick={onClick}
+        onError={handleAvatarError}
+        className={`rounded-full object-cover select-none shrink-0 ${onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''} ${sizeClass} ${frameClass} ${className}`}
+        style={dynamicStyle}
+        loading="lazy"
+      />
+    );
+  }
 
   if (!showPodium || !podiumLayout.visible || !hasAnyPodiumPlacement) {
-    return imgElement;
+    return <>{avatarVisual}</>;
   }
 
   return (
     <div className="inline-flex flex-col items-center shrink-0">
-      {imgElement}
+      {avatarVisual}
       <StandardPodiumBadge podium={podium} sizeVariant={podiumLayout.variant} />
     </div>
   );
 };
 
 export default PlayerAvatar;
-

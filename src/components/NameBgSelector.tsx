@@ -28,6 +28,7 @@ export interface NameBgSelectorProps {
     myGameData?: any[];
     myAchievementsData?: any[];
     userId?: string;
+    isTestUser?: boolean;
   };
   playerName?: string;
   activeGlow?: string | null;
@@ -35,6 +36,7 @@ export interface NameBgSelectorProps {
   onSave: (newColorId: NameBgColorId, newAnimationId: NameBgAnimationId, serialized: string) => Promise<void> | void;
   message?: string | null;
   darkMode?: boolean;
+  isTestUser?: boolean;
 }
 
 export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
@@ -47,7 +49,8 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
   disabled = false,
   onSave,
   message,
-  darkMode = true
+  darkMode = true,
+  isTestUser = false
 }) => {
   // Parsen des initialen Werts
   const initialParsed = parseNameBg(currentValue);
@@ -63,7 +66,8 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
 
   const effectiveUnlockedContext = {
     ...unlockedContext,
-    userId: userId || unlockedContext?.userId
+    userId: userId || unlockedContext?.userId,
+    isTestUser: Boolean(isTestUser || unlockedContext?.isTestUser)
   };
 
   // Freigeschaltete Animationen und Farben
@@ -106,11 +110,11 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
       <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row items-center justify-between gap-3 ${
         darkMode ? 'bg-slate-900/80 border-slate-700/80' : 'bg-white border-slate-200'
       }`}>
-        <div className="flex flex-col items-center sm:items-start space-y-1">
-          <span className="text-[10px] uppercase font-black tracking-wider opacity-60">
+        <div className="flex flex-col items-center sm:items-start gap-2.5">
+          <span className={`text-[10px] uppercase font-black tracking-wider ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
             Live-Vorschau Namensschild:
           </span>
-          <div className="py-1">
+          <div className="pt-4 pb-2 px-2">
             <PlayerNameTag
               name={playerName}
               colorKey={previewSerialized}
@@ -120,12 +124,20 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-          <span className="px-2 py-0.5 rounded-md bg-teal-500/15 text-teal-400 border border-teal-500/30">
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 text-[11px] font-bold">
+          <span className={`px-2 py-0.5 rounded-md border ${
+            darkMode
+              ? 'bg-teal-500/15 text-teal-400 border-teal-500/30'
+              : 'bg-teal-50 text-teal-700 border-teal-300'
+          }`}>
             Farbe: {activeColorMatch.label}
           </span>
           {hasUnlockedAnimations && (
-            <span className="px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 border border-purple-500/30">
+            <span className={`px-2 py-0.5 rounded-md border ${
+              darkMode
+                ? 'bg-purple-500/15 text-purple-400 border-purple-500/30'
+                : 'bg-purple-50 text-purple-700 border-purple-300'
+            }`}>
               Muster: {activeAnimMatch.label}
             </span>
           )}
@@ -137,13 +149,15 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
         {/* SPALTE LINKS: Dropdown-Box für Animation / Muster (nur eingeblendet bei freigeschalteter Animation) */}
         {hasUnlockedAnimations && (
           <div className={`p-3.5 rounded-xl border space-y-2.5 ${
-            darkMode ? 'bg-slate-900/40 border-purple-500/30' : 'bg-purple-50/50 border-purple-200'
+            darkMode ? 'bg-slate-900/40 border-purple-500/30' : 'bg-purple-50/60 border-purple-200'
           }`}>
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-black uppercase tracking-wider text-purple-400 flex items-center space-x-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className={`text-xs font-black uppercase tracking-wider flex items-center space-x-1.5 ${
+                darkMode ? 'text-purple-400' : 'text-purple-700'
+              }`}>
                 <span>✨ Animation / Muster:</span>
               </label>
-              <span className="text-[10px] font-bold opacity-60">
+              <span className={`text-[10px] font-bold ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                 {unlockedSpecialAnimations.length} von {totalSpecialAnimationsCount} frei
               </span>
             </div>
@@ -166,8 +180,14 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
             </select>
 
             {/* Erklärungstext zum aktuell gewählten Muster */}
-            <div className="text-[11px] leading-relaxed opacity-75 min-h-[36px] p-2 rounded-lg bg-black/20">
-              <span className="font-semibold text-purple-300">{activeAnimMatch.icon} {activeAnimMatch.label}: </span>
+            <div className={`text-[11px] leading-relaxed min-h-[36px] p-2.5 rounded-lg border ${
+              darkMode
+                ? 'bg-slate-950/60 border-purple-500/20 text-slate-300'
+                : 'bg-white border-purple-200 text-slate-700'
+            }`}>
+              <span className={`font-bold ${darkMode ? 'text-purple-300' : 'text-purple-700'}`}>
+                {activeAnimMatch.icon} {activeAnimMatch.label}:{' '}
+              </span>
               {activeAnimMatch.description}
             </div>
           </div>
@@ -175,20 +195,21 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
 
         {/* SPALTE RECHTS (Direkt daneben oder volle Breite): Visuelle Auswahlbox (Farbkästchen / Swatches) */}
         <div className={`p-3.5 rounded-xl border space-y-2.5 ${
-          darkMode ? 'bg-slate-900/40 border-teal-500/30' : 'bg-teal-50/50 border-teal-200'
+          darkMode ? 'bg-slate-900/40 border-teal-500/30' : 'bg-teal-50/60 border-teal-200'
         }`}>
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-black uppercase tracking-wider text-teal-400 flex items-center space-x-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className={`text-xs font-black uppercase tracking-wider flex items-center space-x-1.5 ${
+              darkMode ? 'text-teal-400' : 'text-teal-700'
+            }`}>
               <span>🎨 Wählbare Farben (Swatches):</span>
             </label>
-            <span className="text-[10px] font-bold opacity-60">
+            <span className={`text-[10px] font-bold ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
               {unlockedColors.length} von {NAME_BG_COLORS.length} frei
             </span>
           </div>
 
           {/* Grid der Farbkärtchen */}
-          {/* Grid der Farbkärtchen (nur freigeschaltete Farben rendern) */}
-          <div className={`grid gap-2 p-1 max-h-[170px] overflow-y-auto ${
+          <div className={`grid gap-2 p-1.5 max-h-[170px] overflow-y-auto ${
             hasUnlockedAnimations
               ? 'grid-cols-5 sm:grid-cols-6 md:grid-cols-5 lg:grid-cols-8'
               : 'grid-cols-5 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12'
@@ -205,18 +226,18 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
                   onClick={() => handleColorChange(col.id)}
                   disabled={disabled}
                   title={tooltipText}
-                  className={`group relative h-9 w-9 rounded-xl flex items-center justify-center transition-all transform hover:scale-110 active:scale-95 cursor-pointer focus:outline-hidden ${
+                  className={`group relative h-9 w-9 rounded-xl flex items-center justify-center transition-all transform hover:scale-110 active:scale-95 cursor-pointer focus:outline-none ${
                     isSelected
-                      ? 'ring-3 ring-offset-2 ring-teal-400 scale-105 z-10 shadow-lg'
-                      : 'hover:opacity-90 opacity-80'
+                      ? 'ring-2 ring-offset-2 ring-teal-500 scale-105 z-10 shadow-lg opacity-100'
+                      : 'hover:opacity-95 opacity-85'
                   } ${
                     darkMode ? 'ring-offset-slate-900' : 'ring-offset-white'
                   }`}
                   style={{
-                    backgroundColor: isNone ? 'transparent' : col.bgHex,
+                    backgroundColor: isNone ? (darkMode ? 'rgba(30,41,59,0.7)' : '#f8fafc') : col.bgHex,
                     border: isNone
-                      ? '2px dashed rgba(150, 150, 150, 0.5)'
-                      : `2px solid ${col.borderHex || 'rgba(255,255,255,0.2)'}`
+                      ? '2px dashed rgba(150, 150, 150, 0.6)'
+                      : `2px solid ${col.borderHex || 'rgba(0,0,0,0.18)'}`
                   }}
                 >
                   {isNone ? (
@@ -230,8 +251,8 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
                     </span>
                   ) : null}
 
-                  {/* Tooltip on hover */}
-                  <span className="pointer-events-none absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950 px-2 py-1 text-[10px] font-bold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 z-50 border border-slate-700">
+                  {/* Tooltip on hover (nur Desktop/Maus, damit er auf Touchscreens keine Kacheln verdeckt) */}
+                  <span className="pointer-events-none hidden sm:block absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950 px-2 py-1 text-[10px] font-bold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 z-50 border border-slate-700">
                     {tooltipText}
                   </span>
                 </button>
@@ -239,9 +260,9 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
             })}
           </div>
 
-          <p className="text-[11px] opacity-65 pt-0.5 flex items-center justify-between">
+          <p className={`text-[11px] pt-0.5 flex items-center justify-between gap-2 ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
             <span>Klicke auf ein Kästchen, um die Farbe zu wechseln</span>
-            <span className="text-teal-400 font-bold">{activeColorMatch.label}</span>
+            <span className={`font-bold shrink-0 ${darkMode ? 'text-teal-400' : 'text-teal-700'}`}>{activeColorMatch.label}</span>
           </p>
         </div>
       </div>
@@ -250,8 +271,8 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
       {message && (
         <p className={`text-xs font-bold animate-in fade-in p-2.5 rounded-xl border ${
           message.startsWith('✅')
-            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-            : 'bg-red-500/10 border-red-500/30 text-red-400'
+            ? (darkMode ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-300 text-emerald-700')
+            : (darkMode ? 'bg-red-500/10 border-red-500/30 text-red-400' : 'bg-red-50 border-red-300 text-red-700')
         }`}>
           {message}
         </p>

@@ -14,13 +14,15 @@ export interface QuestListProps {
   loading?: boolean;
   onQuestUpdated?: () => void;
   darkMode?: boolean;
+  isTestUser?: boolean;
 }
 
 export const QuestList: React.FC<QuestListProps> = ({
   userLevel,
   questProgresses,
   loading = false,
-  darkMode = true
+  darkMode = true,
+  isTestUser = false
 }) => {
   const [isQuestsExpanded, setIsQuestsExpanded] = useState(false);
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
@@ -29,9 +31,11 @@ export const QuestList: React.FC<QuestListProps> = ({
     (questProgresses || []).map(p => [p.quest_id, p])
   );
 
-  // Alle für das aktuelle Nutzerlevel freigeschalteten Quests
+  // Alle für das aktuelle Nutzerlevel (oder bei Test-Vollzugriff alle) freigeschalteten Quests
   const currentLvl = Math.max(1, Number(userLevel) || 1);
-  const visibleQuests = LEVEL_QUESTS.filter(q => q.level <= currentLvl);
+  const visibleQuests = isTestUser
+    ? LEVEL_QUESTS
+    : LEVEL_QUESTS.filter(q => q.level <= currentLvl);
 
   // Unterteilung in aktive und abgeschlossene Quests
   const activeQuests = visibleQuests.filter(q => !progressMap.get(q.id)?.is_completed);
@@ -74,6 +78,11 @@ export const QuestList: React.FC<QuestListProps> = ({
           </h3>
           <p className={`text-xs ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
             Aktuelles Level: <strong className="text-amber-500 font-bold">Level {currentLvl}</strong>
+            {isTestUser && (
+              <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+                🧪 Test-Vollzugriff (Alle Quests)
+              </span>
+            )}
           </p>
         </div>
 
@@ -135,7 +144,7 @@ export const QuestList: React.FC<QuestListProps> = ({
                     darkMode ? 'border-slate-700/50' : 'border-slate-200'
                   }`}
                 >
-                  <span className="px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-500 font-extrabold text-xs tracking-wider border border-amber-500/30 flex items-center gap-1.5 shadow-xs">
+                  <span className="px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-500 font-extrabold text-xs tracking-wider border border-amber-500/30 flex items-center gap-1.5 shadow-sm">
                     <span>⭐</span>
                     <span>Level {level}</span>
                   </span>
@@ -157,7 +166,7 @@ export const QuestList: React.FC<QuestListProps> = ({
                     return (
                       <div
                         key={quest.id}
-                        className={`p-3.5 rounded-xl border transition-all shadow-xs ${
+                        className={`p-3.5 rounded-xl border transition-all shadow-sm ${
                           darkMode
                             ? 'bg-[#1a2638] border-slate-700/80 hover:border-slate-600'
                             : 'bg-slate-50/80 border-slate-200 hover:border-slate-300'

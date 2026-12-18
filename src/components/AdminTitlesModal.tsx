@@ -50,7 +50,7 @@ const RewardVisualBadge: React.FC<{
       {/* Visuelle Vorschau / Farbswatch */}
       {category === 'name_bg' && preview.swatchHex ? (
         <span
-          className="w-5 h-5 rounded-md border border-black/20 dark:border-white/25 shadow-xs flex items-center justify-center text-[10px] flex-shrink-0"
+          className="w-5 h-5 rounded-md border border-black/20 dark:border-white/25 shadow-sm flex items-center justify-center text-[10px] flex-shrink-0"
           style={{ backgroundColor: preview.swatchHex, color: preview.textHex || '#fff' }}
           title={preview.swatchHex}
         >
@@ -58,7 +58,7 @@ const RewardVisualBadge: React.FC<{
         </span>
       ) : category === 'name_border' && preview.swatchHex ? (
         <span
-          className="w-5 h-5 rounded-md border-2 bg-slate-900/80 flex-shrink-0 shadow-xs"
+          className="w-5 h-5 rounded-md border-2 bg-slate-900/80 flex-shrink-0 shadow-sm"
           style={{
             borderColor: preview.swatchHex,
             boxShadow: `0 0 6px ${preview.swatchHex}`
@@ -268,7 +268,7 @@ export const AdminTitlesModal: React.FC<AdminTitlesModalProps> = ({
     >
       <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
       <div
-        className={`relative z-10 rounded-3xl p-4 sm:p-5 md:p-7 max-w-6xl w-full shadow-2xl space-y-4 border-2 max-h-[93vh] flex flex-col ${
+        className={`bw-modal-surface relative z-10 rounded-3xl p-4 sm:p-5 md:p-7 max-w-6xl w-full shadow-2xl space-y-4 border-2 max-h-[93vh] flex flex-col ${
           darkMode
             ? 'bg-slate-900 border-slate-700 text-white'
             : 'bg-white border-slate-200 text-gray-900'
@@ -456,7 +456,7 @@ export const AdminTitlesModal: React.FC<AdminTitlesModalProps> = ({
                       onClick={() => setLevelStatusFilter(opt.id as LevelStatusFilter)}
                       className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
                         levelStatusFilter === opt.id
-                          ? 'text-white border-transparent shadow-xs'
+                          ? 'text-white border-transparent shadow-sm'
                           : (darkMode ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800' : 'bg-gray-100 border-gray-200 text-gray-700 hover:bg-gray-200')
                       }`}
                       style={levelStatusFilter === opt.id ? { backgroundColor: BRAND_COLOR } : {}}

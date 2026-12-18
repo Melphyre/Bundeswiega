@@ -9,6 +9,7 @@ import {
 } from '../constants/nameTagConfig';
 import { PlayerNameTag } from './PlayerNameTag';
 import { getUserQuestCounters, UserQuestCounters } from '../utils/questEvaluator';
+import { isTestRoleUser } from '../utils/roleUtils';
 
 export interface NameBorderSelectorProps {
   currentValue?: string | null;
@@ -24,6 +25,7 @@ export interface NameBorderSelectorProps {
     questProgresses?: any[];
     myGameData?: any[];
     myAchievementsData?: any[];
+    isTestUser?: boolean;
   };
   playerName?: string;
   activeBg?: string | null;
@@ -31,6 +33,7 @@ export interface NameBorderSelectorProps {
   onSave: (newPattern: NameBorderPatternId, newColorId: NameBgColorId, serialized: string) => Promise<void> | void;
   message?: string | null;
   darkMode?: boolean;
+  isTestUser?: boolean;
 }
 
 export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
@@ -44,7 +47,8 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
   disabled = false,
   onSave,
   message,
-  darkMode = true
+  darkMode = true,
+  isTestUser = false
 }) => {
   // Parsen des initialen Werts
   const initialParsed = parseNameBorder(currentValue);
@@ -53,6 +57,9 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
   );
   const [selectedColor, setSelectedColor] = useState<string>(initialParsed.colorId);
 
+  const hasFullTestAccess = Boolean(
+    isTestUser || unlockedContext?.isTestUser || isTestRoleUser(unlockedContext)
+  );
 
   // Kumulierte Zähler über alle Spiele für die gestaffelten Quests
   const effectiveQuests: UserQuestCounters =
@@ -65,131 +72,44 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
       unlockedContext?.myAchievementsData
     );
 
-  // 11 Rahmen-Muster: Level 3 Basis + Level 5 Quest-Rahmen
-  const borderPatterns = [
-    // Level 3 Standard (ohne Quest)
-    {
-      id: 'none' as NameBorderPatternId,
-      name: 'Kein Rahmen',
-      icon: '🚫',
-      minLevel: 0,
-      unlocked: true,
-      description: 'Kein zusätzlicher Rahmen um das Namensschild'
-    },
-    {
-      id: 'simple' as NameBorderPatternId,
-      name: 'Einfacher Rahmen',
-      icon: '🔲',
-      minLevel: 3,
-      unlocked: userLevel >= 3,
-      description: 'Einfacher Balkenrahmen um dein Namenskärtchen in der gewählten Farbe ohne Animation'
-    },
-    {
-      id: 'neon-glow' as NameBorderPatternId,
-      name: 'Pulsierender Neon-Glow',
-      icon: '✨',
-      minLevel: 3,
-      unlocked: userLevel >= 3,
-      description: 'Sanft pulsierender, leuchtender Box-Shadow und Rahmen in deiner gewählten Farbe'
-    },
+  // Einheitliche Rahmen-Stile aus zentraler FRAME_STYLES-Quelle (über NAME_BORDER_PATTERNS), mit eigenen Namenskärtchen-Quests
+  const borderPatterns = NAME_BORDER_PATTERNS.map((pat) => {
+    const metricCount = pat.questMetric ? Number((effectiveQuests as any)[pat.questMetric] || 0) : 0;
+    const target = pat.target || 0;
+    const qpMatch = pat.requiredQuestId && Array.isArray(unlockedContext?.questProgresses)
+      ? unlockedContext!.questProgresses!.find((q: any) => q.quest_id === pat.requiredQuestId)
+      : undefined;
+    const questCompleted = pat.requiredQuestId
+      ? Boolean(unlockedContext?.completedQuestIds?.includes(pat.requiredQuestId)) || Boolean(qpMatch?.is_completed)
+      : false;
+    const unlocked =
+      pat.id === 'none'
+        ? true
+        : hasFullTestAccess ||
+          (questCompleted && userLevel >= pat.minLevel) ||
+          (pat.questMetric && target > 0
+            ? userLevel >= pat.minLevel && metricCount >= target
+            : userLevel >= pat.minLevel);
 
-    // Level 5 Quest-Rahmen
-    {
-      id: 'hearts' as NameBorderPatternId,
-      name: 'Herzchen-Regen',
-      icon: '💖',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.ach_67 || 0) >= 3),
-      progress: Math.min(3, effectiveQuests.ach_67 || 0),
-      target: 3,
-      questTitle: '3x Achievement "67"',
-      description: 'Rieselnder Herzchen-Regen in deiner gewählten Rahmen-Farbe um das Namensschild'
-    },
-    {
-      id: 'flame' as NameBorderPatternId,
-      name: 'Wandernde Flamme',
-      icon: '🔥',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.speed_avg_sub5 || 0) >= 3),
-      progress: Math.min(3, effectiveQuests.speed_avg_sub5 || 0),
-      target: 3,
-      questTitle: 'Speedwiegen: 3x Avg < 5g',
-      description: 'Wandernder Glutpunkt mit dynamischer Funkenspur in deiner gewählten Rahmen-Farbe'
-    },
-    {
-      id: 'lightning' as NameBorderPatternId,
-      name: 'Elektrischer Blitz',
-      icon: '⚡',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.speed_time_sub100 || 0) >= 3),
-      progress: Math.min(3, effectiveQuests.speed_time_sub100 || 0),
-      target: 3,
-      questTitle: 'Speedwiegen: 3x Zeit < 100s',
-      description: 'Hochenergetischer Lichtbogen zischt als Ring-Animation um die Kanten'
-    },
-    {
-      id: 'wave' as NameBorderPatternId,
-      name: 'Schwapp-Welle',
-      icon: '🌊',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.ach_knapp_daneben || 0) >= 5),
-      progress: Math.min(5, effectiveQuests.ach_knapp_daneben || 0),
-      target: 5,
-      questTitle: '5x "Knapp daneben"',
-      description: 'Fließende Meereswelle läuft als Kontur-Animation um den äußeren Rand'
-    },
-    {
-      id: 'cyber' as NameBorderPatternId,
-      name: 'Industrie-Neonrahmen (Flimmern)',
-      icon: '⚡',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.ach_kopfrechner || 0) >= 5),
-      progress: Math.min(5, effectiveQuests.ach_kopfrechner || 0),
-      target: 5,
-      questTitle: '5x "Kopfrechner"',
-      description: 'Doppelter Industrie-Neon-Schlauch an der Unterkante mit Wackelkontakt & Flimmer-Effekt'
-    },
-    {
-      id: 'laser' as NameBorderPatternId,
-      name: 'Laufender Laser-Rahmen',
-      icon: '🎯',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.ach_scharfschuetze || 0) >= 5),
-      progress: Math.min(5, effectiveQuests.ach_scharfschuetze || 0),
-      target: 5,
-      questTitle: '5x "Scharfschütze"',
-      description: 'Präziser Laser-Lichtstrahl kreist als Border-Light exakt auf der Außenkante'
-    },
-    {
-      id: 'snow-frame' as NameBorderPatternId,
-      name: 'Eiszapfen / Schnee',
-      icon: '❄️',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.zwilling || 0) >= 5),
-      progress: Math.min(5, effectiveQuests.zwilling || 0),
-      target: 5,
-      questTitle: '5x Wiegezwilling',
-      description: 'Hängende Eiszapfen & rieselnde Schneeflocken mit frostigem Farb-Glow'
-    },
-    {
-      id: 'matrix-frame' as NameBorderPatternId,
-      name: 'Matrix-Code-Rahmen',
-      icon: '💻',
-      minLevel: 5,
-      unlocked: userLevel >= 5 && ((effectiveQuests.stratege || 0) >= 5),
-      progress: Math.min(5, effectiveQuests.stratege || 0),
-      target: 5,
-      questTitle: '5x Achievement Stratege',
-      description: 'Rieselnder digitaler Matrix-Zahlencode unterhalb des Namensschildes'
-    }
-  ];
+    return {
+      id: pat.id,
+      name: pat.name,
+      icon: pat.icon,
+      minLevel: pat.minLevel,
+      unlocked,
+      progress: target > 0 ? Math.min(target, questCompleted ? target : metricCount) : undefined,
+      target: target > 0 ? target : undefined,
+      questTitle: pat.questTitle,
+      description: pat.description
+    };
+  });
 
   // Farb-Swatches aus zentraler Konfiguration NAME_BORDER_COLORS (mit identischer Freischalt-Logik)
   const swatches = NAME_BORDER_COLORS.map((s) => {
     const metricCount = s.questMetric ? (effectiveQuests[s.questMetric] || 0) : 0;
     const target = s.target || 0;
     const unlocked =
-      s.minLevel === 0
+      hasFullTestAccess || s.minLevel === 0
         ? true
         : s.questMetric
           ? userLevel >= s.minLevel && metricCount >= target
@@ -212,7 +132,7 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
     const chosenPattern = isValid ? parsed.patternId : (availablePatterns[0]?.id || 'simple');
     setBorderPattern(chosenPattern);
     setSelectedColor(parsed.colorId);
-  }, [currentValue, userLevel, availablePatterns.length]);
+  }, [currentValue, userLevel, availablePatterns.length, hasFullTestAccess]);
 
   const activePattern =
     availablePatterns.find(p => p.id === borderPattern) || availablePatterns[0] || borderPatterns[1];
@@ -258,14 +178,14 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
   return (
     <div className="space-y-4">
       {/* 1. Live-Vorschau des Spielernamens mit Rahmen */}
-      <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row items-center justify-between gap-3 ${
+      <div className={`p-3.5 rounded-xl border overflow-visible flex flex-col sm:flex-row items-center justify-between gap-3 ${
         darkMode ? 'bg-slate-900/80 border-slate-700/80' : 'bg-white border-slate-200'
       }`}>
-        <div className="flex flex-col items-center sm:items-start space-y-1">
-          <span className="text-[10px] uppercase font-black tracking-wider opacity-60">
-            Live-Vorschau Namensschild & Rahmen:
+        <div className="flex flex-col items-center sm:items-start gap-2.5 overflow-visible">
+          <span className={`text-[10px] uppercase font-black tracking-wider ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+            Live-Vorschau Namensschild &amp; Rahmen:
           </span>
-          <div className="py-1">
+          <div className="pt-7 pb-5 px-5 overflow-visible">
             <PlayerNameTag
               name={playerName}
               colorKey={activeBg}
@@ -275,20 +195,28 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 text-[11px] font-bold">
           <span className={`px-2 py-0.5 rounded-md border ${
             !activePattern.unlocked
-              ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
-              : 'bg-purple-500/15 text-purple-400 border border-purple-500/30'
+              ? (darkMode ? 'bg-amber-500/20 text-amber-400 border-amber-500/40' : 'bg-amber-50 text-amber-700 border-amber-300')
+              : (darkMode ? 'bg-purple-500/15 text-purple-400 border-purple-500/30' : 'bg-purple-50 text-purple-700 border-purple-300')
           }`}>
             {!activePattern.unlocked && '🔒 '}Rahmen: {activePattern.name}
           </span>
           {isColorDeactivated ? (
-            <span className="px-2 py-0.5 rounded-md bg-slate-500/15 text-slate-400 border border-slate-500/30">
+            <span className={`px-2 py-0.5 rounded-md border ${
+              darkMode
+                ? 'bg-slate-500/15 text-slate-400 border-slate-500/30'
+                : 'bg-slate-100 text-slate-600 border-slate-300'
+            }`}>
               Status: Deaktiviert (Farbe: Keine)
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded-md bg-teal-500/15 text-teal-400 border border-teal-500/30">
+            <span className={`px-2 py-0.5 rounded-md border ${
+              darkMode
+                ? 'bg-teal-500/15 text-teal-400 border-teal-500/30'
+                : 'bg-teal-50 text-teal-700 border-teal-300'
+            }`}>
               Farbe: {activeColorMatch.label}
             </span>
           )}
@@ -299,13 +227,15 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
         {/* SPALTE LINKS: Dropdown-Box für Rahmen-Animation / Muster */}
         <div className={`p-3.5 rounded-xl border space-y-2.5 ${
-          darkMode ? 'bg-slate-900/40 border-purple-500/30' : 'bg-purple-50/50 border-purple-200'
+          darkMode ? 'bg-slate-900/40 border-purple-500/30' : 'bg-purple-50/60 border-purple-200'
         }`}>
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-black uppercase tracking-wider text-purple-400 flex items-center space-x-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className={`text-xs font-black uppercase tracking-wider flex items-center space-x-1.5 ${
+              darkMode ? 'text-purple-400' : 'text-purple-700'
+            }`}>
               <span>🔲 RAHMEN-STIL / MUSTER:</span>
             </label>
-            <span className="text-[10px] font-bold opacity-60">
+            <span className={`text-[10px] font-bold shrink-0 ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
               {availablePatterns.length} / {borderPatterns.length - 1} freigeschaltet
             </span>
           </div>
@@ -331,38 +261,44 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
           </select>
 
           {/* Status- / Erklärungskarte zum gewählten Rahmen */}
-          <div className="text-[11px] leading-relaxed opacity-85 p-2.5 rounded-lg bg-black/20 border border-purple-500/20">
-            <div className="flex items-center justify-between mb-1">
-              <span className="font-bold text-purple-300 flex items-center space-x-1.5">
+          <div className={`text-[11px] leading-relaxed p-2.5 rounded-lg border ${
+            darkMode
+              ? 'bg-slate-950/60 border-purple-500/20 text-slate-300'
+              : 'bg-white border-purple-200 text-slate-700'
+          }`}>
+            <div className="flex items-center justify-between mb-1 gap-2">
+              <span className={`font-bold flex items-center space-x-1.5 ${darkMode ? 'text-purple-300' : 'text-purple-700'}`}>
                 <span>{activePattern.icon} {activePattern.name}</span>
               </span>
-              <span className={`text-[9px] uppercase font-black px-1.5 py-0.5 rounded border ${
+              <span className={`text-[9px] uppercase font-black px-1.5 py-0.5 rounded border shrink-0 ${
                 isColorDeactivated
-                  ? 'bg-slate-500/20 text-slate-400 border-slate-500/30'
-                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  ? (darkMode ? 'bg-slate-500/20 text-slate-400 border-slate-500/30' : 'bg-slate-100 text-slate-600 border-slate-300')
+                  : (darkMode ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 'bg-emerald-50 text-emerald-700 border-emerald-300')
               }`}>
                 {isColorDeactivated ? 'Deaktiviert (Farbe: Keine)' : 'Aktiv'}
               </span>
             </div>
-            <p className="text-[11px] opacity-75">{activePattern.description}</p>
+            <p className={`text-[11px] ${darkMode ? 'text-slate-300/85' : 'text-slate-600'}`}>{activePattern.description}</p>
           </div>
         </div>
 
         {/* SPALTE RECHTS: Wählbare Rahmen-Farben (inklusive "Keine Farbe" Kachel) */}
         <div className={`p-3.5 rounded-xl border space-y-2.5 ${
-          darkMode ? 'bg-slate-900/40 border-teal-500/30' : 'bg-teal-50/50 border-teal-200'
+          darkMode ? 'bg-slate-900/40 border-teal-500/30' : 'bg-teal-50/60 border-teal-200'
         }`}>
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-black uppercase tracking-wider text-teal-400 flex items-center space-x-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className={`text-xs font-black uppercase tracking-wider flex items-center space-x-1.5 ${
+              darkMode ? 'text-teal-400' : 'text-teal-700'
+            }`}>
               <span>🎨 RAHMEN-FARBE (SWATCHES):</span>
             </label>
-            <span className="text-[10px] font-bold opacity-60">
+            <span className={`text-[10px] font-bold shrink-0 ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
               {unlockedColorsCount} / {swatches.length - 1} Farben frei
             </span>
           </div>
 
           {/* Grid der Farbkärtchen (nur freigeschaltete Farben rendern, gesperrte komplett ausblenden) */}
-          <div className="grid grid-cols-5 gap-2 p-1">
+          <div className="grid grid-cols-5 gap-2 p-1.5">
             {visibleSwatches.map((swatch) => {
               const isClickable = !disabled;
               const isSelected =
@@ -382,13 +318,13 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
                   type="button"
                   disabled={!isClickable}
                   style={swatch.id === 'none' ? undefined : { backgroundColor: swatch.hex }}
-                  className={`relative h-11 rounded-lg transition-transform flex items-center justify-center hover:scale-105 shadow-md cursor-pointer ${
+                  className={`relative h-11 rounded-lg transition-transform flex items-center justify-center hover:scale-105 shadow-sm cursor-pointer focus:outline-none ${
                     swatch.id === 'none'
-                      ? (darkMode ? 'bg-slate-800/80 border-2 border-dashed border-slate-600' : 'bg-slate-100 border-2 border-dashed border-slate-300')
-                      : ''
+                      ? (darkMode ? 'bg-slate-800/80 border-2 border-dashed border-slate-600 text-slate-200' : 'bg-slate-100 border-2 border-dashed border-slate-300 text-slate-700')
+                      : 'border border-black/15'
                   } ${
                     isSelected
-                      ? 'ring-3 ring-offset-2 ring-teal-400 scale-105 z-10 shadow-lg'
+                      ? 'ring-2 ring-offset-2 ring-teal-500 scale-105 z-10 shadow-lg'
                       : ''
                   } ${
                     darkMode ? 'ring-offset-slate-900' : 'ring-offset-white'
@@ -408,7 +344,7 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
                   {isSelected && (
                     <span className={`font-black text-xs leading-none select-none pointer-events-none ${
                       swatch.id === 'none'
-                        ? 'absolute top-1 right-1 text-teal-400 font-extrabold'
+                        ? `absolute top-1 right-1 font-extrabold ${darkMode ? 'text-teal-400' : 'text-teal-700'}`
                         : 'drop-shadow-md text-white'
                     }`}>
                       ✓
@@ -419,13 +355,17 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
             })}
           </div>
 
-          <p className="text-[11px] opacity-75 pt-0.5 flex items-center justify-between">
+          <p className={`text-[11px] pt-0.5 flex items-center justify-between gap-2 ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
             <span>
               {isColorDeactivated
                 ? 'Rahmen ist deaktiviert. Wähle eine Farbe, um ihn einzuschalten.'
                 : 'Klicke auf "Keine", um den Rahmen zu deaktivieren, oder wähle eine Farbe.'}
             </span>
-            <span className={`font-bold ${isColorDeactivated ? 'text-slate-400' : 'text-teal-400'}`}>
+            <span className={`font-bold shrink-0 ${
+              isColorDeactivated
+                ? (darkMode ? 'text-slate-400' : 'text-slate-500')
+                : (darkMode ? 'text-teal-400' : 'text-teal-700')
+            }`}>
               {isColorDeactivated ? 'Deaktiviert' : activeColorMatch.label}
             </span>
           </p>
@@ -436,8 +376,8 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
       {message && (
         <p className={`text-xs font-bold animate-in fade-in p-2.5 rounded-xl border ${
           message.startsWith('✅')
-            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-            : 'bg-red-500/10 border-red-500/30 text-red-400'
+            ? (darkMode ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-300 text-emerald-700')
+            : (darkMode ? 'bg-red-500/10 border-red-500/30 text-red-400' : 'bg-red-50 border-red-300 text-red-700')
         }`}>
           {message}
         </p>

@@ -16,10 +16,14 @@ import {
 export const BUTTON_SOUND_URL = "https://mrmtucopoztvjlis.public.blob.vercel-storage.com/click-on-mouse.wav";
 
 const buttonAudio = typeof window !== 'undefined' ? new Audio(BUTTON_SOUND_URL) : null;
-if (buttonAudio) buttonAudio.preload = 'auto';
+if (buttonAudio) {
+  buttonAudio.preload = 'auto';
+  buttonAudio.volume = 0.25;
+}
 
 export const playGlobalClickSound = () => {
   if (!buttonAudio) return;
+  buttonAudio.volume = 0.25;
   buttonAudio.currentTime = 0;
   buttonAudio.play().catch(() => {});
 };
@@ -206,10 +210,10 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/65 backdrop-blur-xs animate-fadeIn" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/65 backdrop-blur-sm animate-fadeIn" />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fadeIn">
         <div
-          className={`w-full max-w-2xl rounded-3xl shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 overflow-hidden ${
+          className={`bw-modal-surface w-full max-w-2xl rounded-3xl shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 overflow-hidden ${
             darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
           }`}
         >
@@ -252,7 +256,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               <i className="fas fa-user-plus" style={{ color: brandColor }}></i>
               <span>Freundschaftsanfrage senden</span>
             </h4>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={friendSearchQuery}
@@ -264,7 +268,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   }
                 }}
                 placeholder="Benutzername oder E-Mail suchen..."
-                className={`flex-1 p-3 rounded-xl border-2 font-bold text-xs md:text-sm outline-none transition-all ${
+                className={`min-w-0 w-full flex-1 p-3 rounded-xl border-2 font-bold text-xs md:text-sm outline-none transition-all ${
                   darkMode
                     ? 'border-white/20 bg-slate-900 text-white focus:border-[#238183]'
                     : 'border-black/20 bg-white text-black focus:border-[#238183]'
@@ -277,7 +281,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   handleSendFriendRequest();
                 }}
                 disabled={!friendSearchQuery.trim() || isSearching}
-                className="px-5 py-3 rounded-xl text-white font-black text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center space-x-2 flex-shrink-0"
+                className="px-5 py-3 rounded-xl text-white font-black text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center justify-center space-x-2 flex-shrink-0"
                 style={{ backgroundColor: brandColor }}
               >
                 {isSearching ? (
@@ -516,7 +520,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       {selectedFriendPreview && !isFriendAvatarFullscreen && (
         <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in">
           <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
-          <div className={`relative z-10 p-6 rounded-3xl max-w-md w-full border shadow-2xl space-y-4 max-h-[85vh] flex flex-col ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
+          <div className={`bw-modal-surface relative z-10 p-6 rounded-3xl max-w-md w-full border shadow-2xl space-y-4 max-h-[85vh] flex flex-col ${darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'}`}>
             <div className="flex items-center justify-between border-b border-gray-500/15 pb-3">
               <div className="flex items-center space-x-2.5">
                 <div className="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-500 flex items-center justify-center text-base font-black">

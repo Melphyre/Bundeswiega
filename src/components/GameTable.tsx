@@ -34,6 +34,9 @@ interface GameTableProps {
   activeQuests?: ActiveQuest[];
   activeEffects?: ActiveEffect[];
   onOpenQuestlog?: () => void;
+  scaleActivePlayerIndex?: number | null;
+  onSelectScaleTargetPlayer?: (playerIndex: number) => void;
+  onScaleInputFocusChange?: (focused: boolean) => void;
 }
 
 export const GameTable: React.FC<GameTableProps> = ({
@@ -52,7 +55,10 @@ export const GameTable: React.FC<GameTableProps> = ({
   worldOfWiegenActive = false,
   activeQuests = [],
   activeEffects = [],
-  onOpenQuestlog
+  onOpenQuestlog,
+  scaleActivePlayerIndex = null,
+  onSelectScaleTargetPlayer,
+  onScaleInputFocusChange
 }) => {
   return (
     <div className={`p-2 md:p-4 rounded-3xl ${darkMode ? 'bg-slate-900/85 border-black text-white' : 'bg-white/90 border-black text-gray-900'} backdrop-blur-md border-2 shadow-lg overflow-x-auto w-full mb-6`}>
@@ -77,7 +83,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             <button
               type="button"
               onClick={onOpenQuestlog}
-              className="px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black shadow-xs active:scale-95 transition-all cursor-pointer flex items-center space-x-1"
+              className="px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-amber-500 hover:bg-amber-400 text-black shadow-sm active:scale-95 transition-all cursor-pointer flex items-center space-x-1"
             >
               <span>📜 Questlog &amp; Effekte</span>
             </button>
@@ -100,9 +106,32 @@ export const GameTable: React.FC<GameTableProps> = ({
               const resolvedColumnTheme = (getPlayerColumnTheme ? (getPlayerColumnTheme(pUserId || p.id, p) || getPlayerColumnTheme(p.name, p)) : undefined) || (p as any).ingame_column_theme || accountLink?.ingame_column_theme;
               const colThemeClass = getColumnThemeClass(resolvedColumnTheme);
 
+              const isScaleTarget = showInputs && !p.isDisqualified && scaleActivePlayerIndex === idx;
+              const canSelectScale = Boolean(showInputs && onSelectScaleTargetPlayer && !p.isDisqualified);
+
               return (
-                <th key={p.id} className={`text-center p-1 align-top transition-all ${colThemeClass}`}>
-                  <div className="flex flex-col items-center space-y-1.5 min-w-[38px] max-w-[58px] mx-auto overflow-visible">
+                <th
+                  key={p.id}
+                  onClick={() => {
+                    if (canSelectScale) onSelectScaleTargetPlayer?.(idx);
+                  }}
+                  title={canSelectScale ? `Waagenziel auf ${p.name} setzen` : p.name}
+                  className={`text-center p-1.5 align-top transition-all rounded-t-xl ${colThemeClass} ${
+                    canSelectScale ? 'cursor-pointer select-none' : ''
+                  } ${
+                    isScaleTarget
+                      ? darkMode
+                        ? 'bg-teal-500/15 ring-2 ring-inset ring-teal-400/70'
+                        : 'bg-teal-50 ring-2 ring-inset ring-teal-500/70'
+                      : ''
+                  }`}
+                >
+                  <div className="flex flex-col items-center space-y-1.5 min-w-[66px] max-w-[92px] md:max-w-[112px] mx-auto overflow-visible">
+                    {isScaleTarget && (
+                      <span className="text-[9px] font-black uppercase tracking-wider text-teal-600 dark:text-teal-300 whitespace-nowrap">
+                        ⚖️ Ziel
+                      </span>
+                    )}
                     {/* Spielertitel über dem Profilbild (nur wenn belegt) */}
                     {resolvedTitle && (
                       <div className="flex justify-center w-full min-h-[18px] items-center">
@@ -110,7 +139,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                           title={resolvedTitle}
                           size="sm"
                           showIcon={true}
-                          className="text-[9px] py-0.5 px-1 max-w-[54px] justify-center shadow-xs"
+                          className="text-[9px] py-0.5 px-1 max-w-[82px] justify-center shadow-sm"
                         />
                       </div>
                     )}
@@ -132,14 +161,14 @@ export const GameTable: React.FC<GameTableProps> = ({
                       style={{ borderColor: PLAYER_COLORS[idx % PLAYER_COLORS.length] }}
                     />
 
-                    {/* Namenskärtchen mit individuellem Hintergrund-Design und Rahmen aus dem SQL-Profil (vertikal / hochkant) */}
-                    <div className="flex justify-center w-full my-0.5 px-0.5 overflow-visible">
+                    {/* Namenskärtchen horizontal einzeilig mit truncate (kein vertikales Buchstaben-Umbrechen) */}
+                    <div className="flex justify-center w-full my-0.5 px-0.5 min-w-0 max-w-full">
                       <PlayerNameTag
                         name={p.name}
                         colorKey={resolvedNameBg}
                         glowKey={resolvedNameGlow}
-                        vertical={true}
-                        className="text-[10px] md:text-xs font-black shadow-xs tracking-tight"
+                        vertical={false}
+                        className="text-[10px] md:text-xs font-black shadow-sm tracking-tight max-w-full whitespace-nowrap"
                       />
                     </div>
 
@@ -218,19 +247,48 @@ export const GameTable: React.FC<GameTableProps> = ({
           {showInputs && (
             <tr className={`${darkMode ? 'bg-brand/20' : 'bg-brand/5'}`}>
               <td className="py-3 font-bold text-brand italic px-1">Akt.</td>
-              {players.map(p => {
+              {players.map((p, idx) => {
                 const accountLink = playerAccountLinks?.[p.id];
                 const resolvedColumnTheme = (getPlayerColumnTheme ? (getPlayerColumnTheme(p.id, p) || getPlayerColumnTheme(p.name, p)) : undefined) || (p as any).ingame_column_theme || accountLink?.ingame_column_theme;
                 const colThemeClass = getColumnThemeClass(resolvedColumnTheme);
+                const isScaleTarget = !p.isDisqualified && scaleActivePlayerIndex === idx;
                 return (
-                  <td key={p.id} className={`text-center p-1 ${colThemeClass}`}>
+                  <td
+                    key={p.id}
+                    onClick={() => {
+                      if (onSelectScaleTargetPlayer && !p.isDisqualified) {
+                        onSelectScaleTargetPlayer(idx);
+                      }
+                    }}
+                    className={`text-center p-1 ${colThemeClass} ${
+                      isScaleTarget
+                        ? darkMode
+                          ? 'bg-teal-500/15'
+                          : 'bg-teal-50'
+                        : ''
+                    }`}
+                  >
                     {!p.isDisqualified ? (
                       <input 
                         type="number" 
                         min="0"
                         value={currentRoundResults[p.id] || ''} 
+                        onFocus={() => {
+                          onSelectScaleTargetPlayer?.(idx);
+                          onScaleInputFocusChange?.(true);
+                        }}
+                        onBlur={() => onScaleInputFocusChange?.(false)}
+                        onClick={() => onSelectScaleTargetPlayer?.(idx)}
                         onChange={e => setCurrentRoundResults({...currentRoundResults, [p.id]: e.target.value})}
-                        className={`w-12 md:w-16 p-1 rounded border-2 ${darkMode ? 'border-brand/60 bg-slate-800 text-white' : 'border-brand/40 bg-white text-black'} text-center font-black`}
+                        className={`w-12 md:w-16 p-1 rounded border-2 ${
+                          isScaleTarget
+                            ? darkMode
+                              ? 'border-teal-400 bg-slate-800 text-white ring-2 ring-teal-400/50'
+                              : 'border-teal-600 bg-white text-black ring-2 ring-teal-500/40'
+                            : darkMode
+                            ? 'border-brand/60 bg-slate-800 text-white'
+                            : 'border-brand/40 bg-white text-black'
+                        } text-center font-black tabular-nums`}
                         placeholder="g"
                       />
                     ) : (

@@ -1,6 +1,6 @@
 import { calculateLevelFromXp } from './levelSystem';
 import { supabase as defaultClient } from '../supabaseClient';
-import { normalizeGameMode } from '../constants';
+import { normalizeGameMode } from './gameModeUtils';
 
 export interface QuestDefinition {
   id: string;
@@ -9,7 +9,10 @@ export interface QuestDefinition {
   xpReward: number;
   titleReward?: string;
   colorReward?: string;
-  animationReward?: string; // Neu: Entkoppelte Animation
+  animationReward?: string; // Neu: Entkoppelte Animation (Namenskärtchen)
+  rewardTargetType?: 'nametag_frame' | 'avatar_frame' | 'both_frames';
+  nametagFrameReward?: string;
+  avatarFrameReward?: string;
   rewardDescription?: string;
   metric: 
     | 'profile_pic' 
@@ -37,7 +40,21 @@ export interface QuestDefinition {
     | 'ach_knapp_daneben_count'
     | 'ach_kopfrechner_count'
     | 'ach_scharfschuetze_count'
-    | 'poker_face_count';
+    | 'poker_face_count'
+    | 'name_bg_customized_count'
+    | 'standard_11plus_rounds_count'
+    | 'close_round_no_schnaps_count'
+    | 'win_max3_schnaepse_count'
+    | 'streak_4_sub5g_count'
+    | 'speed_sub110_avg_sub6_count'
+    | 'standard_3_bullseyes_game_count'
+    | 'game_3_special_weights_count'
+    | 'full_cosmetic_setup_count'
+    | 'standard_night_0_3_count'
+    | 'daily_xp_gt_25_count'
+    | 'consecutive_top3_3_count'
+    | 'unique_login_days_count'
+    | 'halloween_games_count';
   targetValue: number;
   gameMode?: string;
   threshold?: number;
@@ -128,7 +145,7 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
   { id: 'l4_teamwiegen_8', level: 4, title: 'Nimm an 8 Teamwiegen teil', xpReward: 20, metric: 'teamwiegen_count', targetValue: 8, targetCount: 8 },
   { id: 'l4_tournament_5', level: 4, title: 'Nimm an 5 Turnieren teil', xpReward: 25, metric: 'tournament_count', targetValue: 5, targetCount: 5 },
   { id: 'l4_5x_total_sub5', level: 4, title: 'Erreiche 5x ein Total unter 5 Gramm', xpReward: 20, metric: 'total_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 5 },
-  { id: 'l4_zero_schnaepse_speed', level: 4, title: 'Speedwiegen ohne einzigen Schnaps', xpReward: 25, titleReward: 'Blitzsauber', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 1, gameMode: 'Speedwiegen' },
+  { id: 'l4_5x_speed_sub100', level: 4, title: 'Beende 5x Speedwiegen in unter 100 Sekunden', xpReward: 25, titleReward: 'Blitzsauber', metric: 'speed_time_sub100_count', targetValue: 5, threshold: 100, targetCount: 5, gameMode: 'Speedwiegen' },
   // Neue Level-4 Quests für entkoppelte Namenshintergrund-Animationen:
   { 
     id: 'l4_fire_animation_quest', 
@@ -237,7 +254,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 3, 
     targetCount: 3,
     animationReward: 'hearts',
-    rewardDescription: 'Rahmen: Herzchen-Regen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'hearts',
+    rewardDescription: 'Namenskärtchen-Rahmen: Herzchen-Regen' 
   },
   { 
     id: 'l5_border_flame', 
@@ -248,7 +267,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 3, 
     targetCount: 3,
     animationReward: 'flame',
-    rewardDescription: 'Rahmen: Wandernde Flamme' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'flame',
+    rewardDescription: 'Namenskärtchen-Rahmen: Wandernde Flamme' 
   },
   { 
     id: 'l5_border_lightning', 
@@ -259,7 +280,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 3, 
     targetCount: 3,
     animationReward: 'lightning',
-    rewardDescription: 'Rahmen: Elektrischer Blitz' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'lightning',
+    rewardDescription: 'Namenskärtchen-Rahmen: Elektrischer Blitz' 
   },
   { 
     id: 'l5_border_wave', 
@@ -270,7 +293,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 5, 
     targetCount: 5,
     animationReward: 'wave',
-    rewardDescription: 'Rahmen: Schwapp-Welle' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'wave',
+    rewardDescription: 'Namenskärtchen-Rahmen: Schwapp-Welle' 
   },
   { 
     id: 'l5_border_cyber', 
@@ -281,7 +306,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 5, 
     targetCount: 5,
     animationReward: 'cyber',
-    rewardDescription: 'Rahmen: Industrie-Neonrahmen (Flimmern)' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'cyber',
+    rewardDescription: 'Namenskärtchen-Rahmen: Industrie-Neonrahmen (Flimmern)' 
   },
   { 
     id: 'l5_border_laser', 
@@ -292,7 +319,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 5, 
     targetCount: 5,
     animationReward: 'laser',
-    rewardDescription: 'Rahmen: Laufender Laser-Rahmen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'laser',
+    rewardDescription: 'Namenskärtchen-Rahmen: Laufender Laser-Rahmen' 
   },
   { 
     id: 'l5_border_snow', 
@@ -303,7 +332,9 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 5, 
     targetCount: 5,
     animationReward: 'snow-frame',
-    rewardDescription: 'Rahmen: Eiszapfen / Schnee' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'snow-frame',
+    rewardDescription: 'Namenskärtchen-Rahmen: Eiszapfen / Schnee' 
   },
   { 
     id: 'l5_border_matrix', 
@@ -314,7 +345,74 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
     targetValue: 5, 
     targetCount: 5,
     animationReward: 'matrix-frame',
-    rewardDescription: 'Rahmen: Matrix-Code-Rahmen' 
+    rewardTargetType: 'nametag_frame',
+    nametagFrameReward: 'matrix-frame',
+    rewardDescription: 'Namenskärtchen-Rahmen: Matrix-Code-Rahmen' 
+  },
+
+  // Level-5 Quests für Profilbild-Rahmen (unabhängig von Namenskärtchen-Rahmen)
+  {
+    id: 'l5_av_simple',
+    level: 5,
+    title: 'Erster Schliff: Lege für deinen Namenshintergrund eine Farbe oder ein Muster fest',
+    xpReward: 25,
+    metric: 'name_bg_customized_count',
+    targetValue: 1,
+    targetCount: 1,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'simple',
+    rewardDescription: 'Profilbild-Rahmen: Einfacher Rahmen'
+  },
+  {
+    id: 'l5_av_neon_glow',
+    level: 5,
+    title: 'Stammgast an der Waage: Erreiche 10× ein Total < 11,0g im Standardspiel',
+    xpReward: 30,
+    metric: 'total_less_than',
+    targetValue: 11.0,
+    threshold: 11.0,
+    targetCount: 10,
+    gameMode: 'Standardspiel',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'neon-glow',
+    rewardDescription: 'Profilbild-Rahmen: Pulsierender Neon-Glow'
+  },
+  {
+    id: 'l5_av_cyber',
+    level: 5,
+    title: 'Nachtschicht in der Kneipe: Beende 3 Standardspiele mit mindestens 11 Runden',
+    xpReward: 30,
+    metric: 'standard_11plus_rounds_count',
+    targetValue: 3,
+    targetCount: 3,
+    gameMode: 'Standardspiel',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'cyber',
+    rewardDescription: 'Profilbild-Rahmen: Industrie-Neonrahmen (Flimmern)'
+  },
+  // Level-5 Quests für neue Namenshintergrund-Animationen
+  {
+    id: 'l5_bg_sakura_branches',
+    level: 5,
+    title: 'Kirschblütenzweige: Habe ein Profilbild, einen Hintergrund, einen Namenskärtchenrahmen und einen Profilrahmen eingestellt',
+    xpReward: 20,
+    metric: 'full_cosmetic_setup_count',
+    targetValue: 1,
+    targetCount: 1,
+    animationReward: 'sakura-branches',
+    rewardDescription: 'Namenshintergrund-Animation: Kirschblütenzweige'
+  },
+  {
+    id: 'l5_bg_pumpkin_spook',
+    level: 5,
+    title: 'Kürbisspukgesicht: Spiele ein Standardspiel zwischen 0 und 3 Uhr',
+    xpReward: 20,
+    metric: 'standard_night_0_3_count',
+    targetValue: 1,
+    targetCount: 1,
+    gameMode: 'Standardspiel',
+    animationReward: 'pumpkin-spook',
+    rewardDescription: 'Namenshintergrund-Animation: Kürbisspukgesicht'
   },
 
   // --- LEVEL 6 ---
@@ -323,6 +421,84 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
   { id: 'l6_tournament_10', level: 6, title: 'Nimm an 10 Turnieren teil', xpReward: 35, metric: 'tournament_count', targetValue: 10, targetCount: 10 },
   { id: 'l6_5x_avg_sub2', level: 6, title: 'Erreiche 5x einen Durchschnitt unter 2 Gramm', xpReward: 35, titleReward: 'Konstanz-Monster', metric: 'avg_less_than', targetValue: 2.0, threshold: 2.0, targetCount: 5 },
   { id: 'l6_10x_total_sub4', level: 6, title: 'Erreiche 10x ein Total unter 4 Gramm', xpReward: 35, metric: 'total_less_than', targetValue: 4.0, threshold: 4.0, targetCount: 10 },
+  // Level-6 Quests für Profilbild-Rahmen
+  {
+    id: 'l6_av_wave',
+    level: 6,
+    title: 'Ruhige Hand, voller Krug: Lande in 5 Runden innerhalb von ±3g ohne Strafpunkt',
+    xpReward: 35,
+    metric: 'close_round_no_schnaps_count',
+    targetValue: 5,
+    targetCount: 5,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'wave',
+    rewardDescription: 'Profilbild-Rahmen: Schwapp-Welle'
+  },
+  {
+    id: 'l6_av_snow',
+    level: 6,
+    title: 'Eiskalt abserviert: Beende 2 Spiele als Gesamtsieger (Platz 1) mit max. 3 Strafpunkten',
+    xpReward: 35,
+    metric: 'win_max3_schnaepse_count',
+    targetValue: 2,
+    targetCount: 2,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'snow-frame',
+    rewardDescription: 'Profilbild-Rahmen: Eiszapfen / Schnee'
+  },
+  {
+    id: 'l6_av_hearts',
+    level: 6,
+    title: 'Teamplayer und Zwilling: Werde 10× Wiegezwilling (gleiches Gewicht wie ein Mitspieler)',
+    xpReward: 35,
+    metric: 'same_weight_count',
+    targetValue: 10,
+    targetCount: 10,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'hearts',
+    rewardDescription: 'Profilbild-Rahmen: Herzchen-Regen'
+  },
+  {
+    id: 'l6_av_flame',
+    level: 6,
+    title: 'Heißer Lauf: Halte eine Serie von 4 Runden in Folge mit < 5,0g Abstand',
+    xpReward: 35,
+    metric: 'streak_4_sub5g_count',
+    targetValue: 1,
+    targetCount: 1,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'flame',
+    rewardDescription: 'Profilbild-Rahmen: Wandernde Flamme'
+  },
+  // Level-6 Quests für neue einheitliche Rahmen (Namenskärtchen & Profilbild)
+  {
+    id: 'l6_frame_inferno',
+    level: 6,
+    title: 'Inferno: Erhalte an einem einzigen Tag mehr als 25 XP',
+    xpReward: 20,
+    metric: 'daily_xp_gt_25_count',
+    targetValue: 1,
+    targetCount: 1,
+    animationReward: 'inferno',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'inferno',
+    avatarFrameReward: 'inferno',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Inferno'
+  },
+  {
+    id: 'l6_frame_surf',
+    level: 6,
+    title: 'Brandung: Werde in drei aufeinanderfolgenden Spielen Erster, Zweiter oder Dritter',
+    xpReward: 20,
+    metric: 'consecutive_top3_3_count',
+    targetValue: 3,
+    targetCount: 3,
+    animationReward: 'surf',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'surf',
+    avatarFrameReward: 'surf',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Brandung'
+  },
 
   // --- LEVEL 7 ---
   { id: 'l7_75_games_total', level: 7, title: 'Absolviere 75 Spiele', xpReward: 40, metric: 'games_count', targetValue: 75, targetCount: 75 },
@@ -330,6 +506,74 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
   { id: 'l7_tournament_12', level: 7, title: 'Nimm an 12 Turnieren teil', xpReward: 40, metric: 'tournament_count', targetValue: 12, targetCount: 12 },
   { id: 'l7_avg_sub1', level: 7, title: 'Perfektioniert: Durchschnitt unter 1,0 Gramm!', xpReward: 50, titleReward: 'Meister der Waage', metric: 'avg_less_than', targetValue: 1.0, threshold: 1.0, targetCount: 1 },
   { id: 'l7_10x_zero_schnaepse', level: 7, title: 'Absolviere 10 Spiele ohne einen Schnaps', xpReward: 40, titleReward: 'Nüchterner Meister', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 10 },
+  // Level-7 Quests für Profilbild-Rahmen
+  {
+    id: 'l7_av_lightning',
+    level: 7,
+    title: 'Hochspannung: Schließe 3 Speedwiegen mit Zeit < 110s UND Ø < 6,0g ab',
+    xpReward: 45,
+    metric: 'speed_sub110_avg_sub6_count',
+    targetValue: 3,
+    targetCount: 3,
+    gameMode: 'Speedwiegen',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'lightning',
+    rewardDescription: 'Profilbild-Rahmen: Elektrischer Blitz'
+  },
+  {
+    id: 'l7_av_laser',
+    level: 7,
+    title: 'Laser-Fokus: Lande 3 Volltreffer (0g Abstand) in einem einzigen Standardspiel',
+    xpReward: 45,
+    metric: 'standard_3_bullseyes_game_count',
+    targetValue: 1,
+    targetCount: 1,
+    gameMode: 'Standardspiel',
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'laser',
+    rewardDescription: 'Profilbild-Rahmen: Laufender Laser-Rahmen'
+  },
+  {
+    id: 'l7_av_matrix',
+    level: 7,
+    title: 'System-Hacker: Treffe 3× eine Schnappszahl oder glatte Hunderterzahl in einem Spiel',
+    xpReward: 45,
+    metric: 'game_3_special_weights_count',
+    targetValue: 1,
+    targetCount: 1,
+    rewardTargetType: 'avatar_frame',
+    avatarFrameReward: 'matrix-frame',
+    rewardDescription: 'Profilbild-Rahmen: Matrix-Code-Rahmen'
+  },
+  // Level-7 Quests für neue einheitliche Rahmen (Namenskärtchen & Profilbild)
+  {
+    id: 'l7_frame_sakura_rain',
+    level: 7,
+    title: 'Kirschblütenregen: Logge dich an 14 Tagen ein',
+    xpReward: 20,
+    metric: 'unique_login_days_count',
+    targetValue: 14,
+    targetCount: 14,
+    animationReward: 'sakura-rain',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'sakura-rain',
+    avatarFrameReward: 'sakura-rain',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Kirschblütenregen'
+  },
+  {
+    id: 'l7_frame_halloween',
+    level: 7,
+    title: 'Halloween: Spiele 3 Spiele zwischen 22 und 03 Uhr oder im Oktober',
+    xpReward: 20,
+    metric: 'halloween_games_count',
+    targetValue: 3,
+    targetCount: 3,
+    animationReward: 'halloween',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'halloween',
+    avatarFrameReward: 'halloween',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Halloween'
+  },
 
   // --- LEVEL 8 ---
   { id: 'l8_50_standard', level: 8, title: 'Spiele 50 Standardspiele', xpReward: 45, metric: 'games_count', targetValue: 50, targetCount: 50, gameMode: 'Standardspiel' },
@@ -550,12 +794,191 @@ export type QuestStatMetric =
   | 'ach_knapp_daneben_count'
   | 'ach_kopfrechner_count'
   | 'ach_scharfschuetze_count'
-  | 'poker_face_count';
+  | 'poker_face_count'
+  | 'name_bg_customized_count'
+  | 'standard_11plus_rounds_count'
+  | 'close_round_no_schnaps_count'
+  | 'win_max3_schnaepse_count'
+  | 'streak_4_sub5g_count'
+  | 'speed_sub110_avg_sub6_count'
+  | 'standard_3_bullseyes_game_count'
+  | 'game_3_special_weights_count'
+  | 'full_cosmetic_setup_count'
+  | 'standard_night_0_3_count'
+  | 'daily_xp_gt_25_count'
+  | 'consecutive_top3_3_count'
+  | 'unique_login_days_count'
+  | 'halloween_games_count';
 
 interface TimestampedQuestEvent {
   metric: string;
   amount: number;
   ts: number;
+}
+
+export function getBerlinTimeParts(ms: number): { dateKey: string; month: number; hour: number } {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Berlin',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hour12: false
+    });
+    const parts = fmt.formatToParts(new Date(ms));
+    const getPart = (t: string) => parts.find(p => p.type === t)?.value || '';
+    const y = getPart('year');
+    const m = getPart('month');
+    const d = getPart('day');
+    const h = Number(getPart('hour')) % 24;
+    return {
+      dateKey: `${y}-${m}-${d}`,
+      month: Number(m) || (new Date(ms).getMonth() + 1),
+      hour: isNaN(h) ? 0 : h
+    };
+  } catch {
+    const dt = new Date(ms);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return { dateKey: `${y}-${m}-${d}`, month: dt.getMonth() + 1, hour: dt.getHours() };
+  }
+}
+
+export function hasExplicitQuestTimestamp(record: any): boolean {
+  if (!record) return false;
+  const iso = record.created_at || record.timestamp;
+  if (!iso) return false;
+  const parsed = new Date(iso).getTime();
+  return !isNaN(parsed);
+}
+
+export function hasFullCosmeticSetup(profile: any, effectiveAvatarUrl?: string): boolean {
+  const avatar = effectiveAvatarUrl || profile?.avatar_url || profile?.image_url || '';
+  const hasAvatar =
+    typeof avatar === 'string' &&
+    avatar.trim() !== '' &&
+    !avatar.includes('unknown.svg');
+
+  const rawBg = typeof profile?.name_bg_color === 'string' ? profile.name_bg_color.trim().toLowerCase() : '';
+  const hasBg =
+    rawBg !== '' &&
+    rawBg !== 'none' &&
+    rawBg !== 'none:none' &&
+    rawBg !== 'transparent' &&
+    !rawBg.startsWith('none:');
+
+  const rawGlow = typeof profile?.name_glow === 'string' ? profile.name_glow.trim().toLowerCase() : '';
+  let hasGlow = false;
+  if (rawGlow && rawGlow !== 'none' && rawGlow !== 'none:none' && rawGlow !== 'transparent') {
+    if (rawGlow.includes(':')) {
+      const [pPart, cPart] = rawGlow.split(':');
+      hasGlow =
+        pPart !== 'none' && pPart !== 'transparent' && pPart !== 'keine' &&
+        cPart !== 'none' && cPart !== 'transparent' && cPart !== 'keine';
+    } else {
+      hasGlow = ![
+        'simple', 'neon-glow', 'hearts', 'flame', 'lightning', 'wave', 'cyber',
+        'laser', 'snow-frame', 'matrix-frame', 'inferno', 'surf', 'sakura-rain', 'halloween'
+      ].includes(rawGlow);
+    }
+  }
+
+  const rawAvatarFrame = typeof profile?.avatar_frame === 'string' ? profile.avatar_frame.trim().toLowerCase() : '';
+  let hasAvatarFrame = false;
+  if (rawAvatarFrame && rawAvatarFrame !== 'none' && rawAvatarFrame !== 'none:none' && rawAvatarFrame !== 'transparent') {
+    if (rawAvatarFrame.includes(':')) {
+      const [pPart] = rawAvatarFrame.split(':');
+      hasAvatarFrame = pPart !== 'none' && pPart !== 'transparent' && pPart !== 'keine';
+    } else {
+      hasAvatarFrame = true;
+    }
+  }
+
+  return hasAvatar && hasBg && hasGlow && hasAvatarFrame;
+}
+
+export function recordDailyLoginClient(userId: string): void {
+  if (!userId) return;
+  try {
+    const now = Date.now();
+    const { dateKey } = getBerlinTimeParts(now);
+    const key = `bundeswiega_login_days_${userId}`;
+    const raw = localStorage.getItem(key);
+    const list: Array<{ day: string; ts: number }> = raw ? JSON.parse(raw) : [];
+    const safeList = Array.isArray(list) ? list : [];
+    if (!safeList.some(entry => entry && entry.day === dateKey)) {
+      safeList.push({ day: dateKey, ts: now });
+      const trimmed = safeList.length > 120 ? safeList.slice(safeList.length - 120) : safeList;
+      localStorage.setItem(key, JSON.stringify(trimmed));
+    }
+  } catch {}
+}
+
+export function getStoredLoginDaysCount(userId: string, sinceMs: number): number {
+  if (!userId) return 0;
+  try {
+    const raw = localStorage.getItem(`bundeswiega_login_days_${userId}`);
+    if (!raw) return 0;
+    const list: Array<{ day: string; ts: number }> = JSON.parse(raw);
+    if (!Array.isArray(list)) return 0;
+    const uniqueDays = new Set<string>();
+    for (const item of list) {
+      if (item && item.day && typeof item.ts === 'number' && item.ts >= sinceMs) {
+        uniqueDays.add(item.day);
+      }
+    }
+    return uniqueDays.size;
+  } catch {
+    return 0;
+  }
+}
+
+export function recordDailyXpClient(userId: string, xpEarned: number): void {
+  if (!userId || !xpEarned || xpEarned <= 0) return;
+  try {
+    const now = Date.now();
+    const { dateKey } = getBerlinTimeParts(now);
+    const key = `bundeswiega_daily_xp_${userId}`;
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    let entries: Array<{ ts: number; xp: number }> = [];
+    if (parsed && parsed.date === dateKey && Array.isArray(parsed.entries)) {
+      entries = parsed.entries;
+    }
+    entries.push({ ts: now, xp: Number(xpEarned) });
+    if (entries.length > 200) entries = entries.slice(entries.length - 200);
+    localStorage.setItem(key, JSON.stringify({ date: dateKey, entries }));
+  } catch {}
+}
+
+export function getStoredDailyXpSince(userId: string, sinceMs: number): number {
+  if (!userId) return 0;
+  try {
+    const { dateKey } = getBerlinTimeParts(Date.now());
+    const raw = localStorage.getItem(`bundeswiega_daily_xp_${userId}`);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.date !== dateKey || !Array.isArray(parsed.entries)) return 0;
+    return parsed.entries
+      .filter((e: any) => e && typeof e.ts === 'number' && e.ts >= sinceMs && Number(e.xp) > 0)
+      .reduce((sum: number, e: any) => sum + Number(e.xp), 0);
+  } catch {
+    return 0;
+  }
+}
+
+export function recordTop3OutcomeClient(userId: string, isTop3: boolean): void {
+  if (!userId) return;
+  try {
+    const key = `bundeswiega_top3_streak_${userId}`;
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const prevStreak = parsed && typeof parsed.streak === 'number' ? parsed.streak : 0;
+    const nextStreak = isTop3 ? prevStreak + 1 : 0;
+    localStorage.setItem(key, JSON.stringify({ streak: nextStreak, updatedAt: Date.now() }));
+  } catch {}
 }
 
 /**
@@ -662,6 +1085,10 @@ export interface UserQuestCounters {
   ach_kopfrechner: number;
   ach_scharfschuetze: number;
   pokerFace: number;
+  daily_xp_gt_25: number;
+  consecutive_top3_3: number;
+  unique_login_days: number;
+  halloween_games: number;
 }
 
 export function recordQuestStat(
@@ -931,6 +1358,52 @@ export function getUserQuestCounters(
     }
   );
 
+  // 13. daily_xp_gt_25: An einem Tag > 25 XP (target: 1)
+  const daily_xp_gt_25 = getEffectiveCounterForQuests(
+    ['l6_frame_inferno'],
+    1,
+    questProgresses,
+    directUserQuests?.daily_xp_gt_25,
+    (startMs) => (userId && getStoredDailyXpSince(userId, startMs) > 25 ? 1 : 0)
+  );
+
+  // 14. consecutive_top3_3: 3x in Folge Top 3 (target: 3)
+  const consecutive_top3_3 = getEffectiveCounterForQuests(
+    ['l6_frame_surf'],
+    3,
+    questProgresses,
+    directUserQuests?.consecutive_top3_3,
+    () => 0
+  );
+
+  // 15. unique_login_days: 14 verschiedene Login-Tage (target: 14)
+  const unique_login_days = getEffectiveCounterForQuests(
+    ['l7_frame_sakura_rain'],
+    14,
+    questProgresses,
+    directUserQuests?.unique_login_days,
+    (startMs) => (userId ? getStoredLoginDaysCount(userId, startMs) : 0)
+  );
+
+  // 16. halloween_games: 3 Spiele 22-03 Uhr oder im Oktober (target: 3)
+  const halloween_games = getEffectiveCounterForQuests(
+    ['l7_frame_halloween'],
+    3,
+    questProgresses,
+    directUserQuests?.halloween_games,
+    (startMs) => {
+      const ev = userId ? getStoredQuestEventsCount(userId, 'halloween_games_count', startMs) : 0;
+      const gameCnt = filterGamesSince(startMs).filter(g => {
+        const ts = getQuestEventTimestampMs(g);
+        if (ts === null) return false;
+        const { month, hour } = getBerlinTimeParts(ts);
+        if (month === 10) return true;
+        return hasExplicitQuestTimestamp(g) && (hour >= 22 || hour < 3);
+      }).length;
+      return Math.max(ev, gameCnt);
+    }
+  );
+
   return {
     schnapszahl,
     hunderter,
@@ -943,7 +1416,11 @@ export function getUserQuestCounters(
     ach_knapp_daneben,
     ach_kopfrechner,
     ach_scharfschuetze,
-    pokerFace
+    pokerFace,
+    daily_xp_gt_25,
+    consecutive_top3_3,
+    unique_login_days,
+    halloween_games
   };
 }
 
@@ -1114,7 +1591,18 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
           typeof effectiveAvatarUrl === 'string' &&
           effectiveAvatarUrl.trim() !== '' &&
           !effectiveAvatarUrl.includes('unknown.svg');
-        const initialProgress = q.metric === 'profile_pic' && hasAvatar ? 1 : 0;
+        const hasCustomBg =
+          profile?.name_bg_color &&
+          typeof profile.name_bg_color === 'string' &&
+          profile.name_bg_color.trim() !== '' &&
+          profile.name_bg_color !== 'none' &&
+          profile.name_bg_color !== 'none:none';
+        const initialProgress =
+          (q.metric === 'profile_pic' && hasAvatar) ||
+          (q.metric === 'name_bg_customized_count' && hasCustomBg) ||
+          (q.metric === 'full_cosmetic_setup_count' && hasFullCosmeticSetup(profile, effectiveAvatarUrl))
+            ? 1
+            : 0;
         const initialCompleted = initialProgress >= targetCount;
 
         try {
@@ -1134,6 +1622,16 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         if (initialCompleted) {
           bonusXpEarned += q.xpReward;
           completedQuestIds.add(q.id);
+          if (q.animationReward) {
+            try {
+              const storedP = localStorage.getItem(`bundeswiega_user_unlocked_patterns_${userId}`);
+              const unlockedPatterns: string[] = storedP ? JSON.parse(storedP) : [];
+              if (!unlockedPatterns.includes(q.animationReward)) {
+                unlockedPatterns.push(q.animationReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_patterns_${userId}`, JSON.stringify(unlockedPatterns));
+              }
+            } catch {}
+          }
         }
         continue;
       }
@@ -1243,6 +1741,7 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         case 'max_schnaepse': {
           const threshold = q.threshold !== undefined ? q.threshold : q.targetValue;
           const cnt = filteredResults.filter(r => {
+            if (isSpeedQuestRecord(r)) return false;
             if (!matchesQuestGameMode(r, q.gameMode)) return false;
             return r.schnaepse !== null && r.schnaepse !== undefined && Number(r.schnaepse) <= threshold;
           }).length;
@@ -1389,12 +1888,13 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
         }
 
         case 'speed_time_sub100_count': {
+          const threshold = q.threshold !== undefined ? q.threshold : 100;
           const count = getStoredQuestEventsCount(userId, 'speed_time_sub100_count', startMs);
           const sub100 = filteredResults.filter(r => {
-            const mode = (r.game_mode || '').toLowerCase();
-            const isSpeed = mode.includes('speed') || !!r.is_speed_mode;
-            const t = r.time_seconds !== undefined && r.time_seconds !== null ? Number(r.time_seconds) : (r.time !== undefined ? Number(r.time) : null);
-            return isSpeed && t !== null && t > 0 && t < 100;
+            if (!isSpeedQuestRecord(r)) return false;
+            const rawT = r.time_seconds ?? r.time ?? r.Time ?? r.total_time;
+            const t = rawT !== undefined && rawT !== null && rawT !== '' ? Number(rawT) : NaN;
+            return !isNaN(t) && t > 0 && t < threshold;
           }).length;
           progress = Math.max(currentStored, count, sub100);
           break;
@@ -1428,6 +1928,171 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
           let count = getStoredQuestEventsCount(userId, 'ach_scharfschuetze_count', startMs);
           if (questAchievementIds.has('sharpshooter')) count = Math.max(count, 1);
           progress = Math.max(currentStored, count);
+          break;
+        }
+
+        case 'name_bg_customized_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'name_bg_customized_count', startMs);
+          const hasCustomBg =
+            profile?.name_bg_color &&
+            typeof profile.name_bg_color === 'string' &&
+            profile.name_bg_color.trim() !== '' &&
+            profile.name_bg_color !== 'none' &&
+            profile.name_bg_color !== 'none:none';
+          progress = Math.max(currentStored, evCount, hasCustomBg ? 1 : 0);
+          break;
+        }
+
+        case 'standard_11plus_rounds_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'standard_11plus_rounds_count', startMs);
+          const gameMatchCount = filteredResults.filter(r => {
+            if (!matchesQuestGameMode(r, 'Standardspiel')) return false;
+            const rc = Array.isArray(r.rounds) ? r.rounds.length : Number(r.rounds_count || 0);
+            return rc >= 11;
+          }).length;
+          progress = Math.max(currentStored, evCount, gameMatchCount);
+          break;
+        }
+
+        case 'close_round_no_schnaps_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'close_round_no_schnaps_count', startMs);
+          progress = Math.max(currentStored, evCount);
+          break;
+        }
+
+        case 'win_max3_schnaepse_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'win_max3_schnaepse_count', startMs);
+          const winMatches = filteredResults.filter(r => {
+            if (isSpeedQuestRecord(r)) return false;
+            const isWin = r.is_winner === true || r.rank === 1 || r.won === true;
+            const isDisq = Boolean(r.disqualified || r.isDisqualified);
+            const schnaps = r.schnaepse !== null && r.schnaepse !== undefined ? Number(r.schnaepse) : 999;
+            return isWin && !isDisq && schnaps <= 3;
+          }).length;
+          progress = Math.max(currentStored, evCount, winMatches);
+          break;
+        }
+
+        case 'streak_4_sub5g_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'streak_4_sub5g_count', startMs);
+          let gameMatch = 0;
+          for (const g of filteredResults) {
+            if (g.has_streak_4_sub5g) {
+              gameMatch++;
+            } else if (Array.isArray(g.rounds)) {
+              let streak = 0;
+              for (const rd of g.rounds) {
+                const dist = typeof rd.dist === 'number' ? rd.dist : (typeof rd.distance === 'number' ? rd.distance : null);
+                if (!rd.disqualified && dist !== null && dist < 5.0) {
+                  streak++;
+                  if (streak >= 4) {
+                    gameMatch++;
+                    break;
+                  }
+                } else {
+                  streak = 0;
+                }
+              }
+            }
+          }
+          progress = Math.max(currentStored, evCount, gameMatch);
+          break;
+        }
+
+        case 'speed_sub110_avg_sub6_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'speed_sub110_avg_sub6_count', startMs);
+          const matchCount = filteredResults.filter(r => {
+            if (!isSpeedQuestRecord(r)) return false;
+            const rawT = r.time_seconds ?? r.time ?? r.Time ?? r.total_time;
+            const t = rawT !== undefined && rawT !== null && rawT !== '' ? Number(rawT) : NaN;
+            const avgRaw = r.avg ?? r.average ?? r.average_distance;
+            const a = avgRaw !== undefined && avgRaw !== null && avgRaw !== '' ? Number(avgRaw) : NaN;
+            return !isNaN(t) && t > 0 && t < 110 && !isNaN(a) && a >= 0 && a < 6.0;
+          }).length;
+          progress = Math.max(currentStored, evCount, matchCount);
+          break;
+        }
+
+        case 'standard_3_bullseyes_game_count': {
+          let count = getStoredQuestEventsCount(userId, 'standard_3_bullseyes_game_count', startMs);
+          const hasStdBullseyeKing = questAchievementRows.some(
+            (a: any) => String(a.achievement_id) === 'bullseye_king' && (!a.game_mode || normalizeGameMode(a.game_mode) === 'Standardspiel')
+          );
+          if (hasStdBullseyeKing) count = Math.max(count, 1);
+          const gameMatches = filteredResults.filter(r => {
+            if (!matchesQuestGameMode(r, 'Standardspiel')) return false;
+            if (Number(r.bullseyes_count || 0) >= 3) return true;
+            if (Array.isArray(r.rounds)) {
+              const bullseyes = r.rounds.filter((rd: any) => {
+                const dist = typeof rd.dist === 'number' ? rd.dist : (typeof rd.distance === 'number' ? rd.distance : null);
+                return dist !== null && Math.abs(dist) < 0.05;
+              }).length;
+              return bullseyes >= 3;
+            }
+            return false;
+          }).length;
+          progress = Math.max(currentStored, count, gameMatches);
+          break;
+        }
+
+        case 'game_3_special_weights_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'game_3_special_weights_count', startMs);
+          const gameMatches = filteredResults.filter(r => Number(r.special_weights_count || 0) >= 3).length;
+          progress = Math.max(currentStored, evCount, gameMatches);
+          break;
+        }
+
+        case 'full_cosmetic_setup_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'full_cosmetic_setup_count', startMs);
+          const isFull = hasFullCosmeticSetup(profile, effectiveAvatarUrl);
+          progress = Math.max(currentStored, evCount, isFull ? 1 : 0);
+          break;
+        }
+
+        case 'standard_night_0_3_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'standard_night_0_3_count', startMs);
+          const nightMatches = filteredResults.filter(r => {
+            if (!matchesQuestGameMode(r, 'Standardspiel')) return false;
+            if (!hasExplicitQuestTimestamp(r)) return false;
+            const ts = getQuestEventTimestampMs(r);
+            if (ts === null) return false;
+            const { hour } = getBerlinTimeParts(ts);
+            return hour >= 0 && hour < 3;
+          }).length;
+          progress = Math.max(currentStored, evCount, nightMatches);
+          break;
+        }
+
+        case 'daily_xp_gt_25_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'daily_xp_gt_25_count', startMs);
+          const dailyXp = getStoredDailyXpSince(userId, startMs);
+          progress = Math.max(currentStored, evCount, dailyXp > 25 ? 1 : 0);
+          break;
+        }
+
+        case 'consecutive_top3_3_count': {
+          // Die Server-Datenbank (currentStored) führt die autoritative Serie (kann bei Nicht-Top-3 auf 0 zurückgesetzt werden)
+          progress = currentStored;
+          break;
+        }
+
+        case 'unique_login_days_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'unique_login_days_count', startMs);
+          const loginDays = getStoredLoginDaysCount(userId, startMs);
+          progress = Math.max(currentStored, evCount, loginDays);
+          break;
+        }
+
+        case 'halloween_games_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'halloween_games_count', startMs);
+          const halloweenMatches = filteredResults.filter(r => {
+            const ts = getQuestEventTimestampMs(r);
+            if (ts === null) return false;
+            const { month, hour } = getBerlinTimeParts(ts);
+            if (month === 10) return true;
+            return hasExplicitQuestTimestamp(r) && (hour >= 22 || hour < 3);
+          }).length;
+          progress = Math.max(currentStored, evCount, halloweenMatches);
           break;
         }
       }
@@ -1464,21 +2129,67 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
           } catch {}
         }
 
-        if (q.animationReward) {
-          try {
-            const storedP = localStorage.getItem(`bundeswiega_user_unlocked_patterns_${userId}`);
-            const unlockedPatterns: string[] = storedP ? JSON.parse(storedP) : [];
-            if (!unlockedPatterns.includes(q.animationReward)) {
-              unlockedPatterns.push(q.animationReward);
-              localStorage.setItem(`bundeswiega_user_unlocked_patterns_${userId}`, JSON.stringify(unlockedPatterns));
-            }
-            const storedC = localStorage.getItem(`bundeswiega_user_unlocked_colors_${userId}`);
-            const unlockedColors: string[] = storedC ? JSON.parse(storedC) : [];
-            if (!unlockedColors.includes(q.animationReward)) {
-              unlockedColors.push(q.animationReward);
-              localStorage.setItem(`bundeswiega_user_unlocked_colors_${userId}`, JSON.stringify(unlockedColors));
-            }
-          } catch {}
+        // Strikte Trennung: Namenskärtchen-Rahmen und Profilbild-Rahmen schreiben in getrennte Listen!
+        // Neue einheitliche Rahmen (both_frames) schalten beide gleichzeitig frei.
+        if (q.rewardTargetType === 'both_frames') {
+          const avReward = q.avatarFrameReward || q.animationReward;
+          const ntReward = q.nametagFrameReward || q.animationReward;
+          if (avReward) {
+            try {
+              const storedAv = localStorage.getItem(`bundeswiega_user_unlocked_avatar_frames_${userId}`);
+              const unlockedAvatarFrames: string[] = storedAv ? JSON.parse(storedAv) : [];
+              if (!unlockedAvatarFrames.includes(avReward)) {
+                unlockedAvatarFrames.push(avReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_avatar_frames_${userId}`, JSON.stringify(unlockedAvatarFrames));
+              }
+            } catch {}
+          }
+          if (ntReward) {
+            try {
+              const storedP = localStorage.getItem(`bundeswiega_user_unlocked_patterns_${userId}`);
+              const unlockedPatterns: string[] = storedP ? JSON.parse(storedP) : [];
+              if (!unlockedPatterns.includes(ntReward)) {
+                unlockedPatterns.push(ntReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_patterns_${userId}`, JSON.stringify(unlockedPatterns));
+              }
+              const storedC = localStorage.getItem(`bundeswiega_user_unlocked_colors_${userId}`);
+              const unlockedColors: string[] = storedC ? JSON.parse(storedC) : [];
+              if (!unlockedColors.includes(ntReward)) {
+                unlockedColors.push(ntReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_colors_${userId}`, JSON.stringify(unlockedColors));
+              }
+            } catch {}
+          }
+        } else if (q.rewardTargetType === 'avatar_frame' || q.avatarFrameReward) {
+          const avReward = q.avatarFrameReward || q.animationReward;
+          if (avReward) {
+            try {
+              const storedAv = localStorage.getItem(`bundeswiega_user_unlocked_avatar_frames_${userId}`);
+              const unlockedAvatarFrames: string[] = storedAv ? JSON.parse(storedAv) : [];
+              if (!unlockedAvatarFrames.includes(avReward)) {
+                unlockedAvatarFrames.push(avReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_avatar_frames_${userId}`, JSON.stringify(unlockedAvatarFrames));
+              }
+            } catch {}
+          }
+        } else if (q.animationReward || q.nametagFrameReward) {
+          const ntReward = q.nametagFrameReward || q.animationReward;
+          if (ntReward) {
+            try {
+              const storedP = localStorage.getItem(`bundeswiega_user_unlocked_patterns_${userId}`);
+              const unlockedPatterns: string[] = storedP ? JSON.parse(storedP) : [];
+              if (!unlockedPatterns.includes(ntReward)) {
+                unlockedPatterns.push(ntReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_patterns_${userId}`, JSON.stringify(unlockedPatterns));
+              }
+              const storedC = localStorage.getItem(`bundeswiega_user_unlocked_colors_${userId}`);
+              const unlockedColors: string[] = storedC ? JSON.parse(storedC) : [];
+              if (!unlockedColors.includes(ntReward)) {
+                unlockedColors.push(ntReward);
+                localStorage.setItem(`bundeswiega_user_unlocked_colors_${userId}`, JSON.stringify(unlockedColors));
+              }
+            } catch {}
+          }
         }
 
         if (q.titleReward && !unlockedTitles.has(q.titleReward)) {

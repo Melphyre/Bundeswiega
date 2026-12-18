@@ -14,7 +14,6 @@ if (process.env.VITE_SUPABASE_URL) {
   }
 }
 
-import apiHandler from "./api/index";
 import { createClient } from "@supabase/supabase-js";
 
 // Supabase client for backend maintenance routines
@@ -50,19 +49,25 @@ async function cleanupFinishedGames() {
   }
 }
 
-// Initialer Aufruf und periodische Ausführung alle 5 Minuten
-cleanupFinishedGames();
-setInterval(cleanupFinishedGames, 5 * 60 * 1000);
-
 // Setup express app
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
 
+// Lazy-load the large API handler so port 3000 binds immediately on startup
+let apiHandlerPromise: Promise<(req: any, res: any) => Promise<any> | any> | null = null;
+function getApiHandler() {
+  if (!apiHandlerPromise) {
+    apiHandlerPromise = import("./api/index").then((mod) => mod.default || (mod as any));
+  }
+  return apiHandlerPromise;
+}
+
 // Forward all /api and /api/* requests to the single API handler in api/index.ts
 const handleApiRoute = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
   try {
+    const apiHandler = await getApiHandler();
     await apiHandler(req as any, res as any);
   } catch (err) {
     next(err);
@@ -84,11 +89,23 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 // Serve frontend assets
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    const viteMiddlewarePromise = createViteServer({
+      server: { middlewareMode: true, hmr: false },
       appType: "spa",
+    }).then((vite) => vite.middlewares);
+
+    viteMiddlewarePromise.catch((err) => {
+      console.error("Vite dev server initialization error:", err);
     });
-    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      try {
+        const middlewares = await viteMiddlewarePromise;
+        middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
@@ -99,6 +116,9 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on port ${PORT}`);
+    // Run initial cleanup after server is already listening, then every 5 minutes
+    setTimeout(cleanupFinishedGames, 5000);
+    setInterval(cleanupFinishedGames, 5 * 60 * 1000);
   });
 }
 

@@ -44,7 +44,7 @@ export const PlayerTitleBadge: React.FC<PlayerTitleBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center font-bold tracking-tight rounded-md border shadow-xs select-none transition-all ${badgeBg} ${textColor} ${borderColor} ${sizeClasses} ${className}`}
+      className={`inline-flex items-center font-bold tracking-tight rounded-md border shadow-sm select-none transition-all ${badgeBg} ${textColor} ${borderColor} ${sizeClasses} ${className}`}
       title={titleObj?.description || `Titel: ${displayName}`}
     >
       {showIcon && <span className="text-[1.1em] leading-none">{icon}</span>}

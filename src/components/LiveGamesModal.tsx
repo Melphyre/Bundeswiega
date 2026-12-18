@@ -19,6 +19,7 @@ interface LiveGamesModalProps {
   onOpenFriendsModal?: () => void;
   onSelectPlayer?: (name: string) => void;
   isAdmin?: boolean;
+  isTestUser?: boolean;
 }
 
 export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
@@ -29,7 +30,8 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
   darkMode = true,
   onOpenFriendsModal,
   onSelectPlayer,
-  isAdmin = false
+  isAdmin = false,
+  isTestUser = false
 }) => {
   const [games, setGames] = useState<ActiveGame[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +65,12 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
 
   // Admin-Funktion: Alle Livespiele entfernen
   const handleClearAllGames = async () => {
+    if (!isAdmin) {
+      setAdminMessage('🧪 Test-Modus: Globales Löschen aller Livespiele ist zum Schutz produktiver Sessions nur Admins erlaubt.');
+      setShowAdminConfirm(false);
+      setTimeout(() => setAdminMessage(null), 5000);
+      return;
+    }
     setClearing(true);
     setAdminMessage(null);
     try {
@@ -141,10 +149,10 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
       <div className="fixed inset-0 z-[950] flex items-center justify-center p-4 animate-in fade-in">
       <div
-        className={`w-full max-w-xl rounded-3xl p-6 shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 ${
+        className={`bw-modal-surface w-full max-w-xl rounded-3xl p-6 shadow-2xl border flex flex-col max-h-[92dvh] min-h-0 ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
         }`}
       >
@@ -158,11 +166,16 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
               </span>
             </div>
             <div>
-              <h2 className="text-xl font-black flex items-center gap-2">
+              <h2 className="text-xl font-black flex items-center gap-2 flex-wrap">
                 Live zuschauen
                 {games.length > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-red-500 text-white text-xs font-black">
                     {games.length} aktiv
+                  </span>
+                )}
+                {isTestUser && !isAdmin && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-400/30 font-bold">
+                    🧪 Test-Ansicht
                   </span>
                 )}
               </h2>
@@ -175,7 +188,7 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
                 type="button"
                 onClick={() => setShowAdminConfirm(prev => !prev)}
                 disabled={clearing}
-                className="px-2.5 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-400 hover:text-red-300 font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
+                className="px-2.5 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-400 hover:text-red-300 font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
                 title="👑 Admin: Alle fehlerhaft hängengebliebenen Livespiele entfernen"
               >
                 <i className={`fas fa-trash-alt text-xs ${clearing ? 'animate-spin' : ''}`}></i>

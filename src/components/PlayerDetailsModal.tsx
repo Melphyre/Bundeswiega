@@ -944,7 +944,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       {/* Haupt-Modal */}
       <div className="fixed inset-0 z-[850] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
         <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
-        <div className={`relative z-10 rounded-3xl p-5 sm:p-7 max-w-xl w-full border shadow-2xl space-y-5 max-h-[92dvh] min-h-0 overflow-y-auto pb-16 flex flex-col ${
+        <div className={`bw-modal-surface relative z-10 rounded-3xl p-5 sm:p-7 max-w-xl w-full border shadow-2xl space-y-5 max-h-[92dvh] min-h-0 overflow-y-auto pb-16 flex flex-col ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-200 text-gray-900'
         }`}>
           {/* Header */}
@@ -1540,7 +1540,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                         onClick={() => setSelectedAchRarity(rKey)}
                         className={`px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer whitespace-nowrap ${
                           selectedAchRarity === rKey
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 shadow-xs'
+                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-400 shadow-sm'
                             : 'opacity-60 hover:opacity-100 border-transparent bg-black/5 dark:bg-white/5'
                         }`}
                       >

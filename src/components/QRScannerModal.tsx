@@ -278,7 +278,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in duration-200" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in duration-200" />
       <div className="fixed inset-0 z-[850] flex items-center justify-center p-4 animate-in fade-in duration-200">
       <div
         className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border flex flex-col items-center relative overflow-hidden transition-all ${
@@ -365,7 +365,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
           {/* Success Pause Banner */}
           {status === 'paused' && !externalErrorMessage && (
-            <div className="absolute inset-0 bg-emerald-950/80 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center z-10 space-y-2 animate-in zoom-in-95">
+            <div className="absolute inset-0 bg-emerald-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-10 space-y-2 animate-in zoom-in-95">
               <div className="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xl shadow-lg">
                 ✓
               </div>

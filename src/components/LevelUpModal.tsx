@@ -28,7 +28,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
       <div
         className="fixed inset-0 z-[960] flex items-center justify-center p-4 animate-in fade-in"
         onClick={(e) => {
@@ -36,7 +36,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
         }}
       >
       <div
-        className={`rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-5 border-2 text-center relative animate-in zoom-in-95 ${
+        className={`bw-modal-surface rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-5 border-2 text-center relative animate-in zoom-in-95 ${
           darkMode
             ? 'bg-slate-900 border-amber-500/40 text-white'
             : 'bg-white border-amber-400 text-gray-900'
@@ -144,13 +144,13 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
             {/* LEVEL 5 */}
             {newLevel === 5 && (
               <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                <span className="text-base">🪵</span>
+                <span className="text-base">🖼️</span>
                 <div>
                   <strong className="block font-black text-amber-600 dark:text-amber-400">
-                    Holz-Avatarrahmen & Bronze-Spalte freigeschaltet!
+                    Profilbild-Rahmen & Bronze-Spalte freigeschaltet!
                   </strong>
                   <span className="opacity-70 text-[11px] leading-tight block">
-                    Rüste jetzt deinen Eichen-Avatarrahmen und das Bronze-Design für deine In-Game Spalte im Profil aus!
+                    Schalte die einheitlichen Profilbild-Rahmen per Quest frei und rüste das Bronze-Design für deine In-Game Spalte im Profil aus!
                   </span>
                 </div>
               </div>
@@ -186,20 +186,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
               </div>
             )}
 
-            {/* LEVEL 8 */}
-            {newLevel === 8 && (
-              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-purple-500/10 border border-purple-500/20">
-                <span className="text-base">💜</span>
-                <div>
-                  <strong className="block font-black text-purple-500">
-                    Pulsierender lila Glow Avatar-Rahmen freigeschaltet!
-                  </strong>
-                  <span className="opacity-70 text-[11px] leading-tight block">
-                    Dein Profilbild pulsiert ab sofort mit einer mystischen lila Neon-Aura.
-                  </span>
-                </div>
-              </div>
-            )}
+
 
             {/* LEVEL 9 */}
             {newLevel === 9 && (
@@ -225,7 +212,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                     Silber-Meilenstein erreicht!
                   </strong>
                   <span className="opacity-70 text-[11px] leading-tight block">
-                    Glänzender Silber-Metallrahmen und silberne Kontur für deine Ranglisten-Zeilen freigeschaltet.
+                    Silberne Kontur für deine Ranglisten-Zeilen freigeschaltet.
                   </span>
                 </div>
               </div>
@@ -261,20 +248,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
               </div>
             )}
 
-            {/* LEVEL 13 */}
-            {newLevel === 13 && (
-              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-orange-500/10 border border-orange-500/20">
-                <span className="text-base">🔥</span>
-                <div>
-                  <strong className="block font-black text-orange-500">
-                    Feuer-Aura Avatarrahmen freigeschaltet!
-                  </strong>
-                  <span className="opacity-70 text-[11px] leading-tight block">
-                    Dein Profilbild lodert ab jetzt mit einem feurigen Aura-Effekt.
-                  </span>
-                </div>
-              </div>
-            )}
+
 
             {/* LEVEL 14 */}
             {newLevel === 14 && (
@@ -300,7 +274,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                     Aurora Borealis Set (Polarlichter) freigeschaltet!
                   </strong>
                   <span className="opacity-70 text-[11px] leading-tight block">
-                    Schalte den magischen Aurora-Glow für Profilbild & Namen sowie die edle Gold-Spalte frei!
+                    Schalte den magischen Aurora-Namenshintergrund, Gold-Glow Ranglisten-Design sowie die edle Gold-Spalte frei!
                   </span>
                 </div>
               </div>
@@ -321,20 +295,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
               </div>
             )}
 
-            {/* LEVEL 17 */}
-            {newLevel === 17 && (
-              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-green-500/10 border border-green-500/20">
-                <span className="text-base">💚</span>
-                <div>
-                  <strong className="block font-black text-green-400">
-                    Matrix Digital-Rahmen freigeschaltet!
-                  </strong>
-                  <span className="opacity-70 text-[11px] leading-tight block">
-                    Pulsierender digitaler Cyber-Code Rahmen in giftigem Matrix-Grün.
-                  </span>
-                </div>
-              </div>
-            )}
+
 
             {/* LEVEL 18 */}
             {newLevel === 18 && (
@@ -375,7 +336,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                     MAX-LEVEL: Diamant-Gott Status!
                   </strong>
                   <span className="opacity-70 text-[11px] leading-tight block">
-                    Prismatischer Diamant-Glow, Rainbow-Aurora Rangliste und Kronen-Header für deine Spielspalte!
+                    Rainbow-Aurora Rangliste und Kronen-Header für deine Spielspalte!
                   </span>
                 </div>
               </div>

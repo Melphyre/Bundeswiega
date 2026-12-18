@@ -1,4 +1,11 @@
 import React from 'react';
+import { isTestRoleUser } from '../utils/roleUtils';
+import {
+  FRAME_STYLES,
+  UnifiedFramePatternId,
+  normalizeFrameStyleId,
+  resolveUnifiedFramePatternId
+} from './frameStylesConfig';
 
 /**
  * =========================================================================
@@ -237,7 +244,9 @@ export type NameBgAnimationId =
   | 'fire'
   | 'lightning'
   | 'snow'
-  | 'waves';
+  | 'waves'
+  | 'sakura-branches'
+  | 'pumpkin-spook';
 
 export interface NameBgAnimationOption {
   id: NameBgAnimationId;
@@ -359,6 +368,27 @@ export const NAME_BG_ANIMATIONS: NameBgAnimationOption[] = [
     requiredLevel: 4,
     requiredQuestId: 'l4_waves_animation_quest',
     unlockConditionText: 'Quest: Lande 10 mal auf einer vollen Hunderterzahl'
+  },
+  // Neue Level-5 Canvas-Hintergrundanimationen
+  {
+    id: 'sakura-branches',
+    label: 'Kirschblütenzweige',
+    icon: '🌸',
+    description: 'Sanft wiegende Kirschblütenzweige links und rechts vor abendlichem Farbverlauf',
+    cssClass: 'name-anim-sakura-branches',
+    requiredLevel: 5,
+    requiredQuestId: 'l5_bg_sakura_branches',
+    unlockConditionText: 'Quest: Habe ein Profilbild, einen Hintergrund, einen Namenskärtchenrahmen und einen Profilrahmen eingestellt'
+  },
+  {
+    id: 'pumpkin-spook',
+    label: 'Kürbisspukgesicht',
+    icon: '🎃',
+    description: 'Gruselige Kürbisgesichter in der Nacht mit flackernden Augen und gelegentlichem Blitzlicht',
+    cssClass: 'name-anim-pumpkin-spook',
+    requiredLevel: 5,
+    requiredQuestId: 'l5_bg_pumpkin_spook',
+    unlockConditionText: 'Quest: Spiele ein Standardspiel zwischen 0 und 3 Uhr'
   }
 ];
 
@@ -454,7 +484,13 @@ const ANIMATION_ALIAS_MAP: Record<string, NameBgAnimationId> = {
   waves: 'waves',
   welle: 'waves',
   wellen: 'waves',
-  wasser: 'waves'
+  wasser: 'waves',
+  'sakura-branches': 'sakura-branches',
+  kirschbluetenzweige: 'sakura-branches',
+  'kirschblütenzweige': 'sakura-branches',
+  'pumpkin-spook': 'pumpkin-spook',
+  kuerbisspukgesicht: 'pumpkin-spook',
+  'kürbisspukgesicht': 'pumpkin-spook'
 };
 
 // ─── 4. PARSER: DECOUPLING COLOR & ANIMATION ───
@@ -670,6 +706,30 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
         ['--selected-color' as any]: colorMatch.bgHex,
         ['--name-accent-color' as any]: colorMatch.bgHex
       };
+    } else if (animMatch.id === 'sakura-branches') {
+      cssClasses = `name-anim-sakura-branches font-black shadow-md border`;
+      borderHex = colorMatch.bgHex;
+      style = {
+        backgroundColor: '#1e1024',
+        color: '#ffffff',
+        borderColor: colorMatch.bgHex,
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.9)',
+        ['--bg-color' as any]: colorMatch.bgHex,
+        ['--selected-color' as any]: colorMatch.bgHex,
+        ['--name-accent-color' as any]: colorMatch.bgHex
+      };
+    } else if (animMatch.id === 'pumpkin-spook') {
+      cssClasses = `name-anim-pumpkin-spook font-black shadow-md border`;
+      borderHex = colorMatch.bgHex;
+      style = {
+        backgroundColor: '#090612',
+        color: '#ffffff',
+        borderColor: colorMatch.bgHex,
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.9)',
+        ['--bg-color' as any]: colorMatch.bgHex,
+        ['--selected-color' as any]: colorMatch.bgHex,
+        ['--name-accent-color' as any]: colorMatch.bgHex
+      };
     } else {
       // Flagge, Tartan
       cssClasses = `${animMatch.cssClass} ${textClass} font-black shadow-md border`;
@@ -682,7 +742,7 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
     }
   }
 
-  const isDarkCanvas = animMatch.id === 'fire' || animMatch.id === 'lightning' || animMatch.id === 'waves' || animMatch.id === 'matrix' || animMatch.id === 'carbon' || animMatch.id === 'glitter' || animMatch.id === 'snow';
+  const isDarkCanvas = animMatch.id === 'fire' || animMatch.id === 'lightning' || animMatch.id === 'waves' || animMatch.id === 'matrix' || animMatch.id === 'carbon' || animMatch.id === 'glitter' || animMatch.id === 'snow' || animMatch.id === 'sakura-branches' || animMatch.id === 'pumpkin-spook';
 
   return {
     id: compositeKey,
@@ -692,7 +752,17 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
     animationOption: animMatch,
     label,
     compositeKey,
-    bgHex: isDarkCanvas ? (animMatch.id === 'waves' ? '#030d1a' : animMatch.id === 'carbon' ? '#111111' : '#000000') : colorMatch.bgHex,
+    bgHex: isDarkCanvas
+      ? (animMatch.id === 'waves'
+          ? '#030d1a'
+          : animMatch.id === 'carbon'
+            ? '#111111'
+            : animMatch.id === 'sakura-branches'
+              ? '#1e1024'
+              : animMatch.id === 'pumpkin-spook'
+                ? '#090612'
+                : '#000000')
+      : colorMatch.bgHex,
     textHex: isDarkCanvas ? '#ffffff' : colorMatch.textHex,
     borderHex,
     compHex,
@@ -732,11 +802,20 @@ export const isColorUnlocked = (
     questProgresses?: any[];
     myAchievementsData?: any[];
     userId?: string;
+    isTestUser?: boolean;
+    role?: string;
+    user_metadata?: any;
+    is_guest?: boolean;
+    isGuest?: boolean;
   }
 ): { unlocked: boolean; reason?: string; progress?: number; target?: number; requiredLevel?: number } => {
   const clean = (colorId || '').trim().toLowerCase();
   const aliasResolved = COLOR_ALIAS_MAP[clean] || clean;
   if (!aliasResolved || aliasResolved === 'none') return { unlocked: true };
+
+  if (unlockedContext?.isTestUser === true || isTestRoleUser(unlockedContext)) {
+    return { unlocked: true };
+  }
 
   const opt = NAME_BG_COLORS.find(c => c.id === aliasResolved);
   if (!opt) return { unlocked: false, reason: 'Unbekannte Farbe' };
@@ -838,15 +917,25 @@ export const isAnimationUnlocked = (
   userLevel: number,
   unlockedContext?: {
     completedQuestIds?: string[];
+    questProgresses?: any[];
     achievementsCount?: number;
     standardWins?: number;
     unlockedPatterns?: string[];
     unlockedColors?: string[];
+    isTestUser?: boolean;
+    role?: string;
+    user_metadata?: any;
+    is_guest?: boolean;
+    isGuest?: boolean;
   }
 ): { unlocked: boolean; reason?: string } => {
   const clean = (animId || '').trim().toLowerCase();
   const aliasResolved = ANIMATION_ALIAS_MAP[clean] || clean;
   if (!aliasResolved || aliasResolved === 'none') return { unlocked: true };
+
+  if (unlockedContext?.isTestUser === true || isTestRoleUser(unlockedContext)) {
+    return { unlocked: true };
+  }
 
   // Explizit freigeschaltet in Kontext (unterstützt auch legacy pattern_ ids)
   if (
@@ -861,7 +950,13 @@ export const isAnimationUnlocked = (
   if (!opt) return { unlocked: false, reason: 'Unbekanntes Muster' };
 
   if (opt.requiredQuestId) {
-    if (unlockedContext?.completedQuestIds?.includes(opt.requiredQuestId)) {
+    const qpMatch = Array.isArray(unlockedContext?.questProgresses)
+      ? unlockedContext!.questProgresses!.find((q: any) => q.quest_id === opt.requiredQuestId)
+      : undefined;
+    if (
+      unlockedContext?.completedQuestIds?.includes(opt.requiredQuestId) ||
+      Boolean(qpMatch?.is_completed)
+    ) {
       return { unlocked: true };
     }
     // Tartan Fallback (50 Achievements)
@@ -882,6 +977,11 @@ export const getUnlockedColors = (
     achievementsCount?: number;
     standardWins?: number;
     unlockedColors?: string[];
+    isTestUser?: boolean;
+    role?: string;
+    user_metadata?: any;
+    is_guest?: boolean;
+    isGuest?: boolean;
   }
 ): NameBgColorOption[] => {
   return NAME_BG_COLORS.filter(c => isColorUnlocked(c.id, userLevel, context).unlocked);
@@ -891,10 +991,16 @@ export const getUnlockedAnimations = (
   userLevel: number,
   context?: {
     completedQuestIds?: string[];
+    questProgresses?: any[];
     achievementsCount?: number;
     standardWins?: number;
     unlockedPatterns?: string[];
     unlockedColors?: string[];
+    isTestUser?: boolean;
+    role?: string;
+    user_metadata?: any;
+    is_guest?: boolean;
+    isGuest?: boolean;
   }
 ): NameBgAnimationOption[] => {
   return NAME_BG_ANIMATIONS.filter(a => isAnimationUnlocked(a.id, userLevel, context).unlocked);
@@ -914,7 +1020,11 @@ export type NameBorderPatternId =
   | 'laser'
   | 'laser-pulse'
   | 'snow-frame'
-  | 'matrix-frame';
+  | 'matrix-frame'
+  | 'inferno'
+  | 'surf'
+  | 'sakura-rain'
+  | 'halloween';
 
 export interface NameBorderPatternOption {
   id: NameBorderPatternId;
@@ -925,13 +1035,122 @@ export interface NameBorderPatternOption {
   cssClass: string;
   minLevel: number;
   requiredLevel: number;
+  requiredQuestId?: string;
   questTitle?: string;
   questMetric?: string;
   target?: number;
 }
 
+const NAME_BORDER_QUEST_META: Record<
+  UnifiedFramePatternId,
+  {
+    minLevel: number;
+    requiredQuestId?: string;
+    questTitle?: string;
+    questMetric?: string;
+    target?: number;
+    description?: string;
+  }
+> = {
+  simple: {
+    minLevel: 3,
+    description: 'Einfacher Balkenrahmen um dein Namenskärtchen in der gewählten Farbe ohne Animation'
+  },
+  'neon-glow': {
+    minLevel: 3,
+    description: 'Sanft pulsierender, leuchtender Box-Shadow und Rahmen in deiner gewählten Farbe'
+  },
+  cyber: {
+    minLevel: 5,
+    questTitle: '5x "Kopfrechner"',
+    questMetric: 'ach_kopfrechner',
+    target: 5,
+    description: 'Doppelter Industrie-Neon-Schlauch an der Unterkante mit Wackelkontakt & Flimmer-Effekt'
+  },
+  wave: {
+    minLevel: 5,
+    questTitle: '5x "Knapp daneben"',
+    questMetric: 'ach_knapp_daneben',
+    target: 5,
+    description: 'Organisch ausschwappende und zurückweichende Welle in deiner gewählten Rahmen-Farbe'
+  },
+  'snow-frame': {
+    minLevel: 5,
+    questTitle: '5x Wiegezwilling',
+    questMetric: 'zwilling',
+    target: 5,
+    description: 'Hängende Eiszapfen & rieselnde Schneeflocken mit frostigem Farb-Glow'
+  },
+  hearts: {
+    minLevel: 5,
+    questTitle: '3x Achievement "67"',
+    questMetric: 'ach_67',
+    target: 3,
+    description: 'Rieselnder Herzchen-Regen in deiner gewählten Rahmen-Farbe um das Namensschild'
+  },
+  flame: {
+    minLevel: 5,
+    questTitle: 'Speedwiegen: 3x Avg < 5g',
+    questMetric: 'speed_avg_sub5',
+    target: 3,
+    description: 'Lodernde, umlaufende Flamme mit Glut-Schweif, Flackern und Funken in deiner gewählten Rahmen-Farbe'
+  },
+  lightning: {
+    minLevel: 5,
+    questTitle: 'Speedwiegen: 3x Zeit < 100s',
+    questMetric: 'speed_time_sub100',
+    target: 3,
+    description: 'Hochenergetischer Lichtbogen & knisternde Blitze entlang der Außenkante'
+  },
+  laser: {
+    minLevel: 5,
+    questTitle: '5x "Scharfschütze"',
+    questMetric: 'ach_scharfschuetze',
+    target: 5,
+    description: 'Präziser Laser-Lichtstrahl kreist als Border-Light exakt auf der Außenkante'
+  },
+  'matrix-frame': {
+    minLevel: 5,
+    questTitle: '5x Achievement Stratege',
+    questMetric: 'stratege',
+    target: 5,
+    description: 'Rieselnder digitaler Matrix-Zahlencode unterhalb des Namensschildes'
+  },
+  inferno: {
+    minLevel: 6,
+    requiredQuestId: 'l6_frame_inferno',
+    questTitle: 'An einem einzigen Tag mehr als 25 XP erhalten',
+    questMetric: 'daily_xp_gt_25',
+    target: 1,
+    description: 'Gewaltiges loderndes Flammenmeer mit aufsteigender Glut rund um den Rahmen'
+  },
+  surf: {
+    minLevel: 6,
+    requiredQuestId: 'l6_frame_surf',
+    questTitle: '3× in Folge Platz 1, 2 oder 3 belegen',
+    questMetric: 'consecutive_top3_3',
+    target: 3,
+    description: 'Heranrollende Meereswelle, die an der Rahmenkante schäumend aufbricht und spritzt'
+  },
+  'sakura-rain': {
+    minLevel: 7,
+    requiredQuestId: 'l7_frame_sakura_rain',
+    questTitle: 'An 14 Tagen einloggen',
+    questMetric: 'unique_login_days',
+    target: 14,
+    description: 'Sanft herabschwebende, wirbelnde Kirschblütenblätter vor zartrosa Rahmenkontur'
+  },
+  halloween: {
+    minLevel: 7,
+    requiredQuestId: 'l7_frame_halloween',
+    questTitle: '3 Spiele zwischen 22–03 Uhr oder im Oktober',
+    questMetric: 'halloween_games',
+    target: 3,
+    description: 'Gruselige Fledermäuse und Spinnen am Faden um eine schaurige Rahmenkontur'
+  }
+};
+
 export const NAME_BORDER_PATTERNS: NameBorderPatternOption[] = [
-  // Level 3 Standard (ohne Quest)
   {
     id: 'none',
     name: 'Kein Rahmen',
@@ -942,132 +1161,23 @@ export const NAME_BORDER_PATTERNS: NameBorderPatternOption[] = [
     minLevel: 3,
     requiredLevel: 3
   },
-  {
-    id: 'simple',
-    name: 'Einfacher Rahmen',
-    label: 'Einfacher Rahmen',
-    icon: '🔲',
-    description: 'Einfacher Balkenrahmen um dein Namenskärtchen in der gewählten Farbe ohne Animation',
-    cssClass: 'name-frame-simple-border',
-    minLevel: 3,
-    requiredLevel: 3
-  },
-  {
-    id: 'neon-glow',
-    name: 'Pulsierender Neon-Glow',
-    label: 'Pulsierender Neon-Glow',
-    icon: '✨',
-    description: 'Sanft pulsierender, leuchtender Box-Shadow und Rahmen in deiner gewählten Farbe',
-    cssClass: 'name-frame-neon-glow',
-    minLevel: 3,
-    requiredLevel: 3
-  },
-
-  // Level 5 Quest-Rahmen
-  {
-    id: 'hearts',
-    name: 'Herzchen-Regen',
-    label: 'Herzchen-Regen',
-    icon: '💖',
-    description: 'Rieselnder Herzchen-Regen in deiner gewählten Rahmen-Farbe um das Namensschild',
-    cssClass: 'name-frame-hearts',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: '3x Achievement "67"',
-    questMetric: 'ach_67',
-    target: 3
-  },
-  {
-    id: 'flame',
-    name: 'Wandernde Flamme',
-    label: 'Wandernde Flamme',
-    icon: '🔥',
-    description: 'Wandernder Glutpunkt mit dynamischer Funkenspur in deiner gewählten Rahmen-Farbe',
-    cssClass: 'name-frame-flame',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: 'Speedwiegen: 3x Avg < 5g',
-    questMetric: 'speed_avg_sub5',
-    target: 3
-  },
-  {
-    id: 'lightning',
-    name: 'Elektrischer Blitz',
-    label: 'Elektrischer Blitz',
-    icon: '⚡',
-    description: 'Hochenergetischer Zickzack-Blitz mit knisternder Funken- und Lichtbogenspur um die Kanten',
-    cssClass: 'name-frame-lightning',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: 'Speedwiegen: 3x Zeit < 100s',
-    questMetric: 'speed_time_sub100',
-    target: 3
-  },
-  {
-    id: 'wave',
-    name: 'Schwapp-Welle',
-    label: 'Schwapp-Welle',
-    icon: '🌊',
-    description: 'Organisch ausschwappende und zurückweichende Welle in deiner gewählten Rahmen-Farbe',
-    cssClass: 'name-frame-wave',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: '5x "Knapp daneben"',
-    questMetric: 'ach_knapp_daneben',
-    target: 5
-  },
-  {
-    id: 'cyber',
-    name: 'Industrie-Neonrahmen (Flimmern)',
-    label: 'Industrie-Neonrahmen (Flimmern)',
-    icon: '⚡',
-    description: 'Doppelter Industrie-Neon-Schlauch an der Unterkante mit Wackelkontakt & Flimmer-Effekt',
-    cssClass: 'name-frame-double-border',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: '5x "Kopfrechner"',
-    questMetric: 'ach_kopfrechner',
-    target: 5
-  },
-  {
-    id: 'laser',
-    name: 'Laufender Laser-Rahmen',
-    label: 'Laufender Laser-Rahmen',
-    icon: '🎯',
-    description: 'Präziser Laser-Lichtstrahl kreist als Border-Light exakt auf der Außenkante',
-    cssClass: 'name-frame-laser-pulse',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: '5x "Scharfschütze"',
-    questMetric: 'ach_scharfschuetze',
-    target: 5
-  },
-  {
-    id: 'snow-frame',
-    name: 'Eiszapfen / Schnee',
-    label: 'Eiszapfen / Schnee',
-    icon: '❄️',
-    description: 'Hängende Eiszapfen & rieselnde Schneeflocken mit frostigem Farb-Glow',
-    cssClass: 'name-frame-snow',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: '5x Wiegezwilling',
-    questMetric: 'zwilling',
-    target: 5
-  },
-  {
-    id: 'matrix-frame',
-    name: 'Matrix-Code-Rahmen',
-    label: 'Matrix-Code-Rahmen',
-    icon: '💻',
-    description: 'Rieselnder digitaler Matrix-Zahlencode unterhalb des Namensschildes',
-    cssClass: 'name-frame-matrix',
-    minLevel: 5,
-    requiredLevel: 5,
-    questTitle: '5x Achievement Stratege',
-    questMetric: 'stratege',
-    target: 5
-  }
+  ...FRAME_STYLES.map((styleMeta) => {
+    const qMeta = NAME_BORDER_QUEST_META[styleMeta.id];
+    return {
+      id: styleMeta.id as NameBorderPatternId,
+      name: styleMeta.label,
+      label: styleMeta.label,
+      icon: styleMeta.icon,
+      description: qMeta.description || styleMeta.description,
+      cssClass: styleMeta.rectCssClass,
+      minLevel: qMeta.minLevel,
+      requiredLevel: qMeta.minLevel,
+      requiredQuestId: qMeta.requiredQuestId,
+      questTitle: qMeta.questTitle,
+      questMetric: qMeta.questMetric,
+      target: qMeta.target
+    };
+  })
 ];
 
 export interface NameBorderColorOption {
@@ -1289,7 +1399,17 @@ const PATTERN_ALIAS_MAP: Record<string, NameBorderPatternId> = {
   'snow-frame': 'snow-frame',
   schnee: 'snow-frame',
   matrix: 'matrix-frame',
-  'matrix-frame': 'matrix-frame'
+  'matrix-frame': 'matrix-frame',
+  inferno: 'inferno',
+  hellfire: 'inferno',
+  surf: 'surf',
+  brandung: 'surf',
+  'sakura-rain': 'sakura-rain',
+  sakura: 'sakura-rain',
+  kirschbluetenregen: 'sakura-rain',
+  'kirschblütenregen': 'sakura-rain',
+  halloween: 'halloween',
+  spook: 'halloween'
 };
 
 export const hexToRgbString = (hex?: string | null, fallback = '59, 130, 246'): string => {
@@ -1336,9 +1456,10 @@ export const parseNameBorder = (raw?: string | null): ParsedNameBorder => {
 
   if (clean.includes(':')) {
     const [pPart, cPart] = clean.split(':');
-    const mappedPattern = PATTERN_ALIAS_MAP[pPart] || pPart;
+    const normalizedId = normalizeFrameStyleId(pPart);
+    const mappedPattern = PATTERN_ALIAS_MAP[pPart] || resolveUnifiedFramePatternId(pPart) || normalizedId;
     const patternMatch = NAME_BORDER_PATTERNS.find(p => p.id === mappedPattern);
-    resolvedPattern = patternMatch ? patternMatch.id : 'simple';
+    resolvedPattern = patternMatch ? patternMatch.id : 'none';
     
     if (cPart === 'none' || cPart === 'transparent' || cPart === 'keine') {
       resolvedColorId = 'none';
@@ -1374,12 +1495,11 @@ export const parseNameBorder = (raw?: string | null): ParsedNameBorder => {
       explicitHex = SWATCH_BORDER_MAP[clean].hex;
       explicitLabel = SWATCH_BORDER_MAP[clean].label;
     } else {
-      const mappedPattern = PATTERN_ALIAS_MAP[clean] || clean;
+      const normalizedId = normalizeFrameStyleId(clean);
+      const mappedPattern = PATTERN_ALIAS_MAP[clean] || resolveUnifiedFramePatternId(clean) || normalizedId;
       const patternMatch = NAME_BORDER_PATTERNS.find(p => p.id === mappedPattern);
-      if (patternMatch) {
-        resolvedPattern = patternMatch.id;
-        resolvedColorId = 'none';
-      }
+      resolvedPattern = patternMatch ? patternMatch.id : 'none';
+      resolvedColorId = 'none';
     }
   }
 

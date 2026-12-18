@@ -3,7 +3,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../supabaseClient';
 import { BRAND_COLOR, matchesGameMode, normalizeGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS } from '../constants';
 import AchievementBadge from './AchievementBadge';
-import { getUnlockedTitles, PLAYER_TITLES, extractProfileStats } from '../constants/titlesConfig';
+import { getUnlockedTitles, getAllCatalogTitles, PLAYER_TITLES, extractProfileStats } from '../constants/titlesConfig';
+import { isTestRoleUser } from '../utils/roleUtils';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import { calculateLevelFromXp } from '../utils/levelSystem';
@@ -36,10 +37,11 @@ import {
   getColumnThemeClass,
   getRowThemeClass
 } from '../constants/cosmeticsConfig';
+import { sanitizeSerializedFrame } from '../constants/frameStylesConfig';
 import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerAvatar } from './PlayerAvatar';
 import { QuestList, QuestProgress } from './QuestList';
-import { getQuestEventTimestampMs } from '../utils/questEvaluator';
+import { getQuestEventTimestampMs, recordQuestStat } from '../utils/questEvaluator';
 import { formatAchievementDate, groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
 import { Friend, PendingFriendRequest } from '../../types';
 import { playButtonSound } from './FriendsModal';
@@ -62,6 +64,7 @@ interface ProfileModalProps {
   isGuest?: boolean;
   darkMode: boolean;
   isAdmin: boolean;
+  isTestUser?: boolean;
   profileTab: 'profil' | 'rekorde' | 'wiegschaften' | 'freunde' | 'einstellungen';
   setProfileTab: (tab: 'profil' | 'rekorde' | 'wiegschaften' | 'freunde' | 'einstellungen') => void;
   profileUsername: string;
@@ -124,6 +127,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   isGuest = false,
   darkMode,
   isAdmin,
+  isTestUser = false,
   profileTab,
   setProfileTab,
   profileUsername,
@@ -530,10 +534,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     const frame = supabaseUser?.user_metadata?.avatar_frame || (profileStats as any)?.avatar_frame;
     if (frame) {
-      setSelectedAvatarFrame(frame);
+      setSelectedAvatarFrame(sanitizeSerializedFrame(frame));
     } else if (supabaseUser?.id) {
       const stored = localStorage.getItem(`bundeswiega_user_avatar_frame_${supabaseUser.id}`);
-      if (stored) setSelectedAvatarFrame(stored);
+      if (stored) setSelectedAvatarFrame(sanitizeSerializedFrame(stored));
     }
 
     const colTheme = supabaseUser?.user_metadata?.ingame_column_theme || (profileStats as any)?.ingame_column_theme;
@@ -665,9 +669,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         // ignore
       }
 
-      // 4. Backend API aufrufen
+      // 4. Quest-Metrik "Erster Schliff" (l5_av_simple) client- & serverseitig aktualisieren
+      const isCustomizedBg =
+        (newColorId !== 'none' || newAnimationId !== 'none') &&
+        serialized !== 'none' &&
+        serialized !== 'none:none';
+      if (isCustomizedBg) {
+        recordQuestStat(userId, 'name_bg_customized_count', 1);
+      }
+
+      // 5. Backend API aufrufen
       try {
-        await fetch('/api/users/update-name-bg', {
+        const bgRes = await fetch('/api/users/update-name-bg', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -677,12 +690,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             bg_animation: newAnimationId
           })
         });
+        if (bgRes.ok) {
+          const bgJson = await bgRes.json();
+          if (Array.isArray(bgJson?.questProgress) && bgJson.questProgress.length > 0) {
+            setQuestProgresses(bgJson.questProgress);
+          }
+        }
       } catch {
         // ignore
       }
 
       const opt = getNameTagOption(serialized);
       setNameBgMessage(`✅ Namenshintergrund "${opt.label}" erfolgreich gespeichert!`);
+      if (isCustomizedBg) {
+        window.dispatchEvent(new Event('questProgressUpdated'));
+      }
       if (refreshUserData) await refreshUserData();
     } catch (e: any) {
       console.error('Fehler beim Aktualisieren des Namenshintergrunds:', e);
@@ -731,11 +753,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
       // 4. Backend API aufrufen
       try {
-        await fetch('/api/users/update-name-glow', {
+        const glowRes = await fetch('/api/users/update-name-glow', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId, name_glow: newGlow })
         });
+        if (glowRes.ok) {
+          const glowJson = await glowRes.json();
+          if (Array.isArray(glowJson?.questProgress) && glowJson.questProgress.length > 0) {
+            setQuestProgresses(glowJson.questProgress);
+          }
+        }
       } catch {
         // ignore
       }
@@ -746,6 +774,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           ? '✅ Namensschild-Rahmen ausgeschaltet!'
           : `✅ Namensschild-Rahmen "${opt.label}" erfolgreich gespeichert!`
       );
+      window.dispatchEvent(new Event('questProgressUpdated'));
       if (refreshUserData) await refreshUserData();
     } catch (e: any) {
       console.error('Fehler beim Aktualisieren des Namensschild-Rahmens:', e);
@@ -787,15 +816,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
       // 4. Backend API
       try {
-        await fetch('/api/users/update-cosmetics', {
+        const cosRes = await fetch('/api/users/update-cosmetics', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId, avatar_frame: newFrame })
         });
+        if (cosRes.ok) {
+          const cosJson = await cosRes.json();
+          if (Array.isArray(cosJson?.questProgress) && cosJson.questProgress.length > 0) {
+            setQuestProgresses(cosJson.questProgress);
+          }
+        }
       } catch {}
 
       const opt = getAvatarFrameOption(newFrame);
       setAvatarFrameMessage(newFrame === 'none' ? '✅ Avatar-Rahmen zurückgesetzt (Kein Rahmen).' : `✅ Avatar-Rahmen "${opt.label}" aktiviert!`);
+      window.dispatchEvent(new Event('questProgressUpdated'));
       if (refreshUserData) await refreshUserData();
     } catch (e: any) {
       console.error('Fehler beim Aktualisieren des Avatar-Rahmens:', e);
@@ -1355,36 +1391,41 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <>
-      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-xs animate-in fade-in" />
+      <div aria-hidden="true" className="fixed inset-0 z-[40] bg-black/70 backdrop-blur-sm animate-in fade-in" />
       <div className="fixed inset-0 z-[700] flex items-center justify-center p-3 md:p-6 animate-in fade-in">
         <div
-          className={`rounded-3xl max-w-3xl w-full shadow-2xl flex flex-col max-h-[92dvh] border-2 ${
+          className={`bw-modal-surface rounded-3xl max-w-3xl w-full shadow-2xl flex flex-col max-h-[92dvh] border-2 ${
             darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-gray-900'
           }`}
         >
           {/* Header */}
-          <div className="flex items-center justify-between p-5 md:p-6 pb-4 border-b border-gray-500/20 flex-shrink-0">
-            <div className="flex items-center space-x-3">
-              <PlayerAvatar
-                url={currentAvatarUrl}
-                name={supabaseUser?.user_metadata?.username || 'Avatar'}
-                avatar_frame={selectedAvatarFrame}
-                className="w-10 h-10 border-2 shadow-sm"
-                style={{ borderColor: BRAND_COLOR }}
-              />
-              <div>
-                <h3 className="text-lg md:text-xl font-black flex items-center space-x-2 flex-wrap gap-y-1">
+          <div className="flex items-start sm:items-center justify-between gap-3 p-5 md:p-6 pt-8 md:pt-8 pb-4 border-b border-gray-500/20 flex-shrink-0">
+            <div className="flex items-center gap-4 min-w-0 flex-1">
+              <div className="shrink-0 py-1 px-0.5">
+                <PlayerAvatar
+                  url={currentAvatarUrl}
+                  name={supabaseUser?.user_metadata?.username || 'Avatar'}
+                  avatar_frame={selectedAvatarFrame}
+                  className="w-11 h-11 border-2 shadow-sm"
+                  style={{ borderColor: BRAND_COLOR }}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-lg md:text-xl font-black flex items-center flex-wrap gap-2 pt-2.5">
                   <PlayerNameTag
                     name={supabaseUser?.user_metadata?.username || supabaseUser?.email || 'Mein Profil'}
                     colorKey={selectedNameBgColor}
                     glowKey={selectedNameGlow}
-                    className="px-2.5 py-0.5"
+                    className="px-2.5 py-0.5 max-w-full"
                   />
                   {selectedTitle && <PlayerTitleBadge title={selectedTitle} size="md" />}
                   <PlayerLevelBadge level={extractProfileStats(profileStats).level} isGuest={isGuest || !supabaseUser?.id} size="sm" />
-                  {isAdmin && <span className="text-yellow-400 text-xs px-2 py-0.5 rounded-full bg-yellow-400/10 border border-yellow-400/30">👑 Admin</span>}
+                  {isAdmin && <span className={`text-xs px-2 py-0.5 rounded-full border ${darkMode ? 'text-yellow-400 bg-yellow-400/10 border-yellow-400/30' : 'text-amber-700 bg-amber-50 border-amber-300'}`}>👑 Admin</span>}
+                  {(!isGuest && !!supabaseUser?.id && (isTestUser || isTestRoleUser(supabaseUser) || isTestRoleUser(profileStats))) && (
+                    <span className={`text-xs px-2 py-0.5 rounded-full border ${darkMode ? 'text-cyan-400 bg-cyan-500/10 border-cyan-400/30' : 'text-cyan-700 bg-cyan-50 border-cyan-300'}`}>🧪 Test-Vollzugriff</span>
+                  )}
                 </h3>
-                <p className="text-xs opacity-60">{supabaseUser?.email}</p>
+                <p className="text-xs opacity-60 truncate mt-0.5">{supabaseUser?.email}</p>
               </div>
             </div>
             <button
@@ -1392,17 +1433,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 playButtonSound();
                 setShowProfileModal(false);
               }}
-              className="w-8 h-8 rounded-full flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer text-lg"
+              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer text-lg"
             >
               ✕
             </button>
           </div>
 
           {/* Tabs Navigation */}
-          <div className={`w-full border-b flex-shrink-0 px-2 py-2.5 sm:px-4 sm:py-3 ${
+          <div className={`w-full border-b flex-shrink-0 px-2 py-2 sm:px-4 sm:py-2.5 ${
             darkMode ? 'bg-slate-900 border-slate-800' : 'bg-gray-50/80 border-gray-200'
           }`}>
-            <div className="flex items-center justify-around md:justify-start gap-1 md:gap-3 overflow-x-auto no-scrollbar">
+            <div className="flex items-center justify-between md:justify-start gap-1 md:gap-2.5 overflow-x-auto no-scrollbar py-1 px-0.5">
               {[
                 { key: 'profil' as const, icon: '👤', label: 'Mein Profil', count: undefined, badge: false },
                 { key: 'rekorde' as const, icon: '🎮', label: 'Meine Spiele', count: myGameData.length, badge: false },
@@ -1555,7 +1596,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                 {/* Aktiver Spielertitel */}
                 {(() => {
-                  const unlockedTitles = getUnlockedTitles(profileStats);
+                  const isUserGuest = isGuest || !supabaseUser?.id;
+                  const effectiveIsTestUser = !isUserGuest && Boolean(
+                    isTestUser || isTestRoleUser(supabaseUser) || isTestRoleUser(profileStats)
+                  );
+                  const allCatalogTitles = getAllCatalogTitles();
+                  const unlockedTitles = getUnlockedTitles(profileStats, { isTestUser: effectiveIsTestUser });
                   return (
                     <div className={`p-4 md:p-5 rounded-2xl border ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-gray-50 border-gray-200'} space-y-3`}>
                       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1569,7 +1615,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       </div>
 
                       <p className="text-xs opacity-70">
-                        Wähle deinen angezeigten Titel. Noch nicht freigeschaltete Titel werden erst sichtbar, wenn du die jeweiligen Spielziele erreicht hast:
+                        {effectiveIsTestUser
+                          ? '🧪 Test-Vollzugriff aktiv: Alle Spielertitel sind sofort auswählbar und ausrüstbar:'
+                          : 'Wähle deinen angezeigten Titel. Noch nicht freigeschaltete Titel werden erst sichtbar, wenn du die jeweiligen Spielziele erreicht hast:'}
                       </p>
 
                       <div className="space-y-2">
@@ -1591,7 +1639,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                         <div className="flex items-center justify-between text-[11px] opacity-60 px-1 pt-1 flex-wrap gap-1">
                           <span>
-                            Freigeschaltet: <strong className="text-emerald-500">{unlockedTitles.length}</strong> von {PLAYER_TITLES.length} Titeln
+                            Freigeschaltet: <strong className="text-emerald-500">{unlockedTitles.length}</strong> von {allCatalogTitles.length || PLAYER_TITLES.length} Titeln
                           </span>
                           <span>{titleLoading ? 'Speichere Titel...' : (selectedTitle ? 'Wird in Ranglisten & Profil angezeigt' : 'Kein Titel aktiv')}</span>
                         </div>
@@ -1606,14 +1654,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   );
                 })()}
 
-                {/* Sektion: Design & Anpassen (Namenshintergrund-System) - erst ab Level 2 und nicht für Gäste */}
+                {/* Sektion: Design & Anpassen (Namenshintergrund-System) - erst ab Level 2 oder Test-Vollzugriff, nicht für Gäste */}
                 {(() => {
                   const stats = extractProfileStats(profileStats);
                   const levelInfo = calculateLevelFromXp(stats.xp);
-                  const isUnlocked = levelInfo.level >= 2;
                   const isUserGuest = isGuest || !supabaseUser?.id;
+                  const effectiveIsTestUser = !isUserGuest && Boolean(
+                    isTestUser || isTestRoleUser(supabaseUser) || isTestRoleUser(profileStats)
+                  );
+                  const isUnlocked = levelInfo.level >= 2 || effectiveIsTestUser;
 
-                  // Wenn der Nutzer auf Level 1 ist ODER ein Gast-Spieler ist:
+                  // Wenn der Nutzer auf Level 1 (ohne Test-Rolle) ist ODER ein Gast-Spieler ist:
                   // Blende den gesamten Block (inkl. Vorschau, Buttons und Banner) VOLLSTÄNDIG aus.
                   if (!isUnlocked || isUserGuest) {
                     return null;
@@ -1632,6 +1683,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   const userUnlockedPatterns: string[] = (() => {
                     try {
                       const s = localStorage.getItem(`bundeswiega_user_unlocked_patterns_${effectiveUserId || supabaseUser?.id}`);
+                      return s ? JSON.parse(s) : [];
+                    } catch {
+                      return [];
+                    }
+                  })();
+
+                  const userUnlockedAvatarFrames: string[] = (() => {
+                    try {
+                      const s = localStorage.getItem(`bundeswiega_user_unlocked_avatar_frames_${effectiveUserId || supabaseUser?.id}`);
                       return s ? JSON.parse(s) : [];
                     } catch {
                       return [];
@@ -1699,15 +1759,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     completedQuestIds.push('l4_orange_poker_face');
                   }
 
-                  const unlockedAvatarFrames = getUnlockedAvatarFrames(levelInfo.level);
-                  const unlockedColumnThemes = getUnlockedColumnThemes(levelInfo.level);
-                  const unlockedRowThemes = getUnlockedRowThemes(levelInfo.level);
+                  const unlockedColumnThemes = getUnlockedColumnThemes(levelInfo.level, effectiveIsTestUser);
+                  const unlockedRowThemes = getUnlockedRowThemes(levelInfo.level, effectiveIsTestUser);
 
-                  const showAvatarFrames = hasUnlockedAnyAvatarFrame(levelInfo.level);
-                  const showColumnThemes = hasUnlockedAnyColumnTheme(levelInfo.level);
-                  const showRowThemes = hasUnlockedAnyRowTheme(levelInfo.level);
-                  const showNameBgs = hasUnlockedAnyNameBg(levelInfo.level);
-                  const showNameGlow = levelInfo.level >= 3;
+                  const showAvatarFrames = hasUnlockedAnyAvatarFrame(levelInfo.level, effectiveIsTestUser);
+                  const showColumnThemes = hasUnlockedAnyColumnTheme(levelInfo.level, effectiveIsTestUser);
+                  const showRowThemes = hasUnlockedAnyRowTheme(levelInfo.level, effectiveIsTestUser);
+                  const showNameBgs = hasUnlockedAnyNameBg(levelInfo.level, effectiveIsTestUser);
+                  const showNameGlow = levelInfo.level >= 3 || effectiveIsTestUser;
 
                   return (
                     <div className={`p-4 md:p-5 rounded-2xl border ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-gray-50 border-gray-200'} ${isDesignExpanded ? 'space-y-4' : ''}`}>
@@ -1727,7 +1786,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 Designs & Kosmetik
                               </h4>
                               <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
-                                Freigeschaltet (Level {levelInfo.level})
+                                {effectiveIsTestUser ? '🧪 Test-Vollzugriff (Alle frei)' : `Freigeschaltet (Level ${levelInfo.level})`}
                               </span>
                             </div>
                             <p className="text-xs opacity-60">
@@ -1749,7 +1808,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                       {isDesignExpanded && (
                       <div className={`space-y-4 pt-4 border-t animate-in fade-in duration-200 ${darkMode ? 'border-slate-700/60' : 'border-gray-200'}`}>
-                        {/* Kategorie 1: Namenshintergrund (ab Level 2 sichtbar) - Entkoppeltes Farb- & Animationssystem */}
+                        {/* Kategorie 1: Namenshintergrund (ab Level 2 oder Test-Vollzugriff sichtbar) - Entkoppeltes Farb- & Animationssystem */}
                         {showNameBgs && (
                           <div className="space-y-2 p-3.5 rounded-xl border border-teal-500/20 bg-teal-500/5">
                             <div className="flex items-center justify-between flex-wrap gap-1">
@@ -1767,6 +1826,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                               currentValue={selectedNameBgColor}
                               userLevel={levelInfo.level}
                               userId={effectiveUserId || supabaseUser?.id}
+                              isTestUser={effectiveIsTestUser}
                               unlockedContext={{
                                 completedQuestIds,
                                 achievementsCount: totalAchievementsCount,
@@ -1777,7 +1837,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 questProgresses,
                                 myGameData,
                                 myAchievementsData,
-                                userId: effectiveUserId || supabaseUser?.id
+                                userId: effectiveUserId || supabaseUser?.id,
+                                isTestUser: effectiveIsTestUser
                               }}
                               playerName={profileUsername || supabaseUser?.user_metadata?.username || supabaseUser?.user_metadata?.display_name || 'Dein Name'}
                               activeGlow={selectedNameGlow}
@@ -1789,16 +1850,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </div>
                         )}
 
-                        {/* Kategorie 2: Namensschild-Rahmen & Leuchteffekte (ab Level 3 sichtbar) */}
+                        {/* Kategorie 2: Namensschild-Rahmen & Leuchteffekte (ab Level 3 oder Test-Vollzugriff sichtbar) */}
                         {showNameGlow && (
                           <div className="space-y-2 p-3.5 rounded-xl border border-purple-500/30 bg-purple-500/5 animate-in fade-in">
                             <div className="flex items-center justify-between flex-wrap gap-1">
-                              <label className="block text-xs font-black uppercase tracking-wider text-purple-400 flex items-center space-x-1.5">
+                              <label className={`block text-xs font-black uppercase tracking-wider flex items-center space-x-1.5 ${darkMode ? 'text-purple-400' : 'text-purple-700'}`}>
                                 <i className="fas fa-sparkles"></i>
-                                <span>✨ Namensschild-Rahmen & Effekte konfigurieren:</span>
+                                <span>✨ Namensschild-Rahmen &amp; Effekte konfigurieren:</span>
                               </label>
-                              <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/40">
-                                Ab Level 3 freigeschaltet
+                              <span className={`text-[9px] uppercase font-black px-2 py-0.5 rounded-full border ${
+                                darkMode
+                                  ? 'bg-purple-500/20 text-purple-400 border-purple-500/40'
+                                  : 'bg-purple-100 text-purple-700 border-purple-300'
+                              }`}>
+                                {effectiveIsTestUser && levelInfo.level < 3 ? '🧪 Test-Vollzugriff' : 'Ab Level 3 freigeschaltet'}
                               </span>
                             </div>
 
@@ -1806,6 +1871,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                               currentValue={selectedNameGlow}
                               userLevel={levelInfo.level}
                               userId={effectiveUserId || supabaseUser?.id}
+                              isTestUser={effectiveIsTestUser}
                               unlockedContext={{
                                 completedQuestIds,
                                 achievementsCount: totalAchievementsCount,
@@ -1813,7 +1879,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 unlockedColors: userUnlockedColors,
                                 questProgresses,
                                 myGameData,
-                                myAchievementsData
+                                myAchievementsData,
+                                isTestUser: effectiveIsTestUser
                               }}
                               playerName={profileUsername || supabaseUser?.user_metadata?.username || supabaseUser?.user_metadata?.display_name || 'Dein Name'}
                               activeBg={selectedNameBgColor}
@@ -1827,26 +1894,38 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </div>
                         )}
 
-                        {/* Kategorie 3: Avatar-Rahmen (ERST ab Level 5 sichtbar!) */}
+                        {/* Kategorie 3: Profilbild-Rahmen / Avatar-Rahmen (ab Level 5 oder Test-Vollzugriff sichtbar) */}
                         {showAvatarFrames && (
                           <div className="space-y-3 p-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 animate-in fade-in">
                             <div className="flex items-center justify-between flex-wrap gap-1">
                               <label className="block text-xs font-black uppercase tracking-wider text-amber-500 dark:text-amber-400 flex items-center space-x-1.5">
                                 <i className="fas fa-circle-notch"></i>
-                                <span>🪵 Avatar-Rahmen:</span>
+                                <span>🖼️ Profilbild-Rahmen (Avatar):</span>
                               </label>
                               <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 dark:text-amber-400 border border-amber-500/40">
-                                Ab Level 5 freigeschaltet
+                                {effectiveIsTestUser && levelInfo.level < 5 ? '🧪 Test-Vollzugriff' : 'Ab Level 5 freigeschaltet'}
                               </span>
                             </div>
 
                             <p className="text-[11px] opacity-70">
-                              Wähle ein Rahmenmuster und passe die Leuchtfarbe über die Farbfelder unabhängig an:
+                              Wähle ein Rahmenmuster (Level 5–20 & Quests) und passe die Rahmen-Farbe über die Swatches für alle Profilbild-Rahmen frei an:
                             </p>
 
                             <AvatarFrameSelector
                               currentValue={selectedAvatarFrame}
-                              userLevel={extractProfileStats(profileStats).level}
+                              userLevel={levelInfo.level}
+                              userId={effectiveUserId || supabaseUser?.id}
+                              isTestUser={effectiveIsTestUser}
+                              unlockedContext={{
+                                completedQuestIds,
+                                questProgresses,
+                                unlockedAvatarFrames: userUnlockedAvatarFrames,
+                                role: profileStats?.role || supabaseUser?.user_metadata?.role,
+                                user_metadata: supabaseUser?.user_metadata,
+                                is_guest: isUserGuest,
+                                isGuest: isUserGuest,
+                                isTestUser: effectiveIsTestUser
+                              }}
                               avatarUrl={currentAvatarUrl}
                               playerName={profileUsername || supabaseUser?.user_metadata?.username || 'Spieler'}
                               disabled={avatarFrameLoading}
@@ -1859,7 +1938,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </div>
                         )}
 
-                        {/* Kategorie 4: Spielspalten-Design (ERST ab Level 5 sichtbar!) */}
+                        {/* Kategorie 4: Spielspalten-Design (ab Level 5 oder Test-Vollzugriff sichtbar) */}
                         {showColumnThemes && (
                           <div className="space-y-2 p-3.5 rounded-xl border border-blue-500/30 bg-blue-500/5 animate-in fade-in">
                             <div className="flex items-center justify-between flex-wrap gap-1">
@@ -1868,7 +1947,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 <span>🏛️ Spielspalten-Design:</span>
                               </label>
                               <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-500 dark:text-blue-400 border border-blue-500/40">
-                                Ab Level 5 freigeschaltet
+                                {effectiveIsTestUser && levelInfo.level < 5 ? '🧪 Test-Vollzugriff' : 'Ab Level 5 freigeschaltet'}
                               </span>
                             </div>
 
@@ -1907,7 +1986,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </div>
                         )}
 
-                        {/* Kategorie 5: Ranglisten-Design (ERST ab Level 7 sichtbar!) */}
+                        {/* Kategorie 5: Ranglisten-Design (ab Level 7 oder Test-Vollzugriff sichtbar) */}
                         {showRowThemes && (
                           <div className="space-y-2 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 animate-in fade-in">
                             <div className="flex items-center justify-between flex-wrap gap-1">
@@ -1916,7 +1995,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 <span>📊 Ranglisten-Design:</span>
                               </label>
                               <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 border border-emerald-500/40">
-                                Ab Level 7 freigeschaltet
+                                {effectiveIsTestUser && levelInfo.level < 7 ? '🧪 Test-Vollzugriff' : 'Ab Level 7 freigeschaltet'}
                               </span>
                             </div>
 
@@ -1956,7 +2035,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         )}
 
                         {/* Live-Vorschau aller aktiven Designs */}
-                        <div className={`p-4 rounded-xl border space-y-3 ${
+                        <div className={`p-4 rounded-xl border space-y-4 ${
                           darkMode ? 'bg-slate-900/80 border-slate-700' : 'bg-white border-gray-200'
                         }`}>
                           <div className="flex items-center justify-between">
@@ -1967,15 +2046,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </div>
 
                           {/* Avatar + NameTag + Title */}
-                          <div className="flex items-center space-x-3 p-2.5 rounded-xl bg-black/5 dark:bg-white/5 flex-wrap gap-2">
-                            <PlayerAvatar
-                              url={currentAvatarUrl}
-                              avatar_frame={selectedAvatarFrame}
-                              name={currentName}
-                              className="w-10 h-10 border-2 shadow-md flex-shrink-0"
-                              style={{ borderColor: BRAND_COLOR }}
-                            />
-                            <div className="flex items-center space-x-2 flex-wrap gap-1">
+                          <div className="flex flex-col sm:flex-row items-center gap-4 pt-8 pb-6 px-5 rounded-xl bg-black/5 dark:bg-white/5 overflow-visible">
+                            <div className="py-2 px-3 shrink-0 overflow-visible">
+                              <PlayerAvatar
+                                url={currentAvatarUrl}
+                                avatar_frame={selectedAvatarFrame}
+                                name={currentName}
+                                className="w-12 h-12 border-2 shadow-md flex-shrink-0"
+                                style={{ borderColor: BRAND_COLOR }}
+                              />
+                            </div>
+                            <div className="flex items-center justify-center sm:justify-start flex-wrap gap-3 pt-1 overflow-visible">
                               <PlayerNameTag
                                 name={currentName}
                                 colorKey={selectedNameBgColor}
@@ -2071,11 +2152,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   );
                 })()}
 
-{/* 🎯 Level Aufgaben & Quests */}
+                {/* 🎯 Level Aufgaben & Quests */}
                 {(() => {
                   const stats = extractProfileStats(profileStats);
                   const currentXp = stats.xp;
                   const levelInfo = calculateLevelFromXp(currentXp);
+                  const isUserGuest = isGuest || !supabaseUser?.id;
+                  const effectiveIsTestUser = !isUserGuest && Boolean(
+                    isTestUser || isTestRoleUser(supabaseUser) || isTestRoleUser(profileStats)
+                  );
                   return (
                     <QuestList
                       userId={effectiveUserId}
@@ -2084,6 +2169,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       loading={loadingQuests}
                       onQuestUpdated={loadQuestProgress}
                       darkMode={darkMode}
+                      isTestUser={effectiveIsTestUser}
                     />
                   );
                 })()}
@@ -2096,7 +2182,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {/* Info-Banner zu Gast-Spielen & Kontaktformular */}
                 <div
                   id="my-games-info-banner"
-                  className={`p-4 rounded-2xl border flex items-start sm:items-center space-x-3.5 shadow-xs ${
+                  className={`p-4 rounded-2xl border flex items-start sm:items-center space-x-3.5 shadow-sm ${
                     darkMode
                       ? 'bg-slate-800/80 border-slate-700/80 text-slate-100'
                       : 'bg-gradient-to-r from-teal-50 to-white border-teal-200/80 text-teal-950'
@@ -2139,7 +2225,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                   {/* Schieberegler an der rechten oberen Ecke (500ml vs 0,33L) */}
                   {(activeCategory === 'standard' || activeCategory === 'speed') && (
-                    <div id="records-volume-toggle-container" className="flex items-center self-end sm:self-auto gap-2 bg-black/5 dark:bg-white/5 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-xs">
+                    <div id="records-volume-toggle-container" className="flex items-center self-end sm:self-auto gap-2 bg-black/5 dark:bg-white/5 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-sm">
                       <button
                         type="button"
                         id="records-volume-btn-500ml"
@@ -2601,6 +2687,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 darkMode={darkMode}
                 username={profileUsername || supabaseUser?.user_metadata?.username}
                 onRefreshProfile={refreshUserData}
+                isTestUser={!(isGuest || !supabaseUser?.id) && Boolean(isTestUser || isTestRoleUser(supabaseUser) || isTestRoleUser(profileStats))}
               />
             )}
 
@@ -2613,7 +2700,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <i className="fas fa-user-plus text-[#238183]"></i>
                     <span>Freund hinzufügen</span>
                   </h4>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={friendSearchQuery}
@@ -2624,13 +2711,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         }
                       }}
                       placeholder="Benutzername oder E-Mail"
-                      className={`flex-1 p-3 rounded-xl border-2 font-bold text-sm ${darkMode ? 'border-white/20 bg-slate-900 text-white' : 'border-black/20 bg-white text-black'}`}
+                      className={`flex-1 min-w-0 w-full p-3 rounded-xl border-2 font-bold text-sm ${darkMode ? 'border-white/20 bg-slate-900 text-white' : 'border-black/20 bg-white text-black'}`}
                     />
                     <button
                       type="button"
                       onClick={onSendFriendRequest}
                       disabled={isFriendSearching || !friendSearchQuery.trim()}
-                      className="px-5 py-3 rounded-xl text-white font-black text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-50"
+                      className="px-5 py-3 rounded-xl text-white font-black text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-50 shrink-0 whitespace-nowrap"
                       style={{ backgroundColor: BRAND_COLOR }}
                     >
                       {isFriendSearching ? 'Sende...' : 'Anfrage Senden'}
@@ -2751,19 +2838,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <i className="fas fa-id-card text-[#238183]"></i>
                     <span>Benutzername ändern</span>
                   </h4>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={profileUsername}
                       onChange={e => setProfileUsername(e.target.value)}
                       placeholder="Dein neuer Benutzername"
-                      className={`flex-1 p-3 rounded-xl border-2 font-bold text-sm ${darkMode ? 'border-white/20 bg-slate-900 text-white' : 'border-black/20 bg-white text-black'}`}
+                      className={`flex-1 min-w-0 w-full p-3 rounded-xl border-2 font-bold text-sm ${darkMode ? 'border-white/20 bg-slate-900 text-white' : 'border-black/20 bg-white text-black'}`}
                     />
                     <button
                       type="button"
                       onClick={handleUsernameChange}
                       disabled={profileSaveState.username === 'loading'}
-                      className="px-5 py-3 rounded-xl text-white font-black text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-50"
+                      className="px-5 py-3 rounded-xl text-white font-black text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-50 shrink-0 whitespace-nowrap"
                       style={{ backgroundColor: BRAND_COLOR }}
                     >
                       {profileSaveState.username === 'loading' ? 'Speichern...' : 'Speichern'}
@@ -2780,19 +2867,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <i className="fas fa-envelope text-[#238183]"></i>
                     <span>E-Mail-Adresse</span>
                   </h4>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="email"
                       value={profileEmail}
                       onChange={e => setProfileEmail(e.target.value)}
                       placeholder="name@beispiel.de"
-                      className={`flex-1 p-3 rounded-xl border-2 font-bold text-sm ${darkMode ? 'border-white/20 bg-slate-900 text-white' : 'border-black/20 bg-white text-black'}`}
+                      className={`flex-1 min-w-0 w-full p-3 rounded-xl border-2 font-bold text-sm ${darkMode ? 'border-white/20 bg-slate-900 text-white' : 'border-black/20 bg-white text-black'}`}
                     />
                     <button
                       type="button"
                       onClick={handleEmailChange}
                       disabled={emailLoading || profileEmail === supabaseUser?.email}
-                      className="px-4 py-3 rounded-xl text-white font-bold text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-40"
+                      className="px-4 py-3 rounded-xl text-white font-bold text-xs md:text-sm cursor-pointer shadow hover:opacity-90 disabled:opacity-40 shrink-0 whitespace-nowrap"
                       style={{ backgroundColor: BRAND_COLOR }}
                     >
                       {emailLoading ? 'Aktualisieren...' : 'Aktualisieren'}
@@ -2922,7 +3009,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       {showDeleteProfileModal && (
         <div className="fixed inset-0 z-[800] flex items-center justify-center p-4 animate-in fade-in">
           <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/60 backdrop-blur-[1px]" />
-          <div className={`relative z-10 p-6 rounded-3xl max-w-md w-full border-2 space-y-4 shadow-2xl ${darkMode ? 'bg-slate-900 border-red-500/50 text-white' : 'bg-white border-red-500/50 text-gray-900'}`}>
+          <div className={`bw-modal-surface relative z-10 p-6 rounded-3xl max-w-md w-full border-2 space-y-4 shadow-2xl ${darkMode ? 'bg-slate-900 border-red-500/50 text-white' : 'bg-white border-red-500/50 text-gray-900'}`}>
             <div className="text-center space-y-2">
               <div className="w-12 h-12 rounded-full bg-red-500/20 text-red-500 flex items-center justify-center text-xl font-black mx-auto">
                 ⚠️
@@ -2978,7 +3065,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         >
           <div aria-hidden="true" className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
           <div
-            className={`relative z-10 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-5 border-2 text-center animate-in zoom-in-95 ${
+            className={`bw-modal-surface relative z-10 rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-5 border-2 text-center animate-in zoom-in-95 ${
               darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-gray-900'
             }`}
           >

@@ -18,6 +18,7 @@ interface WiegschaftenTabProps {
   darkMode: boolean;
   username?: string;
   onRefreshProfile?: () => void;
+  isTestUser?: boolean;
 }
 
 interface GuildMember {
@@ -86,7 +87,8 @@ const PRESET_CRESTS = [
 export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
   userId,
   darkMode,
-  username
+  username,
+  isTestUser = false
 }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -850,7 +852,7 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                 </label>
 
                 <div className="flex items-center space-x-3 p-3 rounded-xl border border-gray-500/20 bg-black/5 dark:bg-white/5">
-                  <div className="w-14 h-14 rounded-xl bg-teal-500/10 border-2 border-teal-500/30 flex items-center justify-center text-2xl flex-shrink-0 overflow-hidden shadow-xs relative">
+                  <div className="w-14 h-14 rounded-xl bg-teal-500/10 border-2 border-teal-500/30 flex items-center justify-center text-2xl flex-shrink-0 overflow-hidden shadow-sm relative">
                     {createWappenLoading ? (
                       <i className="fas fa-spinner animate-spin text-[#238183]"></i>
                     ) : createLogoUrl && createLogoUrl.startsWith('http') ? (
@@ -862,7 +864,7 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                   <div className="flex-1 space-y-1">
                     <label
                       htmlFor="create-guild-wappen-file"
-                      className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shadow-xs ${
+                      className={`inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shadow-sm ${
                         createWappenLoading ? 'opacity-50 cursor-not-allowed bg-gray-500' : 'bg-[#238183] hover:opacity-90'
                       }`}
                     >
@@ -1020,15 +1022,17 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                   className={`w-full p-2 rounded-lg border text-xs ${darkMode ? 'bg-slate-900 border-slate-700' : 'bg-white border-gray-300'}`}
                 />
 
-                {/* Level-Perk: Custom-Wiegschafts-Titel vergeben (Freigeschaltet ab Level 5) */}
-                {guildLevelInfo.level >= 5 ? (
+                {/* Level-Perk: Custom-Wiegschafts-Titel vergeben (Freigeschaltet ab Level 5 oder Test-Vollzugriff) */}
+                {(guildLevelInfo.level >= 5 || isTestUser) ? (
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold opacity-80 flex items-center justify-between">
                       <span className="flex items-center space-x-1">
                         <span>Custom Wiegschafts-Titel / Motto</span>
                         <span className="text-amber-500">✨</span>
                       </span>
-                      <span className="text-[10px] text-emerald-500 font-bold">Freigeschaltet (Lvl 5)</span>
+                      <span className="text-[10px] text-emerald-500 font-bold">
+                        {isTestUser && guildLevelInfo.level < 5 ? '🧪 Test-Vollzugriff' : 'Freigeschaltet (Lvl 5)'}
+                      </span>
                     </label>
                     <input
                       type="text"
@@ -1048,26 +1052,28 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                   </div>
                 )}
 
-                {/* Level-Perk: Tag-Farbe & Theme anpassen (Freigeschaltet ab Level 10) */}
-                {guildLevelInfo.level >= 10 ? (
+                {/* Level-Perk: Tag-Farbe & Theme anpassen (Freigeschaltet ab Level 10 oder Test-Vollzugriff) */}
+                {(guildLevelInfo.level >= 10 || isTestUser) ? (
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-bold opacity-80 flex items-center justify-between">
                       <span className="flex items-center space-x-1">
                         <span>Tag-Theme Design</span>
                         <span className="text-amber-500">🎨</span>
                       </span>
-                      <span className="text-[10px] text-emerald-500 font-bold">Freigeschaltet (Lvl 10)</span>
+                      <span className="text-[10px] text-emerald-500 font-bold">
+                        {isTestUser && guildLevelInfo.level < 10 ? '🧪 Test-Vollzugriff (Alle Themes)' : 'Freigeschaltet (Lvl 10)'}
+                      </span>
                     </label>
                     <div className="flex flex-wrap gap-2 pt-0.5">
                       {[
                         { id: 'default', label: 'Standard', cls: 'tag-default' },
                         { id: 'bronze', label: 'Bronze', cls: 'tag-bronze' },
                         { id: 'silver', label: 'Silber-Shimmer', cls: 'tag-silver-shimmer' },
-                        ...(guildLevelInfo.level >= 20 ? [{ id: 'gold', label: 'Gold-Puls', cls: 'tag-gold-pulse' }] : []),
-                        ...(guildLevelInfo.level >= 30 ? [{ id: 'flame', label: 'Bernstein', cls: 'tag-amber-flame' }] : []),
-                        ...(guildLevelInfo.level >= 35 ? [{ id: 'fire', label: 'Feuer', cls: 'tag-fire-gradient' }] : []),
-                        ...(guildLevelInfo.level >= 40 ? [{ id: 'diamond', label: 'Diamant', cls: 'tag-diamond-holo' }] : []),
-                        ...(guildLevelInfo.level >= 50 ? [{ id: 'god', label: 'Göttlich', cls: 'tag-prismatic-god' }] : []),
+                        ...((isTestUser || guildLevelInfo.level >= 20) ? [{ id: 'gold', label: 'Gold-Puls', cls: 'tag-gold-pulse' }] : []),
+                        ...((isTestUser || guildLevelInfo.level >= 30) ? [{ id: 'flame', label: 'Bernstein', cls: 'tag-amber-flame' }] : []),
+                        ...((isTestUser || guildLevelInfo.level >= 35) ? [{ id: 'fire', label: 'Feuer', cls: 'tag-fire-gradient' }] : []),
+                        ...((isTestUser || guildLevelInfo.level >= 40) ? [{ id: 'diamond', label: 'Diamant', cls: 'tag-diamond-holo' }] : []),
+                        ...((isTestUser || guildLevelInfo.level >= 50) ? [{ id: 'god', label: 'Göttlich', cls: 'tag-prismatic-god' }] : []),
                       ].map(theme => (
                         <button
                           key={theme.id}
@@ -1150,7 +1156,7 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
             {/* Animierter Fortschrittsbalken */}
             <div className="h-3 w-full rounded-full bg-black/15 dark:bg-white/10 overflow-hidden p-0.5 border border-gray-500/15">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-teal-500 via-amber-400 to-amber-500 transition-all duration-700 shadow-xs"
+                className="h-full rounded-full bg-gradient-to-r from-teal-500 via-amber-400 to-amber-500 transition-all duration-700 shadow-sm"
                 style={{ width: `${guildLevelInfo.progressPercent}%` }}
               />
             </div>
@@ -1252,7 +1258,7 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
                       <PlayerAvatar
                         url={m.avatar_url}
                         name={m.username}
-                        className="w-10 h-10 border shadow-xs flex-shrink-0"
+                        className="w-10 h-10 border shadow-sm flex-shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center space-x-2">

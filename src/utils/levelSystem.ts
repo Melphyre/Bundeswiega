@@ -105,8 +105,8 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 5,
     xpRequiredForLevel: 400,
     cumulativeXp: 1000,
-    rewardTitle: 'Titel "Eichen-Eichmeister", Holzring & Bronze-Spalte',
-    rewardDescription: 'Titel "Eichen-Eichmeister" + Avatar-Rahmen "Eichen-Holzring" + Spielspalte "Bronze Highlight"',
+    rewardTitle: 'Titel "Eichen-Eichmeister", Profilbild-Rahmen & Bronze-Spalte',
+    rewardDescription: 'Titel "Eichen-Eichmeister" + Profilbild-Rahmen-Quests + Spielspalte "Bronze Highlight"',
     rewardType: 'cosmetic',
     icon: '🪵',
     badgeText: 'Meilenstein 1'
@@ -135,11 +135,11 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 8,
     xpRequiredForLevel: 700,
     cumulativeXp: 2800,
-    rewardTitle: 'Titel "Schwankungsfrei" & Lila Neon-Glow Avatar-Rahmen',
-    rewardDescription: 'Titel "Schwankungsfrei" + Avatar-Rahmen "Pulsierender lila Glow"',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Schwankungsfrei"',
+    rewardDescription: 'Neuer Spielertitel "Schwankungsfrei" (Stufe 8)',
+    rewardType: 'title',
     icon: '💜',
-    badgeText: 'Titel & Rahmen'
+    badgeText: 'Titel'
   },
   {
     level: 9,
@@ -155,8 +155,8 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 10,
     xpRequiredForLevel: 900,
     cumulativeXp: 4500,
-    rewardTitle: 'Titel "Tares-Experte", Silber-Rahmen & Silber-Rangliste',
-    rewardDescription: 'Titel "Tares-Experte" + Avatar-Rahmen "Silber-Metall" + Ranglisten-Zeile "Silber-Kontur"',
+    rewardTitle: 'Titel "Tares-Experte" & Silber-Rangliste',
+    rewardDescription: 'Titel "Tares-Experte" + Ranglisten-Zeile "Silber-Kontur"',
     rewardType: 'cosmetic',
     icon: '🥈',
     badgeText: 'Silber-Meilenstein'
@@ -185,11 +185,11 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 13,
     xpRequiredForLevel: 1200,
     cumulativeXp: 7800,
-    rewardTitle: 'Titel "Schwergewicht" & Feuer-Aura Avatar-Rahmen',
-    rewardDescription: 'Titel "Schwergewicht" + Avatar-Rahmen "Feuer-Aura" mit feurigem Glow',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Schwergewicht"',
+    rewardDescription: 'Neuer Spielertitel "Schwergewicht" (Stufe 13)',
+    rewardType: 'title',
     icon: '🔥',
-    badgeText: 'Titel & Rahmen'
+    badgeText: 'Titel'
   },
   {
     level: 14,
@@ -206,7 +206,7 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     xpRequiredForLevel: 1400,
     cumulativeXp: 10500,
     rewardTitle: 'Titel "Bundeswiega-Legende" & Aurora Komplett-Set',
-    rewardDescription: 'Titel "Bundeswiega-Legende" + Nordlicht-Aura Rahmen + Aurora Namenshintergrund + Goldene Spielspalte + Gold-Glow Ranglisten-Zeile',
+    rewardDescription: 'Titel "Bundeswiega-Legende" + Aurora Namenshintergrund + Goldene Spielspalte + Gold-Glow Ranglisten-Zeile',
     rewardType: 'cosmetic',
     icon: '🌌',
     badgeText: 'Gold-Meilenstein & Aurora'
@@ -225,11 +225,11 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 17,
     xpRequiredForLevel: 1600,
     cumulativeXp: 13600,
-    rewardTitle: 'Titel "Null-Komma-Null" & Matrix Digital-Rahmen',
-    rewardDescription: 'Titel "Null-Komma-Null" + Avatar-Rahmen "Matrix-Digital" mit grünem Daten-Puls',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Null-Komma-Null"',
+    rewardDescription: 'Neuer Spielertitel "Null-Komma-Null" (Stufe 17)',
+    rewardType: 'title',
     icon: '💚',
-    badgeText: 'Titel & Rahmen'
+    badgeText: 'Titel'
   },
   {
     level: 18,
@@ -256,7 +256,7 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     xpRequiredForLevel: 1900,
     cumulativeXp: 19000,
     rewardTitle: 'Titel "Gott der Gravitation" & Diamant-Gott Set',
-    rewardDescription: 'Titel "Gott der Gravitation" + Diamant-Schimmer Avatar-Rahmen + Rainbow-Polarlichter Rangliste + Diamant-Krone Spielspalte',
+    rewardDescription: 'Titel "Gott der Gravitation" + Rainbow-Polarlichter Rangliste + Diamant-Krone Spielspalte',
     rewardType: 'cosmetic',
     icon: '💎',
     badgeText: 'Max-Level Gott-Status'
@@ -326,8 +326,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 5:
       unlockedTitle = 'Eichen-Eichmeister';
       unlockedTitles = ['Eichen-Eichmeister'];
-      avatarFrame = 'oak_wood';
-      avatarFrameLabel = 'Eichen-Holzring';
       ingameColumnTheme = 'bronze_highlight';
       ingameColumnThemeLabel = 'Bronze Highlight';
       break;
@@ -346,8 +344,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 8:
       unlockedTitle = 'Schwankungsfrei';
       unlockedTitles = ['Schwankungsfrei'];
-      avatarFrame = 'neon_purple_glow';
-      avatarFrameLabel = 'Pulsierender lila Glow';
       break;
     case 9:
       unlockedTitle = "Auge wie 'n Luchs";
@@ -358,8 +354,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 10:
       unlockedTitle = 'Tares-Experte';
       unlockedTitles = ['Tares-Experte'];
-      avatarFrame = 'silver_metal';
-      avatarFrameLabel = 'Silber-Metall';
       leaderboardRowTheme = 'silver_contour';
       leaderboardRowThemeLabel = 'Silber-Kontur';
       break;
@@ -378,8 +372,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 13:
       unlockedTitle = 'Schwergewicht';
       unlockedTitles = ['Schwergewicht'];
-      avatarFrame = 'fire_aura';
-      avatarFrameLabel = 'Feuer-Aura';
       break;
     case 14:
       unlockedTitle = 'Meister der Toleranz';
@@ -390,8 +382,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 15:
       unlockedTitle = 'Bundeswiega-Legende';
       unlockedTitles = ['Bundeswiega-Legende'];
-      avatarFrame = 'aurora_glow';
-      avatarFrameLabel = 'Nordlicht-Aura';
       nameBgColor = 'aurora_name_glow';
       nameBgColorLabel = 'Aurora Polarlichter';
       ingameColumnTheme = 'gold_column';
@@ -408,8 +398,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 17:
       unlockedTitle = 'Null-Komma-Null';
       unlockedTitles = ['Null-Komma-Null'];
-      avatarFrame = 'matrix_green';
-      avatarFrameLabel = 'Matrix-Digital';
       break;
     case 18:
       unlockedTitle = 'Unanfechtbar';
@@ -426,8 +414,6 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 20:
       unlockedTitle = 'Gott der Gravitation';
       unlockedTitles = ['Gott der Gravitation'];
-      avatarFrame = 'diamond_glow';
-      avatarFrameLabel = 'Diamant-Schimmer';
       leaderboardRowTheme = 'rainbow_aurora';
       leaderboardRowThemeLabel = 'Rainbow-Polarlichter';
       ingameColumnTheme = 'diamond_crown';

@@ -374,7 +374,7 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
     >
       <div aria-hidden="true" onClick={onClose} className="fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-[1px]" />
       <div
-        className={`relative z-10 w-full max-w-4xl max-h-[92dvh] rounded-3xl border-2 shadow-2xl flex flex-col overflow-hidden ${
+        className={`bw-modal-surface relative z-10 w-full max-w-4xl max-h-[92dvh] rounded-3xl border-2 shadow-2xl flex flex-col overflow-hidden ${
           darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-200 text-gray-900'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -459,7 +459,7 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                     volumeFilter === vol.key
-                      ? 'bg-[#238183] text-white shadow-xs'
+                      ? 'bg-[#238183] text-white shadow-sm'
                       : 'opacity-65 hover:opacity-100'
                   }`}
                 >

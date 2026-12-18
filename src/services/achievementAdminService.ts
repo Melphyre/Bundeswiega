@@ -268,7 +268,10 @@ export function loadAdminAchievements(): AdminAchievement[] {
 /**
  * Speichert ein angepasstes Achievement in localStorage und synchronisiert es bei Bedarf mit Supabase.
  */
-export async function saveAdminAchievement(updated: AdminAchievement): Promise<{ success: boolean; error?: string }> {
+export async function saveAdminAchievement(
+  updated: AdminAchievement,
+  options?: { localOnly?: boolean }
+): Promise<{ success: boolean; error?: string }> {
   try {
     let customMap: Record<string, Partial<AdminAchievement>> = {};
     if (typeof window !== 'undefined') {
@@ -298,6 +301,11 @@ export async function saveAdminAchievement(updated: AdminAchievement): Promise<{
       def.description = updated.description;
       def.icon = updated.icon;
       def.rarity = updated.rarity;
+    }
+
+    // Im Test-Vollzugriff ohne echte Admin-Rolle keine produktiven DB-Tabellen überschreiben
+    if (options?.localOnly) {
+      return { success: true };
     }
 
     // Supabase Update versuchen (falls Tabelle 'achievement_definitions' oder 'achievements' existiert)

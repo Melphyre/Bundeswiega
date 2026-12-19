@@ -9,6 +9,7 @@ interface ScaleBarProps {
   targetLabel?: string;
   compact?: boolean;
   darkMode?: boolean;
+  onApplyOverride?: () => void;
 }
 
 const STATUS_MAP: Record<string, string> = {
@@ -23,6 +24,7 @@ export const ScaleBar: React.FC<ScaleBarProps> = ({
   targetLabel,
   compact = false,
   darkMode = true,
+  onApplyOverride,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -134,7 +136,7 @@ export const ScaleBar: React.FC<ScaleBarProps> = ({
           {scale.transferMode === 'manual' && (
             <button
               type="button"
-              onClick={scale.applyCurrentWeight}
+              onClick={onApplyOverride ?? scale.applyCurrentWeight}
               disabled={!scale.liveWeight}
               className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer whitespace-nowrap"
             >

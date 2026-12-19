@@ -43,12 +43,14 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
   return { r: 239, g: 68, b: 68 };
 }
 
+/** Lebendigere Flammenkrone: breite Basis + schmalere, wechselnde Zungen */
 function flameHeightAt(u: number, time: number): number {
-  const w1 = Math.sin(u * Math.PI * 8 - time * 5.0) * 0.32;
-  const w2 = Math.sin(u * Math.PI * 16 + time * 8.2) * 0.2;
-  const w3 = Math.cos(u * Math.PI * 4 - time * 2.2) * 0.18;
-  const arch = Math.sin(u * Math.PI) * 0.32;
-  return clamp(0.42 + arch + w1 + w2 + w3, 0.18, 1.12);
+  const baseArch = 0.34 + Math.sin(u * Math.PI) * 0.26;
+  const swell = Math.sin(u * Math.PI * 5 - time * 4.6) * 0.22;
+  const rawTongue = Math.sin(u * Math.PI * 15 + time * 8.4) * 0.5 + 0.5;
+  const sharpTongue = Math.pow(rawTongue, 2.2) * 0.52;
+  const micro = Math.cos(u * Math.PI * 23 - time * 11.2) * 0.1;
+  return clamp(baseArch + swell + sharpTongue + micro, 0.18, 1.25);
 }
 
 export const InfernoFrame: React.FC<InfernoFrameProps> = ({
@@ -72,7 +74,7 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const scale = compact ? 0.68 : 1;
-    const padTop = compact ? 24 : 36;
+    const padTop = compact ? 28 : 40;
     const padSide = compact ? 16 : 26;
     const padBottom = compact ? 16 : 26;
 
@@ -137,31 +139,36 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       length: number,
       halfWidth: number,
       rgb: { r: number; g: number; b: number },
-      alpha: number
+      alpha: number,
+      drift: number
     ) => {
       const px = -dy;
       const py = dx;
-      const tipX = x + dx * length;
-      const tipY = y + dy * length;
+      const tipX = x + dx * length + px * drift;
+      const tipY = y + dy * length + py * drift;
 
       const grad = ctx.createLinearGradient(x, y, tipX, tipY);
-      grad.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.85})`);
-      grad.addColorStop(0.35, `rgba(249, 115, 22, ${alpha * 0.78})`);
-      grad.addColorStop(0.75, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha * 0.45})`);
+      grad.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.45})`);
+      grad.addColorStop(0.35, `rgba(249, 115, 22, ${alpha * 0.62})`);
+      grad.addColorStop(0.78, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha * 0.22})`);
       grad.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
 
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(x - px * halfWidth, y - py * halfWidth);
-      ctx.quadraticCurveTo(
-        x + dx * (length * 0.55) - px * (halfWidth * 0.65),
-        y + dy * (length * 0.55) - py * (halfWidth * 0.65),
+      ctx.bezierCurveTo(
+        x + dx * (length * 0.35) - px * (halfWidth * 1.15),
+        y + dy * (length * 0.35) - py * (halfWidth * 1.15),
+        tipX - px * (halfWidth * 0.22),
+        tipY - py * (halfWidth * 0.22),
         tipX,
         tipY
       );
-      ctx.quadraticCurveTo(
-        x + dx * (length * 0.55) + px * (halfWidth * 0.65),
-        y + dy * (length * 0.55) + py * (halfWidth * 0.65),
+      ctx.bezierCurveTo(
+        tipX + px * (halfWidth * 0.22),
+        tipY + py * (halfWidth * 0.22),
+        x + dx * (length * 0.35) + px * (halfWidth * 1.15),
+        y + dy * (length * 0.35) + py * (halfWidth * 1.15),
         x + px * halfWidth,
         y + py * halfWidth
       );
@@ -198,21 +205,23 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.shadowColor = `rgba(249, 115, 22, ${0.65 * pulse})`;
-      ctx.shadowBlur = 18 * scale;
+      ctx.shadowBlur = 20 * scale;
       traceBoxPath(left, top, boxW, boxH, borderRadius);
-      ctx.strokeStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.62)`;
-      ctx.lineWidth = 3.4 * scale;
+      ctx.strokeStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.58)`;
+      ctx.lineWidth = 3.2 * scale;
       ctx.stroke();
       ctx.restore();
 
-      // 2. Züngelnde Flammen an den Seiten (leicht nach außen & unten leckend)
+      // 2. Züngelnde Flammen an Seiten & Unterkante
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      if ('filter' in ctx) ctx.filter = `blur(${(1.2 * scale).toFixed(2)}px)`;
       const sideFractions = [0.25, 0.55, 0.82];
       sideFractions.forEach((f, idx) => {
         const flick = 0.65 + 0.35 * Math.sin(t * 9.5 + idx * 2.1);
+        const drift = Math.sin(t * 6.2 + idx) * 2.2 * scale;
         if (shape === 'circle') {
-          const rightAngle = -0.35 + f * 1.05;
+          const rightAngle = -0.3 + f * 1.0;
           const leftAngle = Math.PI - rightAngle;
           drawEdgeTongue(
             cx + Math.cos(leftAngle) * circleR,
@@ -222,7 +231,8 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
             11 * scale * flick,
             4.2 * scale * flick,
             rgb,
-            0.58
+            0.56,
+            drift
           );
           drawEdgeTongue(
             cx + Math.cos(rightAngle) * circleR,
@@ -232,35 +242,46 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
             11 * scale * flick,
             4.2 * scale * flick,
             rgb,
-            0.58
+            0.56,
+            -drift
           );
         } else {
           const y = top + boxH * f;
-          drawEdgeTongue(left, y, -0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, rgb, 0.58);
-          drawEdgeTongue(right, y, 0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, rgb, 0.58);
+          drawEdgeTongue(left, y, -0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, rgb, 0.56, drift);
+          drawEdgeTongue(right, y, 0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, rgb, 0.56, -drift);
         }
       });
 
-      // 3. Züngelnde Flammen unten (nach unten/leicht seitlich)
       const bottomFractions = [0.18, 0.38, 0.5, 0.62, 0.82];
       bottomFractions.forEach((f, idx) => {
         const flick = 0.6 + 0.4 * Math.cos(t * 8.4 + idx * 1.7);
-        const driftX = (f - 0.5) * 0.45;
+        const drift = Math.sin(t * 5.8 + idx * 1.4) * 2.5 * scale;
         if (shape === 'circle') {
-          const angle = Math.PI * 0.5 + (0.5 - f) * 1.4;
+          const angle = Math.PI * 0.5 + (0.5 - f) * 1.35;
           drawEdgeTongue(
             cx + Math.cos(angle) * circleR,
             cy + Math.sin(angle) * circleR,
-            driftX,
+            (f - 0.5) * 0.45,
             0.92,
             10 * scale * flick,
-            5.2 * scale * flick,
+            5.0 * scale * flick,
             rgb,
-            0.52
+            0.5,
+            drift
           );
         } else {
           const x = left + boxW * f;
-          drawEdgeTongue(x, bottom, driftX, 0.92, 10 * scale * flick, 5.2 * scale * flick, rgb, 0.52);
+          drawEdgeTongue(
+            x,
+            bottom,
+            (f - 0.5) * 0.45,
+            0.92,
+            10 * scale * flick,
+            5.0 * scale * flick,
+            rgb,
+            0.5,
+            drift
+          );
         }
       });
       ctx.restore();
@@ -273,84 +294,88 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
           const yRim = cy - Math.sqrt(Math.max(0, circleR * circleR - dx * dx));
           return { x: cx + dx, y: yRim };
         }
-        const insetPx = insetRatio < 0.95 ? 6 * scale : 2 * scale;
+        const insetPx = insetRatio < 0.9 ? 8 * scale : 4 * scale;
         return {
           x: left + insetPx + u * Math.max(8, boxW - insetPx * 2),
           y: top,
         };
       };
 
-      // 4. Flammenmeer über die komplette Oberseite (weichere Spitzen)
-      const segments = Math.max(32, Math.floor(boxW / 4));
+      // 3. Flammenmeer über die komplette Oberseite (weichere Basis, schärfere Zungen)
+      const segments = Math.max(44, Math.floor(boxW / 3.5));
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.shadowColor = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.5)`;
-      ctx.shadowBlur = 10 * scale;
+      if ('filter' in ctx) ctx.filter = `blur(${(1.9 * scale).toFixed(2)}px)`;
+      ctx.shadowColor = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.55)`;
+      ctx.shadowBlur = 12 * scale;
 
-      const outerGrad = ctx.createLinearGradient(0, arcTopY + 4 * scale, 0, arcTopY - 28 * scale);
-      outerGrad.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.92)`);
-      outerGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.74)');
+      const outerGrad = ctx.createLinearGradient(0, arcTopY + 8 * scale, 0, arcTopY - 32 * scale);
+      outerGrad.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.15)`);
+      outerGrad.addColorStop(0.22, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.88)`);
+      outerGrad.addColorStop(0.68, 'rgba(249, 115, 22, 0.68)');
       outerGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
 
       ctx.fillStyle = outerGrad;
       ctx.beginPath();
       const outerStart = getTopRimPoint(0, 0.92);
-      ctx.moveTo(outerStart.x, outerStart.y + 3 * scale);
+      ctx.moveTo(outerStart.x, outerStart.y + 8 * scale);
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
         const rim = getTopRimPoint(u, 0.92);
-        const h = flameHeightAt(u, t) * 23 * scale;
+        const h = flameHeightAt(u, t) * 27 * scale;
         ctx.lineTo(rim.x, rim.y - h);
       }
       if (shape === 'circle') {
         for (let i = segments; i >= 0; i--) {
           const u = i / segments;
           const rim = getTopRimPoint(u, 0.92);
-          ctx.lineTo(rim.x, rim.y + 3 * scale);
+          ctx.lineTo(rim.x, rim.y + 8 * scale);
         }
       } else {
-        ctx.lineTo(right - 2 * scale, top + 3 * scale);
+        ctx.lineTo(right - 4 * scale, top + 8 * scale);
       }
       ctx.closePath();
       ctx.fill();
 
-      const innerGrad = ctx.createLinearGradient(0, arcTopY + 3 * scale, 0, arcTopY - 16 * scale);
-      innerGrad.addColorStop(0, 'rgba(255, 251, 235, 0.92)');
-      innerGrad.addColorStop(0.45, 'rgba(253, 224, 71, 0.82)');
+      // Innerer Kern ohne harte Kante
+      const innerGrad = ctx.createLinearGradient(0, arcTopY + 7 * scale, 0, arcTopY - 18 * scale);
+      innerGrad.addColorStop(0, 'rgba(255, 251, 235, 0.08)');
+      innerGrad.addColorStop(0.32, 'rgba(253, 224, 71, 0.56)');
+      innerGrad.addColorStop(0.72, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.35)`);
       innerGrad.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
 
       ctx.fillStyle = innerGrad;
       ctx.beginPath();
       const innerStart = getTopRimPoint(0, 0.84);
-      ctx.moveTo(innerStart.x, innerStart.y + 2 * scale);
+      ctx.moveTo(innerStart.x, innerStart.y + 7 * scale);
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
         const rim = getTopRimPoint(u, 0.84);
-        const h = flameHeightAt(u + 0.17, t * 1.25) * 12 * scale;
+        const h = flameHeightAt(u + 0.13, t * 1.2) * 15 * scale;
         ctx.lineTo(rim.x, rim.y - h);
       }
       if (shape === 'circle') {
         for (let i = segments; i >= 0; i--) {
           const u = i / segments;
           const rim = getTopRimPoint(u, 0.84);
-          ctx.lineTo(rim.x, rim.y + 2 * scale);
+          ctx.lineTo(rim.x, rim.y + 7 * scale);
         }
       } else {
-        ctx.lineTo(right - 6 * scale, top + 2 * scale);
+        ctx.lineTo(right - 8 * scale, top + 7 * scale);
       }
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // 5. Aufsteigende Funken
-      if (!prefersReducedMotion && Math.random() < (compact ? 0.42 : 0.6) && sparks.length < 28) {
+      // 4. Aufsteigende Funken
+      if (!prefersReducedMotion && Math.random() < (compact ? 0.45 : 0.65) && sparks.length < 30) {
         const u = 0.06 + Math.random() * 0.88;
         const rim = getTopRimPoint(u, 0.86);
         sparks.push({
           x: rim.x,
-          y: rim.y - flameHeightAt(u, t) * 15 * scale,
+          y: rim.y - flameHeightAt(u, t) * 18 * scale,
           vx: (Math.random() - 0.5) * 18 * scale,
-          vy: -(22 + Math.random() * 26) * scale,
+          vy: -(24 + Math.random() * 28) * scale,
           life: 0,
           maxLife: 0.45 + Math.random() * 0.45,
           size: (1 + Math.random() * 1.3) * scale,

@@ -2449,6 +2449,23 @@ html, body {
   z-index: 12;
 }
 
+.bw-surf-host {
+  position: relative;
+  isolation: isolate;
+  --frame-color: #0284c7;
+}
+
+.bw-surf-content {
+  position: relative;
+  z-index: 10;
+}
+
+.bw-surf-canvas {
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+}
+
 .bw-bg-layer {
   position: absolute;
   inset: 0;
@@ -2506,6 +2523,9 @@ html, body {
     opacity: 0 !important;
   }
   .bw-inferno-canvas {
+    opacity: 0.85;
+  }
+  .bw-surf-canvas {
     opacity: 0.85;
   }
   .bw-matrix-frame-column {

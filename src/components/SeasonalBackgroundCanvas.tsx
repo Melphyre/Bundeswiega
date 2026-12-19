@@ -1220,6 +1220,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   referenceDate,
 }) => {
   const groundCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const auroraCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const effectiveDate = referenceDate ?? new Date();
   const dateKey = `${effectiveDate.getFullYear()}-${String(effectiveDate.getMonth() + 1).padStart(2, '0')}-${String(effectiveDate.getDate()).padStart(2, '0')}`;
@@ -1270,6 +1271,8 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const auroraCanvas = auroraCanvasRef.current;
+    const auroraCtx = auroraCanvas?.getContext('2d') ?? null;
 
     const motionQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -1283,6 +1286,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     ) {
       particlesRef.current = [];
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (auroraCanvas && auroraCtx) {
+        auroraCtx.clearRect(0, 0, auroraCanvas.width, auroraCanvas.height);
+      }
       return;
     }
 
@@ -1300,6 +1306,13 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (auroraCanvas && auroraCtx) {
+        auroraCanvas.width = Math.floor(width * dpr);
+        auroraCanvas.height = Math.floor(height * dpr);
+        auroraCanvas.style.width = `${width}px`;
+        auroraCanvas.style.height = `${height}px`;
+        auroraCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
     };
 
     resize();
@@ -1572,8 +1585,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     let lastTs = performance.now();
 
     const drawAurora = (t: number) => {
-      ctx.save();
-      ctx.globalCompositeOperation = isDarkMode ? 'screen' : 'source-over';
+      const targetCtx = auroraCtx ?? ctx;
+      targetCtx.save();
+      targetCtx.globalCompositeOperation = isDarkMode ? 'screen' : 'source-over';
 
       const curtainCount = isMobile ? 2 : 3;
       const baseOpacity = isDarkMode ? 0.26 : 0.15;
@@ -1616,7 +1630,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           const topY = Math.max(-45, curveY - rayHeight);
           const bottomY = curveY + 24;
 
-          const grad = ctx.createLinearGradient(x, topY, x, bottomY);
+          const grad = targetCtx.createLinearGradient(x, topY, x, bottomY);
           const peakAlpha = baseOpacity * (0.32 + foldWave * 0.58 + n4 * 0.18);
 
           // Farbverteilung:
@@ -1642,36 +1656,37 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
             grad.addColorStop(1, 'rgba(52, 211, 153, 0)');
           }
 
-          ctx.fillStyle = grad;
-          ctx.fillRect(x, topY, rayWidth, Math.max(12, bottomY - topY));
+          targetCtx.fillStyle = grad;
+          targetCtx.fillRect(x, topY, rayWidth, Math.max(12, bottomY - topY));
 
           x += gapStep;
           rayIndex++;
         }
       }
 
-      ctx.restore();
+      targetCtx.restore();
     };
 
     const drawSummerDayHeatShimmer = (t: number) => {
       if (theme !== 'summer_day') return;
-      ctx.save();
+      const targetCtx = auroraCtx ?? ctx;
+      targetCtx.save();
       const lines = isMobile ? 4 : 7;
-      ctx.strokeStyle = isDarkMode
+      targetCtx.strokeStyle = isDarkMode
         ? 'rgba(253, 224, 71, 0.06)'
         : 'rgba(245, 158, 11, 0.08)';
-      ctx.lineWidth = 2;
+      targetCtx.lineWidth = 2;
       for (let i = 0; i < lines; i++) {
         const baseY = ((i + 1) / (lines + 1)) * height;
-        ctx.beginPath();
+        targetCtx.beginPath();
         for (let x = 0; x <= width; x += 32) {
           const y = baseY + Math.sin(x * 0.015 + t * 0.04 + i) * 5;
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+          if (x === 0) targetCtx.moveTo(x, y);
+          else targetCtx.lineTo(x, y);
         }
-        ctx.stroke();
+        targetCtx.stroke();
       }
-      ctx.restore();
+      targetCtx.restore();
     };
 
     const drawRainOverlay = (t: number) => {
@@ -2080,6 +2095,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       tick += dt;
 
       ctx.clearRect(0, 0, width, height);
+      if (auroraCtx) {
+        auroraCtx.clearRect(0, 0, width, height);
+      }
 
       if (auroraActive) {
         drawAurora(tick);
@@ -2269,6 +2287,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       if (motionQuery?.matches) {
         window.cancelAnimationFrame(animId);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (auroraCanvas && auroraCtx) {
+          auroraCtx.clearRect(0, 0, auroraCanvas.width, auroraCanvas.height);
+        }
       }
     };
     motionQuery?.addEventListener?.('change', onMotionChange);
@@ -2463,9 +2484,14 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         className="pointer-events-none fixed inset-0 z-0 select-none"
       />
       <canvas
-        ref={canvasRef}
+        ref={auroraCanvasRef}
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-[1] select-none"
+      />
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-30 select-none"
       />
     </>
   );

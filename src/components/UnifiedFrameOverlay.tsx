@@ -250,7 +250,7 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
       <span
         onClick={onClick}
         title={title}
-        className={`relative isolate ${compact ? 'p-[1.5px]' : 'p-[2px]'} ${radiusClass} overflow-visible ${frameMarkerClass} ${
+        className={`bw-surf-host relative isolate ${compact ? 'p-[1.5px]' : 'p-[2px]'} ${radiusClass} overflow-visible ${frameMarkerClass} ${
           isCircle
             ? 'inline-flex items-center justify-center shrink-0'
             : vertical
@@ -270,7 +270,7 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
         />
 
         <span
-          className={`relative z-20 w-full h-full ${innerRadiusClass} ${innerClassName}`}
+          className={`bw-surf-content relative z-20 w-full h-full ${innerRadiusClass} ${innerClassName}`}
           style={innerStyle}
         >
           {children}

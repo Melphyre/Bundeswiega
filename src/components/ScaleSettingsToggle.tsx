@@ -80,7 +80,9 @@ export const ScaleSettingsToggle: React.FC<ScaleSettingsToggleProps> = ({
         >
           Funktioniert ausschließlich mit dem Modell <strong>{COSORI_CONFIG.modelLabel}</strong>{' '}
           und in kompatiblen Browsern (<strong>Chrome oder Opera</strong> auf Android, Windows oder
-          Mac; kein iOS/Safari/Firefox). Manuelle Eingabe bleibt jederzeit möglich.
+          Mac; kein iOS/Safari/Firefox). Einmal-Verbindung: Falls die Waage nicht erscheint, zuerst
+          andere Apps wie <strong>nRF Connect</strong> trennen. Manuelle Eingabe bleibt jederzeit
+          möglich.
         </div>
       )}
     </div>

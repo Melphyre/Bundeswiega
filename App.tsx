@@ -50,6 +50,7 @@ import GameTable from './src/components/GameTable';
 import { useScale, ScaleTarget } from './src/scale/useScale';
 import { ScaleSettingsToggle } from './src/components/ScaleSettingsToggle';
 import { ScaleBar } from './src/components/ScaleBar';
+import { SpeedWeighingBoard, SpeedStageRow } from './src/components/speed/SpeedWeighingBoard';
 
 import AdminAchievementsModal from './src/components/AdminAchievementsModal';
 import ProfileModal from './src/components/ProfileModal';
@@ -2460,8 +2461,34 @@ const App: React.FC = () => {
   const playersRef = useRef<Player[]>(players);
   playersRef.current = players;
   const isScaleManualInputFocusedRef = useRef<boolean>(false);
+  const gameStateRef = useRef<GameState>(gameState);
+  gameStateRef.current = gameState;
+  const showSpeedKlassischModalRef = useRef<boolean>(false);
+  const isSpeedStartWeightFocusedRef = useRef<boolean>(false);
+  const [speedActiveStageIndex, setSpeedActiveStageIndex] = useState<number>(0);
+  const [speedManualApplySeq, setSpeedManualApplySeq] = useState<number>(0);
 
   const handleScaleApplyGrams = useCallback((grams: number, target: ScaleTarget | null) => {
+    // Speedwiegen Klassisch Modal: stabiles Startgewicht direkt übernehmen
+    if (showSpeedKlassischModalRef.current) {
+      if (!isSpeedStartWeightFocusedRef.current && grams > 0) {
+        setSpeedKlassischStartWeight(grams.toFixed(1));
+      }
+      return;
+    }
+
+    // Im Speedwiegen-Ablauf übernimmt SpeedWeighingBoard (inkl. Abwärts-Guard) selbst
+    const gs = gameStateRef.current;
+    if (
+      gs === GameState.SPEED_SETUP ||
+      gs === GameState.SPEED_CONFIG ||
+      gs === GameState.SPEED_COUNTDOWN ||
+      gs === GameState.SPEED_GAMEPLAY ||
+      gs === GameState.SPEED_RESULT
+    ) {
+      return;
+    }
+
     if (!target) return;
     const clampedStr = String(Math.min(999, Math.max(0, Math.round(grams))));
     if (target.phase === 'start') {
@@ -2691,6 +2718,7 @@ const App: React.FC = () => {
   const [speedLevels, setSpeedLevels] = useState<string>('3');
   const [speedIsShortMode, setSpeedIsShortMode] = useState<boolean>(false);
   const [showSpeedKlassischModal, setShowSpeedKlassischModal] = useState<boolean>(false);
+  showSpeedKlassischModalRef.current = showSpeedKlassischModal;
   const [speedKlassischStartWeight, setSpeedKlassischStartWeight] = useState<string>('520');
   const [speedTargets, setSpeedTargets] = useState<Record<number, string>>({});
   const [speedResults, setSpeedResults] = useState<Record<number, string>>({});
@@ -3786,11 +3814,11 @@ const App: React.FC = () => {
         stepDiffs[i] = diff;
         totalDiff += diff;
       } else {
-        const target = parseInt(speedTargets[i]) || 0;
-        const result = parseInt(speedResults[i]) || 0;
-        const diff = Math.abs(result - target);
+        const target = parseFloat(String(speedTargets[i] ?? '0').replace(',', '.')) || 0;
+        const result = parseFloat(String(speedResults[i] ?? '0').replace(',', '.')) || 0;
+        const diff = Number(Math.abs(result - target).toFixed(2));
         stepDiffs[i] = diff;
-        totalDiff += diff;
+        totalDiff = Number((totalDiff + diff).toFixed(2));
       }
     }
 
@@ -6015,6 +6043,7 @@ const App: React.FC = () => {
         if (prev === 1) return "LOS!";
         clearInterval(interval);
         setTimeout(() => {
+          setSpeedActiveStageIndex(0);
           setGameState(GameState.SPEED_GAMEPLAY);
           setSpeedStartTime(Date.now());
         }, 1000);
@@ -6083,8 +6112,8 @@ const App: React.FC = () => {
           if (i === lastLevel) {
             sumDiff += leerDiff;
           } else {
-            const tgt = parseInt(String(speedTargets[i] ?? '0'), 10) || 0;
-            const res = parseInt(String(updatedResults[i] ?? '0'), 10) || 0;
+            const tgt = parseFloat(String(speedTargets[i] ?? '0').replace(',', '.')) || 0;
+            const res = parseFloat(String(updatedResults[i] ?? '0').replace(',', '.')) || 0;
             sumDiff += Math.abs(res - tgt);
           }
         }
@@ -6185,7 +6214,7 @@ const App: React.FC = () => {
         pIds.push(pId);
         initialPlayers.push({ id: pId, name: '', startWeight: 0, schnaepse: 0 });
       }
-      initialTeams.push({ id: `t${i}`, name: `Team ${i}`, playerIds: pIds, points: 0 });
+      initialTeams.push({ id: `t${i}`, name: '', playerIds: pIds, points: 0 });
     }
     setTeams(initialTeams);
     setPlayers(initialPlayers);
@@ -8124,7 +8153,7 @@ const App: React.FC = () => {
             <div className="space-y-8">
               {teams.map((t, tIdx) => (
                 <div key={t.id} className="p-4 rounded-2xl bg-black/10 border-l-4" style={{ borderColor: PLAYER_COLORS[tIdx % PLAYER_COLORS.length] }}>
-                  <input type="text" value={t.name} onChange={e => setTeams(teams.map(x => x.id === t.id ? {...x, name: e.target.value} : x))} className="w-full text-xl font-black bg-transparent mb-4 border-b border-white/20" placeholder={`Name für ${t.id}`} />
+                  <input type="text" value={t.name} onChange={e => setTeams(teams.map(x => x.id === t.id ? {...x, name: e.target.value} : x))} className="w-full text-xl font-black bg-transparent mb-4 border-b border-white/20 placeholder:text-gray-400 placeholder:font-bold" placeholder={`z.B. Team ${tIdx + 1}`} />
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {t.playerIds.map(pid => {
                       const p = players.find(px => px.id === pid);
@@ -8825,6 +8854,18 @@ const App: React.FC = () => {
               </select>
             </div>
 
+            {/* Automatische Waage (nur sichtbar bei kompatiblen Browsern) */}
+            {scale.isSupported && (
+              <div className="mb-6 w-full pt-3 border-t border-gray-500/20">
+                <ScaleSettingsToggle
+                  isSupported={scale.isSupported}
+                  enabled={scale.scaleEnabledInGame}
+                  onChange={scale.setScaleEnabledInGame}
+                  darkMode={darkMode}
+                />
+              </div>
+            )}
+
             <div className="space-y-3">
               <button 
                 onClick={handleSpeedSetupConfirm} 
@@ -8917,78 +8958,65 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {gameState === GameState.SPEED_GAMEPLAY && (
-          <div className="p-8 rounded-3xl bg-black/5 border border-gray-700/20 shadow-xl w-full max-w-2xl text-center">
-            <div className="flex justify-between items-center mb-8">
-              <h2 className="text-xl font-black uppercase">{speedPlayerName}</h2>
-              <div className="text-3xl font-mono font-black text-emerald-500">{(speedCurrentTime / 1000).toFixed(2)}s</div>
+        {gameState === GameState.SPEED_GAMEPLAY && (() => {
+          const totalLevelsCount = parseInt(speedLevels, 10) || 1;
+          const speedRows: SpeedStageRow[] = Array.from({ length: totalLevelsCount }).map((_, i) => {
+            const levelNum = i + 1;
+            const isEmpty = levelNum === totalLevelsCount;
+            const rawTarget = speedTargets[levelNum];
+            const numericTarget = isEmpty ? null : (parseFloat(String(rawTarget ?? '').replace(',', '.')) || 0);
+            return {
+              stage: levelNum,
+              targetLabel: isEmpty ? 'LEER' : `${rawTarget}g`,
+              targetValue: numericTarget,
+              isEmptyStage: isEmpty,
+              value: speedResults[levelNum] || '',
+            };
+          });
+          const currentStageRow = speedRows[speedActiveStageIndex] || speedRows[0];
+          const speedTargetLabel = currentStageRow
+            ? currentStageRow.isEmptyStage
+              ? `Stufe ${currentStageRow.stage} (LEER)`
+              : `Stufe ${currentStageRow.stage} (${currentStageRow.targetLabel})`
+            : undefined;
+
+          return (
+            <div className="w-full max-w-2xl space-y-2">
+              {scale.isSupported && scale.scaleEnabledInGame && (
+                <ScaleBar
+                  scale={scale}
+                  compact
+                  darkMode={darkMode}
+                  targetLabel={speedTargetLabel}
+                  onApplyOverride={() => setSpeedManualApplySeq((n) => n + 1)}
+                />
+              )}
+
+              <SpeedWeighingBoard
+                playerLabel={speedPlayerName || 'Spieler'}
+                elapsedLabel={`${(speedCurrentTime / 1000).toFixed(2)}s`}
+                rows={speedRows}
+                onChangeRowValue={(idx, nextVal) => {
+                  const stageNum = idx + 1;
+                  setSpeedResults((prev) => ({
+                    ...prev,
+                    [stageNum]: nextVal.slice(0, 6),
+                  }));
+                }}
+                onDrinkEmpty={handleLeertrinkenClick}
+                scaleEnabled={scale.isSupported && scale.scaleEnabledInGame}
+                transferMode={scale.transferMode}
+                liveGrams={scale.liveWeight ? scale.liveWeight.grams : null}
+                isStable={Boolean(scale.liveWeight?.stable)}
+                stableSeq={scale.stableSeq}
+                manualApplySeq={speedManualApplySeq}
+                onActiveStageChange={setSpeedActiveStageIndex}
+                darkMode={darkMode}
+                accentColor={BRAND_COLOR}
+              />
             </div>
-            
-            <div className="overflow-x-auto mb-8 bg-black/10 rounded-2xl p-2">
-              <table className={`w-full text-sm text-left border-collapse ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                <thead>
-                  <tr className="border-b border-white/20">
-                    <th className="py-2 px-4">Stufe</th>
-                    <th className="py-2 px-4">Ziel</th>
-                    <th className="py-2 px-4">Ergebnis (g)</th>
-                    <th className="py-2 px-4 text-right">Abstand zum nächsten Ziel</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Array.from({ length: parseInt(speedLevels) }).map((_, i) => {
-                    const idxLevel = i + 1;
-                    const prevInput = idxLevel > 1 ? speedResults[idxLevel - 1] : undefined;
-                    const target = parseInt(speedTargets[idxLevel]) || 0;
-                    
-                    let differenceStr = "-";
-                    if (idxLevel > 1) {
-                      if (prevInput !== undefined && prevInput !== null && prevInput !== "") {
-                        const prevVal = parseInt(prevInput) || 0;
-                        const diff = Math.abs(prevVal - target);
-                        differenceStr = `${diff}g`;
-                      } else {
-                        differenceStr = "?";
-                      }
-                    }
-                    
-                    return (
-                      <tr key={idxLevel} className="border-b border-white/10">
-                        <td className="py-3 px-4 font-bold">{idxLevel}</td>
-                        <td className="py-3 px-4 font-black">
-                          {idxLevel === parseInt(speedLevels) ? (
-                            <span className="text-emerald-500 uppercase tracking-wide">leer</span>
-                          ) : (
-                            `${speedTargets[idxLevel]}g`
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          {idxLevel === parseInt(speedLevels) ? (
-                            <span className="text-xs font-bold opacity-50 italic">Leertrinken</span>
-                          ) : (
-                            <input 
-                              type="number" 
-                              min="0" 
-                              max="999" 
-                              value={speedResults[idxLevel] || ''} 
-                              onChange={e => setSpeedResults({...speedResults, [idxLevel]: e.target.value.slice(0, 3)})} 
-                              className={`w-20 p-2 rounded border-2 ${darkMode ? 'border-brand/60 bg-slate-800 text-white' : 'border-brand/40 bg-white text-black'} text-center font-black`}
-                              placeholder="?" 
-                            />
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right font-black text-indigo-400">
-                          {differenceStr}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            
-            <button onClick={handleLeertrinkenClick} className="w-full text-white font-bold py-5 rounded-2xl shadow-xl active:scale-95 cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Leertrinken</button>
-          </div>
-        )}
+          );
+        })()}
 
         {gameState === GameState.SPEED_RESULT && (() => {
           const { totalLevels, totalDiff, timeSec, avgDistance, normalizedScore, stepDiffs } = getSpeedGameMetrics();
@@ -13379,10 +13407,25 @@ const App: React.FC = () => {
               </button>
             </div>
 
+            {/* Kompakte Waagen-Status-/Live-Leiste (Reconnect jederzeit erreichbar) */}
+            {scale.isSupported && scale.scaleEnabledInGame && (
+              <ScaleBar
+                scale={scale}
+                compact
+                darkMode={darkMode}
+                targetLabel="Startgewicht (voll)"
+                onApplyOverride={() => {
+                  if (scale.liveWeight && scale.liveWeight.grams > 0) {
+                    setSpeedKlassischStartWeight(scale.liveWeight.grams.toFixed(1));
+                  }
+                }}
+              />
+            )}
+
             {(() => {
-              const parsedStartW = parseInt(speedKlassischStartWeight, 10);
+              const parsedStartW = parseFloat(String(speedKlassischStartWeight).replace(',', '.'));
               const effectiveStartWeight = (!isNaN(parsedStartW) && parsedStartW > 0) ? parsedStartW : KLASSISCH_CAN_START_WEIGHT;
-              const isCustomVessel = effectiveStartWeight !== KLASSISCH_CAN_START_WEIGHT;
+              const isCustomVessel = Math.abs(effectiveStartWeight - KLASSISCH_CAN_START_WEIGHT) >= 0.1;
               const calculatedTargets = getKlassischTargetsForStartWeight(effectiveStartWeight);
 
               return (
@@ -13433,8 +13476,15 @@ const App: React.FC = () => {
                         type="number"
                         min="200"
                         max="3000"
-                        step="1"
+                        step="0.1"
+                        inputMode="decimal"
                         value={speedKlassischStartWeight}
+                        onFocus={() => {
+                          isSpeedStartWeightFocusedRef.current = true;
+                        }}
+                        onBlur={() => {
+                          isSpeedStartWeightFocusedRef.current = false;
+                        }}
                         onChange={e => setSpeedKlassischStartWeight(e.target.value)}
                         placeholder="520"
                         className={`w-full p-2.5 pr-10 rounded-xl border-2 text-sm font-black text-center transition-all ${
@@ -13618,7 +13668,7 @@ const App: React.FC = () => {
                       setSpeedPlayerName(matched.name);
                     }
                   }
-                  const parsedStartW = parseInt(speedKlassischStartWeight, 10);
+                  const parsedStartW = parseFloat(String(speedKlassischStartWeight).replace(',', '.'));
                   const effectiveStartWeight = (!isNaN(parsedStartW) && parsedStartW > 0) ? parsedStartW : KLASSISCH_CAN_START_WEIGHT;
                   const finalTargets = getKlassischTargetsForStartWeight(effectiveStartWeight);
 

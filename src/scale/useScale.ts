@@ -76,6 +76,7 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [liveWeight, setLiveWeight] = useState<StabilityResult | null>(null);
+  const [stableSeq, setStableSeq] = useState(0);
   const [transferMode, setTransferModeState] = useState<TransferMode>(readInitialMode);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [debugEnabled, setDebugEnabled] = useState(false);
@@ -88,6 +89,7 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
   const reconnectCountRef = useRef(0);
   const logIdRef = useRef(0);
   const recentWeightsRef = useRef<number[]>([]);
+  const stableSeqRef = useRef(0);
   const unmountedRef = useRef(false);
 
   const onApplyRef = useRef(onApplyGrams);
@@ -149,6 +151,10 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
     };
 
     setLiveWeight(nextWeight);
+    if (stable) {
+      stableSeqRef.current += 1;
+      setStableSeq(stableSeqRef.current);
+    }
     logIdRef.current += 1;
     setDebugLogs((prev) =>
       [
@@ -374,6 +380,7 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
     errorMessage,
     deviceName,
     liveWeight,
+    stableSeq,
     transferMode,
     setTransferMode,
     reconnectAttempt,

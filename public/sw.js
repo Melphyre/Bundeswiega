@@ -1,4 +1,4 @@
-const CACHE_NAME = 'app-cache-v6'; // Version hochgezählt für sofortiges Update + Web Push
+const CACHE_NAME = 'app-cache-v7-icons-v2'; // Version hochgezählt für sofortiges Update + v2 Icons
 
 // 1. Sofort installieren ohne Warten
 self.addEventListener('install', () => {
@@ -62,7 +62,7 @@ self.addEventListener('push', (event) => {
   const title = data.title || '1. Bundeswiega';
   const options = {
     body: data.body || '',
-    icon: data.icon || '/icons/icon-192x192.png',
+    icon: data.icon || '/master_icon/Bundeswiega%20192x192.png?v=2',
     badge: data.badge || '/icons/icon-72x72.png',
     tag: data.tag || undefined,
     data: {

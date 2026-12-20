@@ -51,6 +51,7 @@ import { useScale, ScaleTarget } from './src/scale/useScale';
 import { ScaleSettingsToggle } from './src/components/ScaleSettingsToggle';
 import { ScaleBar } from './src/components/ScaleBar';
 import { SpeedWeighingBoard, SpeedStageRow } from './src/components/speed/SpeedWeighingBoard';
+import { useAdminDebug } from './src/hooks/useAdminDebug';
 
 import AdminAchievementsModal from './src/components/AdminAchievementsModal';
 import ProfileModal from './src/components/ProfileModal';
@@ -216,6 +217,7 @@ const App: React.FC = () => {
   const isAdmin = isSignedIn && isAdminRoleUser(effectiveUserRoleSource);
   const isTestUser = isSignedIn && isTestRoleUser(effectiveUserRoleSource);
   const hasAdminPanelAccess = isAdmin || isTestUser;
+  const adminDebug = useAdminDebug({ isAdmin, authLoading });
 
   // Auth Modal States
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -2510,6 +2512,9 @@ const App: React.FC = () => {
   const scale = useScale({
     onApplyGrams: handleScaleApplyGrams,
     isUserEditing: () => isScaleManualInputFocusedRef.current,
+    isAdmin: adminDebug.isAdmin,
+    debugEnabled: adminDebug.scaleDebugEnabled || adminDebug.debugEnabled,
+    onDebugEnabledChange: adminDebug.setScaleDebugEnabled,
   });
 
   useEffect(() => {
@@ -9008,8 +9013,11 @@ const App: React.FC = () => {
                 transferMode={scale.transferMode}
                 liveGrams={scale.liveWeight ? scale.liveWeight.grams : null}
                 isStable={Boolean(scale.liveWeight?.stable)}
+                samplesInWindow={scale.liveWeight?.samplesInWindow ?? 0}
+                packetSeq={scale.packetSeq}
                 stableSeq={scale.stableSeq}
                 manualApplySeq={speedManualApplySeq}
+                onResetStability={scale.resetStability}
                 onActiveStageChange={setSpeedActiveStageIndex}
                 darkMode={darkMode}
                 accentColor={BRAND_COLOR}
@@ -15493,6 +15501,58 @@ const App: React.FC = () => {
                   onTriggerLightning={() => setLightningTriggerCount(c => c + 1)}
                   onToggleEnabled={setSeasonalEnabled}
                 />
+              )}
+
+              {/* 🛠 Debug-Logs & Flags (Strikt nur für echte Admins) */}
+              {adminDebug.isAdmin && (
+                <div
+                  className={`p-4 rounded-2xl border space-y-2.5 text-xs ${
+                    darkMode
+                      ? 'bg-slate-900/80 border-slate-700 text-slate-200'
+                      : 'bg-gray-50 border-gray-200 text-gray-800'
+                  }`}
+                >
+                  <div className="font-bold uppercase tracking-wider text-[11px] flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      <i className="fas fa-bug text-rose-400"></i>
+                      <span>Debug-Logs (nur Admin)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={adminDebug.resetAllDebugFlags}
+                      className="text-[10px] font-semibold opacity-70 hover:opacity-100 cursor-pointer underline"
+                    >
+                      Alle aus
+                    </button>
+                  </div>
+                  <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <span>Master-Debug (alle Scopes)</span>
+                    <input
+                      type="checkbox"
+                      checked={adminDebug.debugEnabled}
+                      onChange={(e) => adminDebug.setDebugEnabled(e.target.checked)}
+                      className="cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <span>Waage Hex-Log &amp; BLE</span>
+                    <input
+                      type="checkbox"
+                      checked={adminDebug.scaleDebugEnabled}
+                      onChange={(e) => adminDebug.setScaleDebugEnabled(e.target.checked)}
+                      className="cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <span>Speed-Weighing Pipeline</span>
+                    <input
+                      type="checkbox"
+                      checked={adminDebug.weighingDebugEnabled}
+                      onChange={(e) => adminDebug.setWeighingDebugEnabled(e.target.checked)}
+                      className="cursor-pointer"
+                    />
+                  </label>
+                </div>
               )}
 
               {/* 3. 👥 Alle Nutzer anzeigen */}

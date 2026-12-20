@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { COSORI_CONFIG } from '../../scale/cosoriConfig';
+import { debugLog } from '../../utils/debugLogger';
 
 export interface SpeedStageRow {
   stage: number; // 1..10
@@ -18,14 +20,22 @@ interface SpeedWeighingBoardProps {
   transferMode: 'auto-stable' | 'manual';
   liveGrams: number | null;
   isStable: boolean;
+  samplesInWindow?: number;
+  packetSeq?: number; // Inkrementiert bei jedem gültigen Waagen-Paket (auch instabil)
   stableSeq: number; // Inkrementiert bei jedem stabilen Paket im Hook
   manualApplySeq?: number; // Inkrementiert bei Klick auf „Wert übernehmen“
+  onResetStability?: () => void; // Leert den 5-Paket-Stabilitätsbuffer im Hook
   onActiveStageChange?: (stageIndex: number) => void;
   darkMode?: boolean;
   accentColor?: string;
 }
 
-const MIN_STEP_DROP_GRAMS = 8;
+type GuardState = 'ARMED_INITIAL' | 'WAITING_FOR_DROP' | 'ARMED_AFTER_DROP';
+
+/** Gewichtsschwelle (g), unter der die Waage als entlastet / leer gilt (kein Auto-Commit). */
+const DROP_TO_EMPTY_GRAMS = 2.0;
+/** Mindestabfall (g) ohne vollständiges Abheben, um die nächste Stufe scharf zu schalten. */
+const MIN_STEP_DROP_GRAMS = 8.0;
 
 function formatDiffGrams(diff: number): string {
   const rounded = Math.round(diff * 10) / 10;
@@ -42,83 +52,263 @@ export const SpeedWeighingBoard: React.FC<SpeedWeighingBoardProps> = ({
   transferMode,
   liveGrams,
   isStable,
+  samplesInWindow = 0,
+  packetSeq = 0,
   stableSeq,
   manualApplySeq = 0,
+  onResetStability,
   onActiveStageChange,
   darkMode = true,
   accentColor,
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-  const lastAppliedGramsRef = useRef<number | null>(null);
-  const lastHandledSeqRef = useRef(0);
+
+  // Synchronisierte Refs gegen Stale Closures bei schnellen BLE-Notifications & Stoppuhr-Re-Renders
+  const activeIndexRef = useRef(0);
+  const activeRowIdRef = useRef<number | null>(rows[0]?.stage ?? null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const onChangeRowValueRef = useRef(onChangeRowValue);
+  onChangeRowValueRef.current = onChangeRowValue;
+  const onActiveStageChangeRef = useRef(onActiveStageChange);
+  onActiveStageChangeRef.current = onActiveStageChange;
+  const onResetStabilityRef = useRef(onResetStability);
+  onResetStabilityRef.current = onResetStability;
+
+  // Stabilitäts- & Drop-Guard-Zustandsautomat (komplett entkoppelt von Live-Vorschau und Fokus)
+  const guardStateRef = useRef<GuardState>('ARMED_INITIAL');
+  const baselineWeightRef = useRef<number | null>(null);
+  const cycleIdRef = useRef(1);
+  const committedForRowKeyRef = useRef<string | null>(null);
+  const lastProcessedPacketSeqRef = useRef(packetSeq);
+  const lastProcessedStableSeqRef = useRef(stableSeq);
+  const lastLoggedSamplesRef = useRef(-1);
   const lastHandledManualSeqRef = useRef(manualApplySeq);
-  // Verhindert, dass programmatischer Auto-Fokus (focusStage) das nächste Auto-Advance blockiert
+  // Verhindert, dass programmatischer Auto-Fokus (focusRow) als manuelles Tippen gewertet wird
+  const isProgrammaticFocusRef = useRef(false);
   const isUserTypingRef = useRef(false);
 
-  const focusStage = useCallback(
-    (idx: number) => {
-      const clamped = Math.max(0, Math.min(rows.length - 1, idx));
+  const devLog = useCallback((event: string, payload?: Record<string, unknown>) => {
+    debugLog('weighing', event, payload);
+  }, []);
+
+  /** Zentrale, synchrone Zeilenumschaltung + Buffer-Reset (ohne Abhängigkeit von onFocus/onClick) */
+  const switchToRow = useCallback(
+    (
+      targetIdx: number,
+      reason: 'auto-advance' | 'manual-advance' | 'row-click' | 'input-focus' | 'clamp',
+      options?: { nextGuardState?: GuardState; baselineWeight?: number | null; bumpCycle?: boolean; focusInput?: boolean }
+    ) => {
+      const currentRows = rowsRef.current;
+      if (currentRows.length === 0) return;
+
+      const clamped = Math.max(0, Math.min(currentRows.length - 1, targetIdx));
+      const nextRow = currentRows[clamped];
+      const prevIdx = activeIndexRef.current;
+      const prevRowId = activeRowIdRef.current;
+
+      activeIndexRef.current = clamped;
+      activeRowIdRef.current = nextRow?.stage ?? null;
       setActiveIndex(clamped);
-      onActiveStageChange?.(clamped);
-      isUserTypingRef.current = false;
-      const row = rows[clamped];
-      if (row && !row.isEmptyStage) {
+      onActiveStageChangeRef.current?.(clamped);
+
+      if (options?.bumpCycle) {
+        cycleIdRef.current += 1;
+        committedForRowKeyRef.current = null;
+      }
+
+      if (options?.nextGuardState !== undefined) {
+        guardStateRef.current = options.nextGuardState;
+      }
+      if (options && 'baselineWeight' in options) {
+        baselineWeightRef.current = options.baselineWeight ?? null;
+      }
+
+      if (reason !== 'input-focus') {
+        isUserTypingRef.current = false;
+        lastLoggedSamplesRef.current = -1;
+        onResetStabilityRef.current?.();
+      }
+
+      devLog('rowChange', {
+        reason,
+        fromIdx: prevIdx,
+        fromRowId: prevRowId,
+        toIdx: clamped,
+        toRowId: nextRow?.stage ?? null,
+        guardState: guardStateRef.current,
+        baseline: baselineWeightRef.current,
+        cycleId: cycleIdRef.current,
+      });
+
+      if (options?.focusInput && nextRow && !nextRow.isEmptyStage) {
+        isProgrammaticFocusRef.current = true;
         requestAnimationFrame(() => {
           inputRefs.current[clamped]?.focus();
+          // Sicherheits-Reset, falls das Feld bereits fokussiert war oder im Hintergrund-Tab kein focus-Event feuert
+          window.setTimeout(() => {
+            isProgrammaticFocusRef.current = false;
+          }, 60);
         });
       }
     },
-    [rows, onActiveStageChange]
+    [devLog]
   );
 
-  // Sync aktive Stufe beim ersten Mount / wenn Stufenanzahl sinkt
-  useEffect(() => {
-    if (activeIndex >= rows.length && rows.length > 0) {
-      const next = rows.length - 1;
-      setActiveIndex(next);
-      onActiveStageChange?.(next);
-    } else {
-      onActiveStageChange?.(activeIndex);
-    }
-  }, [rows.length, activeIndex, onActiveStageChange]);
+  /** Isolierter Commit-Helper: schreibt das Gewicht ausschließlich in die aktuelle Ref-Zeile und schaltet weiter */
+  const commitWeightToRow = useCallback(
+    (grams: number, source: 'auto' | 'manual', seqLabel: string) => {
+      const idx = activeIndexRef.current;
+      const currentRows = rowsRef.current;
+      const currentRow = currentRows[idx];
+      if (!currentRow || currentRow.isEmptyStage) return false;
 
-  // Automatische Übernahme + sofortiger Fokus-Sprung auf die nächste Stufe (nur Stufen 1..9)
+      const rowKey = `${cycleIdRef.current}:${currentRow.stage}`;
+      if (source === 'auto' && committedForRowKeyRef.current === rowKey) {
+        return false;
+      }
+
+      committedForRowKeyRef.current = rowKey;
+      const formatted = grams.toFixed(1);
+      onChangeRowValueRef.current(idx, formatted);
+
+      devLog('autoCommit', {
+        source,
+        seq: seqLabel,
+        rowIdx: idx,
+        rowId: currentRow.stage,
+        grams: Number(formatted),
+        rowKey,
+      });
+
+      const nextIdx = idx + 1;
+      if (nextIdx < currentRows.length) {
+        switchToRow(nextIdx, source === 'auto' ? 'auto-advance' : 'manual-advance', {
+          nextGuardState: 'WAITING_FOR_DROP',
+          baselineWeight: grams,
+          focusInput: true,
+        });
+      } else {
+        guardStateRef.current = 'WAITING_FOR_DROP';
+        baselineWeightRef.current = grams;
+        lastLoggedSamplesRef.current = -1;
+        onResetStabilityRef.current?.();
+      }
+      return true;
+    },
+    [devLog, switchToRow]
+  );
+
+  // Beim Mount / Re-Aktivieren der Waage Stabilitätsbuffer sauber leeren & Initialzustand setzen
+  useEffect(() => {
+    if (!scaleEnabled) return;
+    activeIndexRef.current = Math.max(0, Math.min(rowsRef.current.length - 1, activeIndexRef.current));
+    activeRowIdRef.current = rowsRef.current[activeIndexRef.current]?.stage ?? null;
+    guardStateRef.current = 'ARMED_INITIAL';
+    baselineWeightRef.current = null;
+    committedForRowKeyRef.current = null;
+    isUserTypingRef.current = false;
+    lastLoggedSamplesRef.current = -1;
+    lastProcessedPacketSeqRef.current = packetSeq;
+    lastProcessedStableSeqRef.current = stableSeq;
+    onResetStabilityRef.current?.();
+    onActiveStageChangeRef.current?.(activeIndexRef.current);
+  }, [scaleEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sicherheits-Clamp, falls sich die Stufenanzahl verringert
+  useEffect(() => {
+    if (rows.length > 0 && activeIndexRef.current >= rows.length) {
+      switchToRow(rows.length - 1, 'clamp', { nextGuardState: 'ARMED_INITIAL', baselineWeight: null });
+    }
+  }, [rows.length, switchToRow]);
+
+  // Stabilitäts- & Drop-Guard-Pipeline: reagiert rein auf neue Waagen-Pakete (kein onFocus/onClick nötig)
   useEffect(() => {
     if (!scaleEnabled || transferMode !== 'auto-stable') return;
-    if (!isStable || liveGrams === null) return;
-    if (stableSeq === lastHandledSeqRef.current) return;
+    if (liveGrams === null) return;
 
-    const currentRow = rows[activeIndex];
+    const hasNewPacket = packetSeq !== lastProcessedPacketSeqRef.current;
+    const hasNewStable = stableSeq !== lastProcessedStableSeqRef.current;
+    if (!hasNewPacket && !hasNewStable) return;
+
+    lastProcessedPacketSeqRef.current = packetSeq;
+    if (hasNewStable) {
+      lastProcessedStableSeqRef.current = stableSeq;
+    }
+
+    const idx = activeIndexRef.current;
+    const currentRow = rowsRef.current[idx];
     if (!currentRow || currentRow.isEmptyStage) return;
 
-    // Nicht überschreiben, während der Nutzer aktiv in diesem Feld tippt
-    if (isUserTypingRef.current) return;
+    const guard = guardStateRef.current;
+    const baseline = baselineWeightRef.current;
 
-    const prev = lastAppliedGramsRef.current;
-    if (prev !== null && prev - liveGrams < MIN_STEP_DROP_GRAMS) {
+    // 1) Zustand WAITING_FOR_DROP: auf Abheben (<= DROP_TO_EMPTY_GRAMS) oder deutlichen Abfall (>= 8g) warten
+    if (guard === 'WAITING_FOR_DROP') {
+      const liftedOff = liveGrams <= DROP_TO_EMPTY_GRAMS;
+      const steppedDown = baseline !== null && baseline - liveGrams >= MIN_STEP_DROP_GRAMS;
+
+      if (liftedOff || steppedDown) {
+        guardStateRef.current = 'ARMED_AFTER_DROP';
+        // Kein lastCommittedWeight-Blocker: Baseline löschen, damit auch ein identisches/nahes Zielgewicht
+        // beim erneuten Auflegen in der neuen Zeile sofort übernommen wird.
+        baselineWeightRef.current = null;
+        isUserTypingRef.current = false;
+        lastLoggedSamplesRef.current = -1;
+        onResetStabilityRef.current?.();
+
+        devLog('dropDetected', {
+          reason: liftedOff ? 'lift-off' : 'step-drop',
+          rowIdx: idx,
+          rowId: currentRow.stage,
+          liveGrams,
+          prevBaseline: baseline,
+          nextGuard: guardStateRef.current,
+        });
+      }
       return;
     }
 
-    lastHandledSeqRef.current = stableSeq;
-    lastAppliedGramsRef.current = liveGrams;
+    // 2) Leere Waage (<= DROP_TO_EMPTY_GRAMS) niemals automatisch in eine Stufe eintragen
+    if (liveGrams <= DROP_TO_EMPTY_GRAMS) {
+      return;
+    }
 
-    onChangeRowValue(activeIndex, liveGrams.toFixed(1));
+    // 3) Nicht überschreiben, solange der Nutzer aktiv manuell in diesem Feld tippt
+    if (isUserTypingRef.current) {
+      return;
+    }
 
-    const nextIdx = activeIndex + 1;
-    if (nextIdx < rows.length) {
-      focusStage(nextIdx);
+    // 4) Kompaktes Stability-Tick-Logging (nur bei Fortschritt im 5-Paket-Fenster)
+    const targetSamples = COSORI_CONFIG.stabilityWindowPackets;
+    if (samplesInWindow > 0 && samplesInWindow !== lastLoggedSamplesRef.current) {
+      lastLoggedSamplesRef.current = samplesInWindow;
+      devLog('stabilityTick', {
+        rowIdx: idx,
+        rowId: currentRow.stage,
+        guard,
+        liveGrams,
+        samples: `${samplesInWindow}/${targetSamples}`,
+        stable: isStable,
+        packetSeq,
+      });
+    }
+
+    // 5) Commit ausschließlich, wenn das 5-Paket-Fenster stabil ist
+    if (isStable && samplesInWindow >= targetSamples) {
+      commitWeightToRow(liveGrams, 'auto', `p${packetSeq}/s${stableSeq}`);
     }
   }, [
     scaleEnabled,
     transferMode,
-    isStable,
-    liveGrams,
+    packetSeq,
     stableSeq,
-    activeIndex,
-    rows,
-    onChangeRowValue,
-    focusStage,
+    liveGrams,
+    isStable,
+    samplesInWindow,
+    commitWeightToRow,
+    devLog,
   ]);
 
   // Manuelle Übernahme über „Wert übernehmen“-Button in der ScaleBar
@@ -127,18 +317,8 @@ export const SpeedWeighingBoard: React.FC<SpeedWeighingBoardProps> = ({
     lastHandledManualSeqRef.current = manualApplySeq;
     if (liveGrams === null) return;
 
-    const currentRow = rows[activeIndex];
-    if (!currentRow || currentRow.isEmptyStage) return;
-
-    lastAppliedGramsRef.current = liveGrams;
-    lastHandledSeqRef.current = stableSeq;
-    onChangeRowValue(activeIndex, liveGrams.toFixed(1));
-
-    const nextIdx = activeIndex + 1;
-    if (nextIdx < rows.length) {
-      focusStage(nextIdx);
-    }
-  }, [manualApplySeq, scaleEnabled, liveGrams, rows, activeIndex, stableSeq, onChangeRowValue, focusStage]);
+    commitWeightToRow(liveGrams, 'manual', `m${manualApplySeq}`);
+  }, [manualApplySeq, scaleEnabled, liveGrams, commitWeightToRow]);
 
   const activeRow = rows[activeIndex];
   const isEmptyStageActive = Boolean(scaleEnabled && activeRow?.isEmptyStage);
@@ -244,9 +424,12 @@ export const SpeedWeighingBoard: React.FC<SpeedWeighingBoardProps> = ({
                 <tr
                   key={row.stage}
                   onClick={() => {
-                    if (scaleEnabled) {
-                      setActiveIndex(idx);
-                      onActiveStageChange?.(idx);
+                    if (scaleEnabled && idx !== activeIndexRef.current) {
+                      switchToRow(idx, 'row-click', {
+                        nextGuardState: 'ARMED_INITIAL',
+                        baselineWeight: null,
+                        bumpCycle: true,
+                      });
                     }
                   }}
                   className={`border-t transition ${
@@ -288,27 +471,30 @@ export const SpeedWeighingBoard: React.FC<SpeedWeighingBoardProps> = ({
                         inputMode="decimal"
                         placeholder="?"
                         value={row.value}
-                        onPointerDown={() => {
-                          isUserTypingRef.current = true;
-                        }}
-                        onKeyDown={() => {
-                          isUserTypingRef.current = true;
+                        onKeyDown={(e) => {
+                          if (!['Tab', 'Enter', 'Escape'].includes(e.key)) {
+                            isUserTypingRef.current = true;
+                          }
                         }}
                         onFocus={() => {
-                          setActiveIndex(idx);
-                          onActiveStageChange?.(idx);
+                          if (isProgrammaticFocusRef.current) {
+                            isProgrammaticFocusRef.current = false;
+                            return;
+                          }
+                          if (idx !== activeIndexRef.current) {
+                            switchToRow(idx, 'input-focus', {
+                              nextGuardState: 'ARMED_INITIAL',
+                              baselineWeight: null,
+                              bumpCycle: true,
+                            });
+                          }
                         }}
                         onBlur={() => {
                           isUserTypingRef.current = false;
                         }}
                         onChange={(e) => {
                           isUserTypingRef.current = true;
-                          const nextVal = e.target.value;
-                          onChangeRowValue(idx, nextVal);
-                          const parsed = parseFloat(nextVal.replace(',', '.'));
-                          if (!Number.isNaN(parsed)) {
-                            lastAppliedGramsRef.current = parsed;
-                          }
+                          onChangeRowValueRef.current(idx, e.target.value);
                         }}
                         className={`w-24 rounded-md border px-2.5 py-1.5 text-center font-mono outline-none ${
                           darkMode

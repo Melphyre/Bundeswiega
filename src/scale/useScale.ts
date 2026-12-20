@@ -6,6 +6,7 @@ import {
   parseWeight,
   StabilityResult,
 } from './cosoriConfig';
+import { debugLog } from '../utils/debugLogger';
 
 export type ScaleStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 export type TransferMode = 'auto-stable' | 'manual';
@@ -29,6 +30,12 @@ interface UseScaleOptions {
   onApplyGrams: (grams: number, target: ScaleTarget | null) => void;
   /** Optional: verhindert Auto-Übernahme während aktiver manueller Eingabe */
   isUserEditing?: () => boolean;
+  /** Striktes Admin-Gate für Debug-Flags, Hex-Logs & Console-Ausgaben */
+  isAdmin?: boolean;
+  /** Zentrales Debug-Flag aus useAdminDebug */
+  debugEnabled?: boolean;
+  /** Optionaler Setter zum Synchronisieren des Scale-Debug-Flags in useAdminDebug */
+  onDebugEnabledChange?: (enabled: boolean) => void;
 }
 
 const MODE_KEY = 'bw_scale_transfer_mode';
@@ -63,8 +70,15 @@ function mapError(err: unknown): string {
   return err instanceof Error ? `Bluetooth-Fehler: ${err.message}` : 'Unbekannter Bluetooth-Fehler.';
 }
 
-export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
+export function useScale({
+  onApplyGrams,
+  isUserEditing,
+  isAdmin = false,
+  debugEnabled: externalDebugEnabled,
+  onDebugEnabledChange,
+}: UseScaleOptions) {
   const isSupported = isCompatibleScaleBrowser();
+  const effectiveIsAdmin = Boolean(isAdmin);
 
   const [scaleEnabledInGame, setScaleEnabledInGame] = useState(false);
   const [activeTarget, setActiveTarget] = useState<ScaleTarget | null>({
@@ -77,10 +91,45 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [liveWeight, setLiveWeight] = useState<StabilityResult | null>(null);
   const [stableSeq, setStableSeq] = useState(0);
+  const [packetSeq, setPacketSeq] = useState(0);
   const [transferMode, setTransferModeState] = useState<TransferMode>(readInitialMode);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
-  const [debugEnabled, setDebugEnabled] = useState(false);
+  const [internalDebugEnabled, setInternalDebugEnabled] = useState(false);
   const [debugLogs, setDebugLogs] = useState<DebugLogEntry[]>([]);
+
+  const effectiveDebugEnabled = effectiveIsAdmin
+    ? Boolean(externalDebugEnabled !== undefined ? externalDebugEnabled : internalDebugEnabled)
+    : false;
+
+  const setDebugEnabled = useCallback(
+    (enabled: boolean) => {
+      if (!effectiveIsAdmin) {
+        setInternalDebugEnabled(false);
+        setDebugLogs([]);
+        return;
+      }
+      const next = Boolean(enabled);
+      if (onDebugEnabledChange) {
+        onDebugEnabledChange(next);
+      } else {
+        setInternalDebugEnabled(next);
+      }
+      if (!next) {
+        setDebugLogs([]);
+      }
+    },
+    [effectiveIsAdmin, onDebugEnabledChange]
+  );
+
+  // Sofortiges Verwerfen von Debug-Logs, falls Admin-Status entfällt oder Debug ausgeschaltet wird
+  useEffect(() => {
+    if (!effectiveIsAdmin || !effectiveDebugEnabled) {
+      setDebugLogs((prev) => (prev.length === 0 ? prev : []));
+    }
+    if (!effectiveIsAdmin) {
+      setInternalDebugEnabled(false);
+    }
+  }, [effectiveIsAdmin, effectiveDebugEnabled]);
 
   const deviceRef = useRef<BluetoothDevice | null>(null);
   const charRef = useRef<BluetoothRemoteGATTCharacteristic | null>(null);
@@ -90,6 +139,7 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
   const logIdRef = useRef(0);
   const recentWeightsRef = useRef<number[]>([]);
   const stableSeqRef = useRef(0);
+  const packetSeqRef = useRef(0);
   const unmountedRef = useRef(false);
 
   const onApplyRef = useRef(onApplyGrams);
@@ -100,6 +150,8 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
   modeRef.current = transferMode;
   const targetRef = useRef(activeTarget);
   targetRef.current = activeTarget;
+  const captureHexLogsRef = useRef(effectiveIsAdmin && effectiveDebugEnabled);
+  captureHexLogsRef.current = effectiveIsAdmin && effectiveDebugEnabled;
 
   const clearTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -117,19 +169,22 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
     const parsed = parseWeight(value);
 
     if (!parsed) {
-      logIdRef.current += 1;
-      setDebugLogs((prev) =>
-        [
-          {
-            id: logIdRef.current,
-            timestamp: formatTime(new Date()),
-            hex,
-            parsed: null,
-            valid: false,
-          },
-          ...prev,
-        ].slice(0, 200)
-      );
+      if (captureHexLogsRef.current) {
+        logIdRef.current += 1;
+        setDebugLogs((prev) =>
+          [
+            {
+              id: logIdRef.current,
+              timestamp: formatTime(new Date()),
+              hex,
+              parsed: null,
+              valid: false,
+            },
+            ...prev,
+          ].slice(0, 200)
+        );
+        debugLog('scale', 'invalidPacket', { hex });
+      }
       return; // Still ignorieren (keine Auto-Übernahme, kein Crash)
     }
 
@@ -151,23 +206,34 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
     };
 
     setLiveWeight(nextWeight);
+    packetSeqRef.current += 1;
+    setPacketSeq(packetSeqRef.current);
     if (stable) {
       stableSeqRef.current += 1;
       setStableSeq(stableSeqRef.current);
     }
-    logIdRef.current += 1;
-    setDebugLogs((prev) =>
-      [
-        {
-          id: logIdRef.current,
-          timestamp: formatTime(new Date()),
-          hex,
-          parsed: nextWeight,
-          valid: true,
-        },
-        ...prev,
-      ].slice(0, 200)
-    );
+    if (captureHexLogsRef.current) {
+      logIdRef.current += 1;
+      setDebugLogs((prev) =>
+        [
+          {
+            id: logIdRef.current,
+            timestamp: formatTime(new Date()),
+            hex,
+            parsed: nextWeight,
+            valid: true,
+          },
+          ...prev,
+        ].slice(0, 200)
+      );
+      if (stable) {
+        debugLog('scale', 'packetStable', {
+          grams: parsed.grams,
+          samples: history.length,
+          packetSeq: packetSeqRef.current,
+        });
+      }
+    }
 
     if (stable && modeRef.current === 'auto-stable' && !editingRef.current?.()) {
       onApplyRef.current(parsed.grams, targetRef.current);
@@ -336,6 +402,15 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
     }
   }, [clearTimer, connect, connectGatt]);
 
+  const resetStability = useCallback(() => {
+    recentWeightsRef.current = [];
+    setLiveWeight((prev) =>
+      prev && (prev.stable || prev.samplesInWindow > 0)
+        ? { ...prev, stable: false, samplesInWindow: 0 }
+        : prev
+    );
+  }, []);
+
   const applyCurrentWeight = useCallback(() => {
     if (liveWeight) onApplyRef.current(liveWeight.grams, targetRef.current);
   }, [liveWeight]);
@@ -381,12 +456,15 @@ export function useScale({ onApplyGrams, isUserEditing }: UseScaleOptions) {
     deviceName,
     liveWeight,
     stableSeq,
+    packetSeq,
+    resetStability,
     transferMode,
     setTransferMode,
     reconnectAttempt,
-    debugEnabled,
+    isAdminDebugAllowed: effectiveIsAdmin,
+    debugEnabled: effectiveDebugEnabled,
     setDebugEnabled,
-    debugLogs,
+    debugLogs: effectiveIsAdmin ? debugLogs : [],
     clearDebugLogs: () => setDebugLogs([]),
     connect,
     reconnectNow,

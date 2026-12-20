@@ -1,4 +1,10 @@
 import React, { useEffect, useRef } from 'react';
+import {
+  getCachedFireTextures,
+  LoadedFireTextures,
+  loadFireTextures,
+} from './cosmetics/backgrounds/fireTheme';
+import { resolveColorlessState, resolveWaterPalette } from '../utils/waterThemeColor';
 
 export type FrameShape = 'rect' | 'circle';
 
@@ -20,27 +26,61 @@ interface Spark {
   size: number;
 }
 
+interface InfernoColorMode {
+  isColorless: boolean;
+  rgb: [number, number, number];
+  cssRgb: string;
+  primaryColor: string;
+  midGlow: string;
+  tipGlow: string;
+  coreHot: string;
+  shadowRgba: string;
+}
+
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
 }
 
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace('#', '').trim();
-  if (clean.length === 3) {
+function clampByte(n: number) {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function resolveInfernoColorMode(parent: HTMLElement | null, propColor?: string): InfernoColorMode {
+  const { isColorless, rawColor } = resolveColorlessState(parent, propColor);
+  if (isColorless) {
     return {
-      r: parseInt(clean[0] + clean[0], 16),
-      g: parseInt(clean[1] + clean[1], 16),
-      b: parseInt(clean[2] + clean[2], 16),
+      isColorless: true,
+      rgb: [239, 68, 68],
+      cssRgb: '239, 68, 68',
+      primaryColor: 'rgb(239, 68, 68)',
+      midGlow: 'rgba(249, 115, 22, 0.72)',
+      tipGlow: 'rgba(249, 115, 22, 0)',
+      coreHot: 'rgba(253, 224, 71, 0.56)',
+      shadowRgba: 'rgba(249, 115, 22, 0.65)',
     };
   }
-  if (clean.length === 6) {
-    return {
-      r: parseInt(clean.slice(0, 2), 16),
-      g: parseInt(clean.slice(2, 4), 16),
-      b: parseInt(clean.slice(4, 6), 16),
-    };
-  }
-  return { r: 239, g: 68, b: 68 };
+
+  const palette = resolveWaterPalette(parent, rawColor);
+  const [r, g, b] = palette.rgb;
+  // Starkes Rot nicht zu Rosa/Weiß aufhellen -> tiefe Glut-Orange-Nuance
+  const isWarmRed = r > 170 && r > g * 1.7 && r > b * 1.7;
+  const midGlow = isWarmRed
+    ? `rgba(${clampByte(r)}, ${clampByte(Math.min(118, g + 46))}, ${clampByte(Math.max(10, b * 0.4))}, 0.72)`
+    : `rgba(${clampByte(r * 1.08 + 18)}, ${clampByte(g * 1.08 + 18)}, ${clampByte(b * 1.08 + 18)}, 0.68)`;
+  const coreHot = isWarmRed
+    ? 'rgba(255, 165, 62, 0.56)'
+    : `rgba(${clampByte(r * 1.18 + 38)}, ${clampByte(g * 1.18 + 38)}, ${clampByte(b * 1.18 + 38)}, 0.52)`;
+
+  return {
+    isColorless: false,
+    rgb: [r, g, b],
+    cssRgb: `${r}, ${g}, ${b}`,
+    primaryColor: `rgb(${r}, ${g}, ${b})`,
+    midGlow,
+    tipGlow: `rgba(${r}, ${g}, ${b}, 0)`,
+    coreHot,
+    shadowRgba: `rgba(${r}, ${g}, ${b}, 0.62)`,
+  };
 }
 
 /** Lebendigere Flammenkrone: breite Basis + schmalere, wechselnde Zungen */
@@ -61,6 +101,33 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const offscreenRef = useRef<HTMLCanvasElement | null>(null);
+  const bandCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const texturesRef = useRef<LoadedFireTextures>(
+    getCachedFireTextures() ?? { embers: null, flames: null }
+  );
+  const renderOnceRef = useRef<(() => void) | null>(null);
+
+  // Texturen genau einmal über den geteilten Cache/Loader beziehen (kein Reload bei ResizeObserver)
+  useEffect(() => {
+    const cached = getCachedFireTextures();
+    if (cached && (cached.embers || cached.flames)) {
+      texturesRef.current = cached;
+      renderOnceRef.current?.();
+      return;
+    }
+
+    let cancelled = false;
+    loadFireTextures().then((loaded) => {
+      if (cancelled) return;
+      texturesRef.current = loaded;
+      renderOnceRef.current?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -68,6 +135,18 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
     const ctx = canvas.getContext('2d');
     const parent = canvas.parentElement;
     if (!ctx || !parent) return;
+
+    if (!offscreenRef.current) offscreenRef.current = document.createElement('canvas');
+    if (!bandCanvasRef.current) bandCanvasRef.current = document.createElement('canvas');
+    if (!maskCanvasRef.current) maskCanvasRef.current = document.createElement('canvas');
+
+    const offCanvas = offscreenRef.current;
+    const offCtx = offCanvas.getContext('2d');
+    const bandCanvas = bandCanvasRef.current;
+    const bandCtx = bandCanvas.getContext('2d');
+    const maskCanvas = maskCanvasRef.current;
+    const maskCtx = maskCanvas.getContext('2d');
+    if (!offCtx || !bandCtx || !maskCtx) return;
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -83,6 +162,19 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
     let totalW = 0;
     let totalH = 0;
     let dpr = 1;
+    let cachedEmbersImg: HTMLImageElement | null = null;
+    let cachedEmbersPattern: CanvasPattern | null = null;
+
+    const ensureEmbersPattern = (img: HTMLImageElement) => {
+      if (cachedEmbersImg !== img) {
+        cachedEmbersImg = img;
+        try {
+          cachedEmbersPattern = offCtx.createPattern(img, 'repeat');
+        } catch {
+          cachedEmbersPattern = null;
+        }
+      }
+    };
 
     const resize = () => {
       const rect = parent.getBoundingClientRect();
@@ -109,26 +201,28 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
     const startTime = performance.now();
     let lastTime = startTime;
     let rafId = 0;
+    let isDisposed = false;
 
-    const resolveAccent = () => {
-      if (color && color !== 'none' && color !== 'transparent') return color;
-      const cssVar = getComputedStyle(parent).getPropertyValue('--frame-color').trim();
-      return cssVar || '#ef4444';
-    };
-
-    const traceBoxPath = (x: number, y: number, w: number, h: number, r: number) => {
-      ctx.beginPath();
+    const traceBoxPath = (
+      targetCtx: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      r: number
+    ) => {
+      targetCtx.beginPath();
       if (shape === 'circle') {
-        ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
+        targetCtx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
         return;
       }
       const rad = Math.min(r, w / 2, h / 2);
-      ctx.moveTo(x + rad, y);
-      ctx.arcTo(x + w, y, x + w, y + h, rad);
-      ctx.arcTo(x + w, y + h, x, y + h, rad);
-      ctx.arcTo(x, y + h, x, y, rad);
-      ctx.arcTo(x, y, x + w, y, rad);
-      ctx.closePath();
+      targetCtx.moveTo(x + rad, y);
+      targetCtx.arcTo(x + w, y, x + w, y + h, rad);
+      targetCtx.arcTo(x + w, y + h, x, y + h, rad);
+      targetCtx.arcTo(x, y + h, x, y, rad);
+      targetCtx.arcTo(x, y, x + w, y, rad);
+      targetCtx.closePath();
     };
 
     const drawEdgeTongue = (
@@ -138,7 +232,7 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       dy: number,
       length: number,
       halfWidth: number,
-      rgb: { r: number; g: number; b: number },
+      colorMode: InfernoColorMode,
       alpha: number,
       drift: number
     ) => {
@@ -148,10 +242,15 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       const tipY = y + dy * length + py * drift;
 
       const grad = ctx.createLinearGradient(x, y, tipX, tipY);
-      grad.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.45})`);
-      grad.addColorStop(0.35, `rgba(249, 115, 22, ${alpha * 0.62})`);
-      grad.addColorStop(0.78, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha * 0.22})`);
-      grad.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
+      if (colorMode.isColorless) {
+        grad.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.45})`);
+        grad.addColorStop(0.35, `rgba(249, 115, 22, ${alpha * 0.62})`);
+      } else {
+        grad.addColorStop(0, colorMode.coreHot);
+        grad.addColorStop(0.35, colorMode.midGlow);
+      }
+      grad.addColorStop(0.78, `rgba(${colorMode.cssRgb}, ${alpha * 0.24})`);
+      grad.addColorStop(1, colorMode.tipGlow);
 
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -176,7 +275,178 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       ctx.fill();
     };
 
+    const drawInfernoTextureLayer = (
+      t: number,
+      left: number,
+      top: number,
+      right: number,
+      cx: number,
+      cy: number,
+      circleR: number,
+      arcTopY: number,
+      segments: number,
+      colorMode: InfernoColorMode,
+      getTopRimPoint: (u: number, insetRatio: number) => { x: number; y: number }
+    ) => {
+      const { embers, flames } = texturesRef.current;
+      const embersReady = Boolean(embers && embers.complete && embers.naturalWidth > 0);
+      const flamesReady = Boolean(flames && flames.complete && flames.naturalWidth > 0);
+      if (!embersReady && !flamesReady) return;
+
+      const pw = Math.max(1, Math.round(totalW * dpr));
+      const ph = Math.max(1, Math.round(totalH * dpr));
+      if (offCanvas.width !== pw || offCanvas.height !== ph) {
+        offCanvas.width = pw;
+        offCanvas.height = ph;
+      }
+      if (bandCanvas.width !== pw || bandCanvas.height !== ph) {
+        bandCanvas.width = pw;
+        bandCanvas.height = ph;
+      }
+      if (maskCanvas.width !== pw || maskCanvas.height !== ph) {
+        maskCanvas.width = pw;
+        maskCanvas.height = ph;
+      }
+
+      if (embersReady && embers) ensureEmbersPattern(embers);
+
+      // 1. Aufsteigende Glut- & Flammentextur auf Offscreen-Canvas aufbauen
+      offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      offCtx.globalCompositeOperation = 'source-over';
+      offCtx.globalAlpha = 1;
+      offCtx.clearRect(0, 0, totalW, totalH);
+
+      offCtx.save();
+      if (!colorMode.isColorless && 'filter' in offCtx) {
+        offCtx.filter = 'grayscale(100%) contrast(1.4) brightness(1.15)';
+      }
+
+      const driftX = prefersReducedMotion ? 0 : Math.sin(t * 1.4) * 10 * scale;
+      const rise = prefersReducedMotion ? 0 : (t * 28 * scale) % 256;
+
+      if (embersReady && cachedEmbersPattern) {
+        cachedEmbersPattern.setTransform(
+          new DOMMatrix().translate(driftX, -rise).scale(0.36, 0.36)
+        );
+        offCtx.globalAlpha = 0.72;
+        offCtx.fillStyle = cachedEmbersPattern;
+        offCtx.fillRect(0, 0, totalW, totalH);
+      }
+
+      if (flamesReady && flames) {
+        offCtx.globalCompositeOperation = 'screen';
+        offCtx.globalAlpha = 0.76;
+        const sway = prefersReducedMotion ? 0 : Math.sin(t * 2.6) * 8 * scale;
+        const tileW = Math.max(48, totalW * 0.56);
+        const scrollY = prefersReducedMotion ? 0 : (t * 32 * scale) % (totalH * 0.5);
+        offCtx.drawImage(flames, -6 + sway, -scrollY * 0.35, tileW + 14, totalH + 18);
+        offCtx.drawImage(
+          flames,
+          totalW - tileW - 6 - sway * 0.8,
+          -scrollY * 0.25,
+          tileW + 14,
+          totalH + 18
+        );
+      }
+      offCtx.restore();
+
+      // 2. Maske strikt auf schmales Rahmenband + obere Flammenkrone beschränken
+      //    (Zentrum hinter Test_Uwe bleibt vollständig transparent!)
+      maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      maskCtx.globalCompositeOperation = 'source-over';
+      maskCtx.globalAlpha = 1;
+      maskCtx.clearRect(0, 0, totalW, totalH);
+
+      maskCtx.save();
+      if ('filter' in maskCtx) {
+        maskCtx.filter = `blur(${(1.6 * scale).toFixed(2)}px)`;
+      }
+
+      // Rahmenband-Stroke (rect oder circle)
+      traceBoxPath(maskCtx, left, top, boxW, boxH, borderRadius);
+      maskCtx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      maskCtx.lineWidth = (shape === 'circle' ? 11.5 : 13) * scale;
+      maskCtx.stroke();
+
+      // Obere Flammenkrone mit weichem vertikalen Auslauf nach oben
+      const crownGrad = maskCtx.createLinearGradient(0, arcTopY + 6 * scale, 0, arcTopY - 34 * scale);
+      crownGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      crownGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.68)');
+      crownGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      maskCtx.fillStyle = crownGrad;
+      maskCtx.beginPath();
+      const startRim = getTopRimPoint(0, 0.94);
+      maskCtx.moveTo(startRim.x, startRim.y + 4 * scale);
+      for (let i = 0; i <= segments; i++) {
+        const u = i / segments;
+        const rim = getTopRimPoint(u, 0.94);
+        const h = flameHeightAt(u, t) * 29 * scale;
+        maskCtx.lineTo(rim.x, rim.y - h);
+      }
+      if (shape === 'circle') {
+        for (let i = segments; i >= 0; i--) {
+          const u = i / segments;
+          const rim = getTopRimPoint(u, 0.94);
+          maskCtx.lineTo(rim.x, rim.y + 4 * scale);
+        }
+      } else {
+        maskCtx.lineTo(right - 2 * scale, top + 4 * scale);
+      }
+      maskCtx.closePath();
+      maskCtx.fill();
+      maskCtx.restore();
+
+      // Innenbereich sauber wieder freistanzen, damit Test_Uwe niemals überdeckt wird
+      maskCtx.save();
+      maskCtx.globalCompositeOperation = 'destination-out';
+      if (shape === 'circle') {
+        const clearR = Math.max(0, circleR - 3.5 * scale);
+        maskCtx.fillStyle = '#000';
+        maskCtx.beginPath();
+        maskCtx.arc(cx, cy, clearR, 0, Math.PI * 2);
+        maskCtx.fill();
+      } else {
+        const inset = 3.5 * scale;
+        const iw = Math.max(0, boxW - inset * 2);
+        const ih = Math.max(0, boxH - inset * 2);
+        if (iw > 0 && ih > 0) {
+          traceBoxPath(maskCtx, left + inset, top + inset, iw, ih, Math.max(2, borderRadius - inset));
+          maskCtx.fillStyle = '#000';
+          maskCtx.fill();
+        }
+      }
+      maskCtx.restore();
+
+      // 3. Textur in Band+Krone stanzen und bei Swatch-Farbe gezielt einfärben
+      bandCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bandCtx.globalCompositeOperation = 'source-over';
+      bandCtx.globalAlpha = 1;
+      bandCtx.clearRect(0, 0, totalW, totalH);
+      bandCtx.drawImage(offCanvas, 0, 0, totalW, totalH);
+
+      if (!colorMode.isColorless) {
+        bandCtx.save();
+        bandCtx.globalCompositeOperation = 'source-atop';
+        bandCtx.fillStyle = `rgba(${colorMode.cssRgb}, 0.45)`;
+        bandCtx.fillRect(0, 0, totalW, totalH);
+        bandCtx.restore();
+      }
+
+      bandCtx.save();
+      bandCtx.globalCompositeOperation = 'destination-in';
+      bandCtx.drawImage(maskCanvas, 0, 0, totalW, totalH);
+      bandCtx.restore();
+
+      // 4. Texturiertes Flammenmeer per screen über den Glow blenden
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = colorMode.isColorless ? 0.88 : 0.82;
+      ctx.drawImage(bandCanvas, 0, 0, totalW, totalH);
+      ctx.restore();
+    };
+
     const render = (now: number) => {
+      if (isDisposed) return;
       if (boxW <= 0 || boxH <= 0) {
         if (!prefersReducedMotion) rafId = requestAnimationFrame(render);
         return;
@@ -185,8 +455,7 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       const t = prefersReducedMotion ? 0.4 : (now - startTime) / 1000;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-      const accent = resolveAccent();
-      const rgb = hexToRgb(accent);
+      const colorMode = resolveInfernoColorMode(parent, color);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, totalW, totalH);
@@ -200,14 +469,32 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
       const circleR = Math.min(boxW, boxH) / 2;
       const arcTopY = shape === 'circle' ? cy - circleR : top;
       const pulse = 0.85 + 0.15 * Math.sin(t * 4.2);
+      const segments = Math.max(44, Math.floor(boxW / 3.5));
+
+      // Hilfsfunktion: Basispunkt entlang der Oberseite (gerade bei rect, oberer Bogen bei circle)
+      const getTopRimPoint = (u: number, insetRatio: number) => {
+        if (shape === 'circle') {
+          const halfSpan = circleR * insetRatio;
+          const dx = (u - 0.5) * 2 * halfSpan;
+          const yRim = cy - Math.sqrt(Math.max(0, circleR * circleR - dx * dx));
+          return { x: cx + dx, y: yRim };
+        }
+        const insetPx = insetRatio < 0.9 ? 8 * scale : 4 * scale;
+        return {
+          x: left + insetPx + u * Math.max(8, boxW - insetPx * 2),
+          y: top,
+        };
+      };
 
       // 1. Weicher Glow/Schein rund um den gesamten Rahmen
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.shadowColor = `rgba(249, 115, 22, ${0.65 * pulse})`;
-      ctx.shadowBlur = 20 * scale;
-      traceBoxPath(left, top, boxW, boxH, borderRadius);
-      ctx.strokeStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.58)`;
+      ctx.shadowColor = colorMode.isColorless
+        ? `rgba(249, 115, 22, ${0.65 * pulse})`
+        : colorMode.shadowRgba;
+      ctx.shadowBlur = 18 * scale;
+      traceBoxPath(ctx, left, top, boxW, boxH, borderRadius);
+      ctx.strokeStyle = `rgba(${colorMode.cssRgb}, 0.56)`;
       ctx.lineWidth = 3.2 * scale;
       ctx.stroke();
       ctx.restore();
@@ -230,8 +517,8 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
             0.62,
             11 * scale * flick,
             4.2 * scale * flick,
-            rgb,
-            0.56,
+            colorMode,
+            0.54,
             drift
           );
           drawEdgeTongue(
@@ -241,14 +528,14 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
             0.62,
             11 * scale * flick,
             4.2 * scale * flick,
-            rgb,
-            0.56,
+            colorMode,
+            0.54,
             -drift
           );
         } else {
           const y = top + boxH * f;
-          drawEdgeTongue(left, y, -0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, rgb, 0.56, drift);
-          drawEdgeTongue(right, y, 0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, rgb, 0.56, -drift);
+          drawEdgeTongue(left, y, -0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, colorMode, 0.54, drift);
+          drawEdgeTongue(right, y, 0.78, 0.62, 11 * scale * flick, 4.2 * scale * flick, colorMode, 0.54, -drift);
         }
       });
 
@@ -265,8 +552,8 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
             0.92,
             10 * scale * flick,
             5.0 * scale * flick,
-            rgb,
-            0.5,
+            colorMode,
+            0.48,
             drift
           );
         } else {
@@ -278,47 +565,31 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
             0.92,
             10 * scale * flick,
             5.0 * scale * flick,
-            rgb,
-            0.5,
+            colorMode,
+            0.48,
             drift
           );
         }
       });
       ctx.restore();
 
-      // Hilfsfunktion: Basispunkt entlang der Oberseite (gerade bei rect, oberer Bogen bei circle)
-      const getTopRimPoint = (u: number, insetRatio: number) => {
-        if (shape === 'circle') {
-          const halfSpan = circleR * insetRatio;
-          const dx = (u - 0.5) * 2 * halfSpan;
-          const yRim = cy - Math.sqrt(Math.max(0, circleR * circleR - dx * dx));
-          return { x: cx + dx, y: yRim };
-        }
-        const insetPx = insetRatio < 0.9 ? 8 * scale : 4 * scale;
-        return {
-          x: left + insetPx + u * Math.max(8, boxW - insetPx * 2),
-          y: top,
-        };
-      };
-
-      // 3. Flammenmeer über die komplette Oberseite (weichere Basis, schärfere Zungen)
-      const segments = Math.max(44, Math.floor(boxW / 3.5));
+      // 3. Prozedurales Flammenmeer über die Oberseite (farb- & farblos-synchronisiert)
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      if ('filter' in ctx) ctx.filter = `blur(${(1.9 * scale).toFixed(2)}px)`;
-      ctx.shadowColor = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.55)`;
+      if ('filter' in ctx) ctx.filter = `blur(${(1.8 * scale).toFixed(2)}px)`;
+      ctx.shadowColor = colorMode.shadowRgba;
       ctx.shadowBlur = 12 * scale;
 
       const outerGrad = ctx.createLinearGradient(0, arcTopY + 8 * scale, 0, arcTopY - 32 * scale);
-      outerGrad.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.15)`);
-      outerGrad.addColorStop(0.22, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.88)`);
-      outerGrad.addColorStop(0.68, 'rgba(249, 115, 22, 0.68)');
-      outerGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      outerGrad.addColorStop(0, `rgba(${colorMode.cssRgb}, 0.14)`);
+      outerGrad.addColorStop(0.22, `rgba(${colorMode.cssRgb}, 0.82)`);
+      outerGrad.addColorStop(0.68, colorMode.isColorless ? 'rgba(249, 115, 22, 0.65)' : colorMode.midGlow);
+      outerGrad.addColorStop(1, colorMode.tipGlow);
 
       ctx.fillStyle = outerGrad;
       ctx.beginPath();
       const outerStart = getTopRimPoint(0, 0.92);
-      ctx.moveTo(outerStart.x, outerStart.y + 8 * scale);
+      ctx.moveTo(outerStart.x, outerStart.y + 4 * scale);
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
         const rim = getTopRimPoint(u, 0.92);
@@ -329,25 +600,25 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
         for (let i = segments; i >= 0; i--) {
           const u = i / segments;
           const rim = getTopRimPoint(u, 0.92);
-          ctx.lineTo(rim.x, rim.y + 8 * scale);
+          ctx.lineTo(rim.x, rim.y + 4 * scale);
         }
       } else {
-        ctx.lineTo(right - 4 * scale, top + 8 * scale);
+        ctx.lineTo(right - 4 * scale, top + 4 * scale);
       }
       ctx.closePath();
       ctx.fill();
 
       // Innerer Kern ohne harte Kante
-      const innerGrad = ctx.createLinearGradient(0, arcTopY + 7 * scale, 0, arcTopY - 18 * scale);
-      innerGrad.addColorStop(0, 'rgba(255, 251, 235, 0.08)');
-      innerGrad.addColorStop(0.32, 'rgba(253, 224, 71, 0.56)');
-      innerGrad.addColorStop(0.72, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.35)`);
-      innerGrad.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
+      const innerGrad = ctx.createLinearGradient(0, arcTopY + 6 * scale, 0, arcTopY - 18 * scale);
+      innerGrad.addColorStop(0, colorMode.isColorless ? 'rgba(255, 251, 235, 0.08)' : `rgba(${colorMode.cssRgb}, 0.08)`);
+      innerGrad.addColorStop(0.32, colorMode.coreHot);
+      innerGrad.addColorStop(0.72, `rgba(${colorMode.cssRgb}, 0.34)`);
+      innerGrad.addColorStop(1, colorMode.tipGlow);
 
       ctx.fillStyle = innerGrad;
       ctx.beginPath();
       const innerStart = getTopRimPoint(0, 0.84);
-      ctx.moveTo(innerStart.x, innerStart.y + 7 * scale);
+      ctx.moveTo(innerStart.x, innerStart.y + 3 * scale);
       for (let i = 0; i <= segments; i++) {
         const u = i / segments;
         const rim = getTopRimPoint(u, 0.84);
@@ -358,16 +629,31 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
         for (let i = segments; i >= 0; i--) {
           const u = i / segments;
           const rim = getTopRimPoint(u, 0.84);
-          ctx.lineTo(rim.x, rim.y + 7 * scale);
+          ctx.lineTo(rim.x, rim.y + 3 * scale);
         }
       } else {
-        ctx.lineTo(right - 8 * scale, top + 7 * scale);
+        ctx.lineTo(right - 8 * scale, top + 3 * scale);
       }
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // 4. Aufsteigende Funken
+      // 4. Texturiertes Flammenmeer (Feuer_Textur.jpeg & Flammen_Textur.jpeg) strikt in Band & Krone geclippt
+      drawInfernoTextureLayer(
+        t,
+        left,
+        top,
+        right,
+        cx,
+        cy,
+        circleR,
+        arcTopY,
+        segments,
+        colorMode,
+        getTopRimPoint
+      );
+
+      // 5. Aufsteigende Funken
       if (!prefersReducedMotion && Math.random() < (compact ? 0.45 : 0.65) && sparks.length < 30) {
         const u = 0.06 + Math.random() * 0.88;
         const rim = getTopRimPoint(u, 0.86);
@@ -395,7 +681,12 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = alpha > 0.5 ? '#fef08a' : `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+        ctx.fillStyle =
+          alpha > 0.5
+            ? colorMode.isColorless
+              ? '#fef08a'
+              : colorMode.coreHot
+            : colorMode.primaryColor;
         ctx.globalAlpha = alpha * 0.9;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
@@ -403,13 +694,20 @@ export const InfernoFrame: React.FC<InfernoFrameProps> = ({
         ctx.restore();
       }
 
-      if (!prefersReducedMotion) {
+      if (!prefersReducedMotion && !isDisposed) {
         rafId = requestAnimationFrame(render);
       }
     };
 
+    renderOnceRef.current = () => {
+      if (isDisposed) return;
+      render(performance.now());
+    };
+
     rafId = requestAnimationFrame(render);
     return () => {
+      isDisposed = true;
+      renderOnceRef.current = null;
       cancelAnimationFrame(rafId);
       observer.disconnect();
     };

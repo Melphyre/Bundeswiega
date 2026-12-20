@@ -1520,11 +1520,17 @@ html, body {
   background-color: #000000 !important;
   position: relative !important;
   overflow: hidden !important;
+  isolation: isolate !important;
 }
 
-/* 1. Heißer weißer Kern + Übergang in die gewählte Farbe (z.B. var(--selected-color)) */
-.name-anim-fire::before,
-.fire-effect-container::before {
+.name-anim-fire:has(.bw-fire-bg-host),
+.fire-effect-container:has(.bw-fire-bg-host) {
+  background-image: none !important;
+}
+
+/* Legacy-Fallback nur ohne aktives FireSurfaceBackground-Canvas */
+.name-anim-fire:not(:has(.bw-fire-bg-host))::before,
+.fire-effect-container:not(:has(.bw-fire-bg-host))::before {
   content: '';
   position: absolute;
   bottom: -20%;
@@ -1546,9 +1552,8 @@ html, body {
   z-index: 1;
 }
 
-/* 2. Aufsteigende Funken in der gewählten Farbe */
-.name-anim-fire::after,
-.fire-effect-container::after {
+.name-anim-fire:not(:has(.bw-fire-bg-host))::after,
+.fire-effect-container:not(:has(.bw-fire-bg-host))::after {
   content: '';
   position: absolute;
   inset: -20px 0;
@@ -1564,6 +1569,15 @@ html, body {
   pointer-events: none;
   border-radius: inherit;
   z-index: 2;
+}
+
+/* Sobald das Canvas aktiv ist, keinerlei alte Pseudo-Overlays über dem Feuer zulassen */
+.name-anim-fire:has(.bw-fire-bg-host)::before,
+.name-anim-fire:has(.bw-fire-bg-host)::after,
+.fire-effect-container:has(.bw-fire-bg-host)::before,
+.fire-effect-container:has(.bw-fire-bg-host)::after {
+  content: none !important;
+  display: none !important;
 }
 
 /* Lesbarkeit des Spielernamens über dem Feuereffekt sicherstellen */
@@ -1847,6 +1861,7 @@ html, body {
 .water-effect-container {
   position: relative !important;
   overflow: hidden !important;
+  isolation: isolate !important;
   background-color: #030d1a !important;
   background-color: color-mix(in srgb, var(--selected-color, var(--name-accent-color, #0284c7)) 35%, #020617) !important;
 }
@@ -1894,8 +1909,8 @@ html, body {
   z-index: 2;
 }
 
-/* Fallback ::before / ::after wenn außerhalb von PlayerNameTag ohne HTML-Markup verwendet */
-.name-anim-waves:not(:has(.water-surface))::before {
+/* Fallback ::before nur wenn weder .water-surface noch Canvas .bw-water-bg-host gerendert wird */
+.name-anim-waves:not(:has(.water-surface)):not(:has(.bw-water-bg-host))::before {
   content: '';
   position: absolute;
   inset: -15px;
@@ -1912,6 +1927,13 @@ html, body {
   pointer-events: none;
   border-radius: inherit;
   z-index: 1;
+}
+
+/* Sobald das Canvas-Element aktiv ist, keinerlei CSS-Pseudo-Overlay über dem Canvas zulassen */
+.name-anim-waves:has(.bw-water-bg-host)::before,
+.name-anim-waves:has(.bw-water-bg-host)::after {
+  content: none !important;
+  display: none !important;
 }
 
 @keyframes waterFlow {
@@ -2452,7 +2474,7 @@ html, body {
 .bw-surf-host {
   position: relative;
   isolation: isolate;
-  --frame-color: #0284c7;
+  --frame-color: #3b82f6;
 }
 
 .bw-surf-content {
@@ -2464,6 +2486,85 @@ html, body {
   position: absolute;
   pointer-events: none;
   z-index: 5;
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 16%, #000 84%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 8%, #000 84%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 16%, #000 84%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 8%, #000 84%, transparent 100%);
+  mask-composite: intersect;
+}
+
+.bw-surf-host[data-shape='circle'] .bw-surf-canvas {
+  -webkit-mask-image: radial-gradient(circle at 50% 54%, #000 58%, transparent 96%);
+  mask-image: radial-gradient(circle at 50% 54%, #000 58%, transparent 96%);
+}
+
+.bw-water-bg-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  mix-blend-mode: normal;
+  border-radius: inherit;
+}
+
+.bw-water-bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+
+.bw-water-bg-host .nametag-label {
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+}
+
+.bw-fire-bg-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  background-image: none !important;
+  z-index: 0;
+  mix-blend-mode: normal;
+  border-radius: inherit;
+}
+
+[data-bg-theme='fire'] .nametag-surface {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background-image: none !important;
+}
+
+.bw-fire-bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  mix-blend-mode: normal;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bw-fire-bg-host > :not(canvas),
+[data-bg-theme='fire'] .nametag-label {
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
 }
 
 .bw-bg-layer {
@@ -2526,7 +2627,7 @@ html, body {
     opacity: 0.85;
   }
   .bw-surf-canvas {
-    opacity: 0.85;
+    opacity: 0.45;
   }
   .bw-matrix-frame-column {
     animation: none !important;

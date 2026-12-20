@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { FrameShape } from '../utils/framePath';
+import { LoadedSurfTextures, loadSurfTextures } from './surfTextures';
 
 interface SurfCrashFrameProps {
   shape?: FrameShape;
@@ -18,6 +19,7 @@ interface SprayParticle {
   size: number;
   life: number;
   maxLife: number;
+  tinted: boolean;
 }
 
 interface Ripple {
@@ -26,6 +28,7 @@ interface Ripple {
   r: number;
   maxR: number;
   alpha: number;
+  tinted: boolean;
 }
 
 function clamp(v: number, min: number, max: number) {
@@ -37,23 +40,27 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace('#', '').trim();
-  if (clean.length === 3) {
-    return {
-      r: parseInt(clean[0] + clean[0], 16),
-      g: parseInt(clean[1] + clean[1], 16),
-      b: parseInt(clean[2] + clean[2], 16),
-    };
+function parseCssColorToRgb(colorStr: string): [number, number, number] {
+  const c = colorStr.trim();
+  if (c.startsWith('#')) {
+    const hex =
+      c.length === 4
+        ? c
+            .slice(1)
+            .split('')
+            .map((ch) => ch + ch)
+            .join('')
+        : c.slice(1, 7);
+    const num = parseInt(hex, 16);
+    if (!Number.isNaN(num)) {
+      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+    }
   }
-  if (clean.length === 6) {
-    return {
-      r: parseInt(clean.slice(0, 2), 16),
-      g: parseInt(clean.slice(2, 4), 16),
-      b: parseInt(clean.slice(4, 6), 16),
-    };
+  const rgbMatch = c.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+  if (rgbMatch) {
+    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
   }
-  return { r: 59, g: 130, b: 246 };
+  return [59, 130, 246]; // Fallback #3B82F6
 }
 
 export function SurfCrashFrame({
@@ -64,6 +71,21 @@ export function SurfCrashFrame({
   className = '',
 }: SurfCrashFrameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const texturesRef = useRef<LoadedSurfTextures>({ oceanFoam: null, waveCrest: null });
+  const renderOnceRef = useRef<(() => void) | null>(null);
+
+  // Texturen genau einmal laden (nicht bei ResizeObserver oder Re-Render)
+  useEffect(() => {
+    let cancelled = false;
+    loadSurfTextures().then((loaded) => {
+      if (cancelled) return;
+      texturesRef.current = loaded;
+      renderOnceRef.current?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -77,8 +99,8 @@ export function SurfCrashFrame({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const s = compact ? 0.65 : 1;
-    const padTop = Math.round(34 * s);
-    const padSide = Math.round(24 * s);
+    const padTop = Math.round(44 * s);
+    const padSide = Math.round(28 * s);
     const padBottom = Math.round(26 * s);
 
     let boxW = 0;
@@ -86,6 +108,8 @@ export function SurfCrashFrame({
     let totalW = 0;
     let totalH = 0;
     let dpr = 1;
+    let cachedFoamImg: HTMLImageElement | null = null;
+    let cachedFoamPattern: CanvasPattern | null = null;
 
     const resize = () => {
       const rect = parent.getBoundingClientRect();
@@ -115,10 +139,16 @@ export function SurfCrashFrame({
     const startTime = lastFrameTime;
     let rafId = 0;
 
-    const resolveAccent = () => {
-      if (color && color !== 'none' && color !== 'transparent') return color;
-      const cssVar = getComputedStyle(parent).getPropertyValue('--frame-color').trim();
-      return cssVar || '#3b82f6';
+    const getFoamPattern = (img: HTMLImageElement): CanvasPattern | null => {
+      if (cachedFoamImg !== img) {
+        cachedFoamImg = img;
+        try {
+          cachedFoamPattern = ctx.createPattern(img, 'repeat');
+        } catch {
+          cachedFoamPattern = null;
+        }
+      }
+      return cachedFoamPattern;
     };
 
     const render = (now: number) => {
@@ -133,9 +163,15 @@ export function SurfCrashFrame({
       const elapsed = (now - startTime) / 1000;
       const cycleDuration = 4.4;
       const cycleIndex = Math.floor(elapsed / cycleDuration);
-      const phase = prefersReducedMotion ? 0.55 : (elapsed % cycleDuration) / cycleDuration;
+      const phase = prefersReducedMotion ? 0.52 : (elapsed % cycleDuration) / cycleDuration;
 
-      const rgb = hexToRgb(resolveAccent());
+      // Aktive Rahmenfarbe live aus --frame-color lesen (Fallback auf color-Prop / #3B82F6)
+      const cssVarColor =
+        getComputedStyle(parent).getPropertyValue('--frame-color').trim() ||
+        (color && color !== 'none' && color !== 'transparent' ? color : '') ||
+        '#3B82F6';
+      const [r, g, b] = parseCssColorToRgb(cssVarColor);
+      const frameRgb = `${r}, ${g}, ${b}`;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, totalW, totalH);
@@ -146,81 +182,148 @@ export function SurfCrashFrame({
       const bottom = top + boxH;
       const surfaceY = bottom + 4 * s;
 
-      // 0.00-0.46 Aufbau | 0.46-0.72 Brechen | 0.72-0.94 Rückzug ins Becken | 0.94-1.00 Ruhe
+      // 0.00-0.46 Aufbau | 0.46-0.70 Brechen | 0.70-0.90 Vollständiger Rückzug | 0.90-1.00 Ruhe
       const rise = smoothstep(0.03, 0.46, phase);
-      const retract = 1 - smoothstep(0.7, 0.93, phase);
-      const wavePower = phase > 0.94 ? 0 : clamp(rise * retract, 0, 1);
-      const crash = smoothstep(0.44, 0.56, phase) * (1 - smoothstep(0.64, 0.84, phase));
+      const retract = 1 - smoothstep(0.68, 0.9, phase);
+      const wavePower = phase >= 0.9 ? 0 : clamp(rise * retract, 0, 1);
+      const crash = smoothstep(0.42, 0.56, phase) * (1 - smoothstep(0.64, 0.85, phase));
+      const restFade = 1 - smoothstep(0.84, 0.96, phase);
 
-      // 1. Dauerhafte Wasseroberfläche unten
-      const sidePad = 10 * s;
-      const basinGrad = ctx.createLinearGradient(0, surfaceY - 2 * s, 0, totalH);
-      basinGrad.addColorStop(0, 'rgba(186, 230, 253, 0.78)');
-      basinGrad.addColorStop(0.45, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.55)`);
-      basinGrad.addColorStop(1, 'rgba(2, 132, 199, 0)');
+      const { oceanFoam, waveCrest } = texturesRef.current;
+
+      // 1. Dauerhafte Wasseroberfläche unten (in aktiver Rahmenfarbe, weich verblendet)
+      const sidePad = 18 * s;
+      const basinGrad = ctx.createLinearGradient(0, surfaceY - 5 * s, 0, totalH);
+      basinGrad.addColorStop(0, `rgba(${frameRgb}, 0)`);
+      basinGrad.addColorStop(0.2, `rgba(255, 255, 255, 0.28)`);
+      basinGrad.addColorStop(0.42, `rgba(${frameRgb}, 0.62)`);
+      basinGrad.addColorStop(1, `rgba(${frameRgb}, 0)`);
 
       ctx.save();
-      ctx.beginPath();
-      const surfSegs = 36;
-      ctx.moveTo(left - sidePad, totalH);
+      const surfSegs = 40;
+      const pathBasin = new Path2D();
+      pathBasin.moveTo(left - sidePad, totalH);
       for (let i = 0; i <= surfSegs; i++) {
         const u = i / surfSegs;
         const x = left - sidePad + u * (boxW + sidePad * 2);
-        const y = surfaceY + Math.sin(u * Math.PI * 4 - elapsed * 2.6) * 1.8 * s;
-        ctx.lineTo(x, y);
+        const edgeTaper = Math.sin(u * Math.PI);
+        const y = surfaceY + Math.sin(u * Math.PI * 3.5 - elapsed * 2.4) * 1.6 * s * edgeTaper;
+        pathBasin.lineTo(x, y);
       }
-      ctx.lineTo(right + sidePad, totalH);
-      ctx.closePath();
+      pathBasin.lineTo(right + sidePad, totalH);
+      pathBasin.closePath();
       ctx.fillStyle = basinGrad;
-      ctx.fill();
+      ctx.fill(pathBasin);
+
+      // Leichter Schaumglanz auf dem Becken in aktiver Rahmenfarbe
+      if (oceanFoam && !prefersReducedMotion) {
+        const basinPattern = getFoamPattern(oceanFoam);
+        if (basinPattern) {
+          ctx.save();
+          ctx.clip(pathBasin);
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = 0.28;
+          ctx.translate(-((elapsed * 20) % 256), 0);
+          ctx.fillStyle = basinPattern;
+          ctx.fillRect(-256, surfaceY - 4 * s, totalW + 512, totalH - surfaceY + 8 * s);
+          ctx.restore();
+        }
+      }
       ctx.restore();
 
-      // 2. Asymmetrische Brecherwelle mit Schaumkrone
+      // 2. Höhere, kräftig brechende Wellenrolle mit farb-getintetem Textur-Overlay
       if (wavePower > 0.01) {
-        const heightFactor = shape === 'circle' ? 0.52 : 0.64;
-        const maxRise = Math.min(boxH * heightFactor + 18 * s, 48 * s);
+        // ca. +30 % höhere Welle gegenüber vorher
+        const maxRise = Math.min(
+          shape === 'circle' ? boxH * 0.56 : boxH * 0.92,
+          72 * s
+        );
         const currentRise = maxRise * wavePower;
-        const waveSpan = boxW + (shape === 'circle' ? 12 : 28) * s;
+        const waveSpan = boxW + (shape === 'circle' ? 18 : 30) * s;
         const waveLeft = left + boxW / 2 - waveSpan / 2;
-        const overhang = smoothstep(0.35, 0.68, phase) * 11 * s;
+        const waveBottomY = surfaceY + 12 * s;
+        const overhang = smoothstep(0.36, 0.72, phase) * 10 * s;
 
-        const bodyGrad = ctx.createLinearGradient(0, surfaceY, 0, surfaceY - currentRise - 10 * s);
-        bodyGrad.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.72)`);
-        bodyGrad.addColorStop(0.6, 'rgba(56, 189, 248, 0.72)');
-        bodyGrad.addColorStop(1, 'rgba(224, 242, 254, 0.45)');
+        const getWaveArch = (u: number) => {
+          const base = Math.sin(u * Math.PI);
+          return Math.max(0, Math.pow(base, 1.28) * (1.04 - (u - 0.36) * 0.16));
+        };
 
-        ctx.save();
-        if ('filter' in ctx) ctx.filter = `blur(${1 * s}px)`;
-        ctx.beginPath();
-        ctx.moveTo(waveLeft, surfaceY);
-
-        const segs = 44;
+        const segs = 48;
+        const pathWaveBody = new Path2D();
+        pathWaveBody.moveTo(waveLeft, waveBottomY);
         for (let i = 0; i <= segs; i++) {
           const u = i / segs;
-          // Brecherprofil: links/Mitte höher, rechts überhängend
-          const arch = Math.pow(Math.sin(u * Math.PI), 0.78) * (1.08 - u * 0.24);
-          const chop = Math.sin(u * Math.PI * 6 - elapsed * 6.0) * 2.2 * s * wavePower;
+          const arch = getWaveArch(u);
+          const chop =
+            Math.sin(u * Math.PI * 5 - elapsed * 5.4) * 1.8 * s * wavePower * Math.sin(u * Math.PI);
           const x = waveLeft + u * waveSpan + arch * overhang;
           const y = surfaceY - arch * currentRise + chop;
-          ctx.lineTo(x, y);
+          pathWaveBody.lineTo(x, y);
         }
-        ctx.lineTo(waveLeft + waveSpan, surfaceY);
-        ctx.closePath();
-        ctx.fillStyle = bodyGrad;
-        ctx.fill();
+        pathWaveBody.lineTo(waveLeft + waveSpan, waveBottomY);
+        pathWaveBody.closePath();
 
-        // Aufgebrochene Schaumkrone beim Crash
+        // A) Wellenkörper zuerst in der aktiven Rahmenfarbe füllen
+        ctx.save();
+        if ('filter' in ctx) ctx.filter = `blur(${0.9 * s}px)`;
+        const bodyGrad = ctx.createLinearGradient(0, surfaceY - currentRise, 0, waveBottomY);
+        bodyGrad.addColorStop(0, `rgba(${frameRgb}, ${0.88 * wavePower})`);
+        bodyGrad.addColorStop(0.65, `rgba(${frameRgb}, 0.65)`);
+        bodyGrad.addColorStop(1, `rgba(${frameRgb}, 0)`);
+        ctx.fillStyle = bodyGrad;
+        ctx.fill(pathWaveBody);
+        ctx.restore();
+
+        // B) wave_texture.jpeg dezent + Farb-Tint zurück in die aktive --frame-color
+        const textureAlpha = phase >= 0.9 ? 0 : clamp(wavePower * retract, 0, 1);
+        if (textureAlpha > 0.01 && waveCrest && waveCrest.width > 0) {
+          ctx.save();
+          ctx.clip(pathWaveBody);
+          ctx.globalAlpha = textureAlpha * 0.28;
+          const drawW = Math.max(waveSpan, waveCrest.width * s);
+          const scrollX = ((elapsed * 32) % drawW) - drawW;
+          const drawY = surfaceY - currentRise - 8 * s;
+          const drawH = currentRise + 22 * s;
+          ctx.drawImage(waveCrest, waveLeft + scrollX, drawY, drawW + 28 * s, drawH);
+          ctx.drawImage(waveCrest, waveLeft + scrollX + drawW, drawY, drawW + 28 * s, drawH);
+
+          // Farb-Tint, damit die Textur niemals fix türkis bleibt
+          ctx.globalCompositeOperation = 'color';
+          ctx.globalAlpha = textureAlpha * 0.72;
+          ctx.fillStyle = `rgb(${frameRgb})`;
+          ctx.fillRect(waveLeft - 20 * s, surfaceY - currentRise - 20 * s, waveSpan + 40 * s, currentRise + 40 * s);
+          ctx.restore();
+        }
+
+        // C) ocean_textur.jpeg kräftiger für Schaum & Gischt ('screen')
+        if (textureAlpha > 0.01 && oceanFoam) {
+          const pattern = getFoamPattern(oceanFoam);
+          if (pattern) {
+            ctx.save();
+            ctx.clip(pathWaveBody);
+            ctx.globalCompositeOperation = 'screen';
+            ctx.globalAlpha = Math.min(1, textureAlpha * (0.55 + crash * 0.45));
+            ctx.translate(-((elapsed * 42) % 256), (elapsed * 18) % 256);
+            ctx.fillStyle = pattern;
+            ctx.fillRect(-256, -256, totalW + 512, totalH + 512);
+            ctx.restore();
+          }
+        }
+
+        // D) Kräftige, aufschäumende Brecherkrone (Weiß + leichter Rahmenfarben-Rand)
         if (crash > 0.05) {
           ctx.save();
-          if ('filter' in ctx) ctx.filter = `blur(${1.6 * s}px)`;
-          ctx.strokeStyle = `rgba(240, 249, 255, ${0.9 * crash})`;
-          ctx.lineWidth = (3.4 * crash + 1) * s;
+          if ('filter' in ctx) ctx.filter = `blur(${1.4 * s}px)`;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * crash})`;
+          ctx.lineWidth = (3.6 * crash + 1.0) * s;
           ctx.lineCap = 'round';
           ctx.beginPath();
           for (let i = 0; i <= segs; i++) {
             const u = i / segs;
-            const arch = Math.pow(Math.sin(u * Math.PI), 0.78) * (1.08 - u * 0.24);
-            const chop = Math.cos(u * Math.PI * 9 + elapsed * 10) * 2.8 * s * crash;
+            const arch = getWaveArch(u);
+            const chop =
+              Math.cos(u * Math.PI * 8 + elapsed * 10) * 2.2 * s * crash * Math.sin(u * Math.PI);
             const x = waveLeft + u * waveSpan + arch * overhang;
             const y = surfaceY - arch * currentRise + chop;
             if (i === 0) ctx.moveTo(x, y);
@@ -228,50 +331,59 @@ export function SurfCrashFrame({
           }
           ctx.stroke();
 
-          // Schaum-Flecken entlang des Kamms
-          for (let i = 2; i < segs - 2; i += 3) {
+          // Dichte Gischt-Schleier entlang des Kamms
+          for (let i = 3; i < segs - 3; i += 3) {
             const u = i / segs;
-            const arch = Math.pow(Math.sin(u * Math.PI), 0.78) * (1.08 - u * 0.24);
+            const arch = getWaveArch(u);
             const x = waveLeft + u * waveSpan + arch * overhang;
-            const y = surfaceY - arch * currentRise - 1 * s;
-            const r = (2.2 + ((i * 7) % 3)) * crash * s;
-            ctx.fillStyle = `rgba(255, 255, 255, ${0.65 * crash})`;
+            const y = surfaceY - arch * currentRise - 1.2 * s;
+            const rad = (2.8 + ((i * 5) % 3)) * crash * s;
+            const wispGrad = ctx.createRadialGradient(x, y, 0, x, y, rad * 1.65);
+            wispGrad.addColorStop(0, `rgba(255, 255, 255, ${0.65 * crash})`);
+            wispGrad.addColorStop(0.6, `rgba(${frameRgb}, ${0.22 * crash})`);
+            wispGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = wispGrad;
             ctx.beginPath();
-            ctx.ellipse(x, y, r * 1.5, r * 0.75, 0, 0, Math.PI * 2);
+            ctx.arc(x, y, rad * 1.65, 0, Math.PI * 2);
             ctx.fill();
           }
           ctx.restore();
         }
-        ctx.restore();
 
-        // Gischt-Auswurf beim Brechen
-        if (!prefersReducedMotion && phase >= 0.48 && cycleIndex !== lastCrashCycle) {
+        // E) Deutlich mehr Spritz- & Tropfenpartikel entlang einer höheren Wurfparabel
+        if (!prefersReducedMotion && phase >= 0.45 && cycleIndex !== lastCrashCycle) {
           lastCrashCycle = cycleIndex;
-          const count = compact
-            ? (shape === 'circle' ? 14 : 20)
-            : (shape === 'circle' ? 20 : 28);
-          for (let i = 0; i < count; i++) {
-            const u = 0.08 + (i / (count - 1)) * 0.84;
-            const arch = Math.pow(Math.sin(u * Math.PI), 0.78) * (1.08 - u * 0.24);
-            const sx = waveLeft + u * waveSpan + arch * overhang;
-            const sy = surfaceY - arch * currentRise;
-            const dir = u < 0.52 ? -1 : 1;
+          const splashCount = compact
+            ? shape === 'circle'
+              ? 24
+              : 32
+            : shape === 'circle'
+              ? 42
+              : 56;
+          for (let i = 0; i < splashCount; i++) {
+            const u = 0.08 + (i / Math.max(1, splashCount - 1)) * 0.84;
+            const arch = getWaveArch(u);
+            const sx = waveLeft + u * waveSpan + arch * overhang + (Math.random() - 0.5) * 6 * s;
+            const sy = surfaceY - arch * currentRise + (Math.random() - 0.5) * 4 * s;
+            const dir = u < 0.5 ? -1 : 1;
+            const impulse = 1.25 + Math.random() * 0.2;
             spray.push({
               x: sx,
               y: sy,
-              vx: (dir * (28 + Math.random() * 34) + (Math.random() - 0.5) * 14) * s,
-              vy: -(32 + Math.random() * 30) * s,
-              alpha: 0.85,
-              size: (1.4 + Math.random() * 1.8) * s,
+              vx: (dir * (18 + Math.random() * 34) + (Math.random() - 0.5) * 16) * s,
+              vy: -(24 + Math.random() * 28) * impulse * s,
+              alpha: 0.72 + Math.random() * 0.26,
+              size: (0.9 + Math.random() * 1.6) * s,
               life: 0,
-              maxLife: 0.65 + Math.random() * 0.35,
+              maxLife: 0.52 + Math.random() * 0.36,
+              tinted: Math.random() < 0.35,
             });
           }
         }
       }
 
-      // 3. Gischt-Partikel -> bogenförmig außen zurück in surfaceY
-      const gravity = 175 * s;
+      // 3. Gischt- & Spritzpartikel (Weiß + leicht eingefärbte Rahmenfarbe)
+      const gravity = 170 * s;
       for (let i = spray.length - 1; i >= 0; i--) {
         const p = spray[i];
         p.life += dt;
@@ -283,50 +395,51 @@ export function SurfCrashFrame({
         p.x += p.vx * dt;
         p.y += p.vy * dt;
 
-        // Um das Kärtchen herumführen
-        if (p.y > top && p.y < bottom) {
-          if (p.x > left - 2 * s && p.x < left + boxW * 0.5) p.x = left - 8 * s;
-          if (p.x < right + 2 * s && p.x >= left + boxW * 0.5) p.x = right + 8 * s;
-        }
-
         if (p.y >= surfaceY) {
-          ripples.push({
-            x: clamp(p.x, left - 14 * s, right + 14 * s),
-            y: surfaceY + 1 * s,
-            r: 2 * s,
-            maxR: (10 + Math.random() * 7) * s,
-            alpha: 0.72,
-          });
+          if (ripples.length < 36) {
+            ripples.push({
+              x: clamp(p.x, left - 12 * s, right + 12 * s),
+              y: surfaceY + 1 * s,
+              r: 1.5 * s,
+              maxR: (8 + Math.random() * 5.5) * s,
+              alpha: 0.52 * restFade,
+              tinted: p.tinted,
+            });
+          }
           spray.splice(i, 1);
           continue;
         }
 
-        const fade = 1 - p.life / p.maxLife;
-        const angle = Math.atan2(p.vy, p.vx);
+        const fade = (1 - p.life / p.maxLife) * restFade;
+        if (fade <= 0.01) continue;
         ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(angle);
-        ctx.fillStyle = `rgba(240, 249, 255, ${p.alpha * fade})`;
+        ctx.fillStyle = p.tinted
+          ? `rgba(${frameRgb}, ${p.alpha * fade * 0.85})`
+          : `rgba(255, 255, 255, ${p.alpha * fade})`;
         ctx.beginPath();
-        ctx.ellipse(0, 0, p.size * 1.45, p.size * 0.75, 0, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // 4. Rückfluss-Ringe im unteren Becken
+      // 4. Weiche Rückfluss-Ringe im unteren Becken
       for (let i = ripples.length - 1; i >= 0; i--) {
-        const r = ripples[i];
-        r.r += 18 * s * dt;
-        r.alpha -= 1.0 * dt;
-        if (r.alpha <= 0 || r.r >= r.maxR) {
+        const rp = ripples[i];
+        rp.r += 15 * s * dt;
+        rp.alpha -= 0.92 * dt;
+        const displayAlpha = rp.alpha * restFade;
+        if (rp.alpha <= 0 || rp.r >= rp.maxR) {
           ripples.splice(i, 1);
           continue;
         }
+        if (displayAlpha <= 0.01) continue;
         ctx.save();
-        ctx.strokeStyle = `rgba(224, 242, 254, ${r.alpha})`;
-        ctx.lineWidth = 1.2 * s;
+        ctx.strokeStyle = rp.tinted
+          ? `rgba(${frameRgb}, ${displayAlpha * 0.9})`
+          : `rgba(255, 255, 255, ${displayAlpha})`;
+        ctx.lineWidth = 0.9 * s;
         ctx.beginPath();
-        ctx.ellipse(r.x, r.y, r.r * 1.5, r.r * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(rp.x, rp.y, rp.r * 1.32, rp.r * 0.26, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -336,8 +449,15 @@ export function SurfCrashFrame({
       }
     };
 
+    renderOnceRef.current = () => {
+      if (prefersReducedMotion) {
+        render(performance.now());
+      }
+    };
+
     rafId = requestAnimationFrame(render);
     return () => {
+      renderOnceRef.current = null;
       cancelAnimationFrame(rafId);
       observer.disconnect();
     };

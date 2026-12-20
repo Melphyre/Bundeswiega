@@ -656,7 +656,9 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
         borderColor: colorMatch.bgHex,
         textShadow: '0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.9)',
         ['--selected-color' as any]: colorMatch.bgHex,
-        ['--name-accent-color' as any]: colorMatch.bgHex
+        ['--name-accent-color' as any]: colorMatch.bgHex,
+        ['--nametag-color' as any]: colorMatch.bgHex,
+        ['--frame-color' as any]: colorMatch.bgHex
       };
     } else if (animMatch.id === 'lightning') {
       // Blitze: Tiefschwarzer Grund (#000000), gezackte weiße Blitze mit dynamisch gefärbter Aura & Umgebungs-Flash
@@ -680,7 +682,9 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
         borderColor: colorMatch.bgHex,
         textShadow: '0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.9)',
         ['--selected-color' as any]: colorMatch.bgHex,
-        ['--name-accent-color' as any]: colorMatch.bgHex
+        ['--name-accent-color' as any]: colorMatch.bgHex,
+        ['--nametag-color' as any]: colorMatch.bgHex,
+        ['--frame-color' as any]: colorMatch.bgHex
       };
     } else if (animMatch.id === 'carbon') {
       // Carbon: Feines 4px Twill-Weave Kohlefasergewebe mit diagonalem Lackglanz & dezentem Farbakzent

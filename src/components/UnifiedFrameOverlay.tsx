@@ -5,6 +5,7 @@ import {
   UnifiedFramePatternId
 } from '../constants/frameStylesConfig';
 import { WanderingFlameFrame } from './WanderingFlameFrame';
+import { isColorlessValue } from '../utils/waterThemeColor';
 import { ElectricBoltFrame } from './ElectricBoltFrame';
 import { FrostSnowFrame } from './FrostSnowFrame';
 import { HeartRainFrame } from './HeartRainFrame';
@@ -89,10 +90,11 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
     );
   }
 
-  // 2. Wandernde Flamme (flame) — Canvas-2D lodernde Flammenzungen, Rauch-Schleier, Hotspot & Glut-Funken
+  // 2. Wandernde Flamme (flame) — Canvas-2D lodernde Flammenzungen, Textur-Band, Hotspot & Glut-Funken
   if (canonical === 'flame') {
-    const flameColor = colorHex && colorHex !== 'transparent' ? colorHex : '#F97316';
-    const flameCssVars = buildUnifiedFrameCssVars(flameColor);
+    const isFlameColorless = isColorlessValue(colorHex);
+    const flameColor = isFlameColorless ? 'transparent' : colorHex;
+    const flameCssVars = buildUnifiedFrameCssVars(isFlameColorless ? '#F97316' : colorHex);
 
     return (
       <span
@@ -205,8 +207,9 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
 
   // 4b. Inferno (inferno) — Canvas-2D loderndes Flammenmeer & aufsteigende Glut
   if (canonical === 'inferno') {
-    const infernoColor = colorHex && colorHex !== 'transparent' ? colorHex : '#F97316';
-    const infernoCssVars = buildUnifiedFrameCssVars(infernoColor);
+    const isInfernoColorless = isColorlessValue(colorHex);
+    const infernoColor = isInfernoColorless ? 'transparent' : colorHex;
+    const infernoCssVars = buildUnifiedFrameCssVars(isInfernoColorless ? '#F97316' : colorHex);
 
     return (
       <span
@@ -250,6 +253,7 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
       <span
         onClick={onClick}
         title={title}
+        data-shape={isCircle ? 'circle' : 'rect'}
         className={`bw-surf-host relative isolate ${compact ? 'p-[1.5px]' : 'p-[2px]'} ${radiusClass} overflow-visible ${frameMarkerClass} ${
           isCircle
             ? 'inline-flex items-center justify-center shrink-0'

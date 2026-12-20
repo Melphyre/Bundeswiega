@@ -1,6 +1,17 @@
 import React, { useEffect, useRef } from 'react';
 import { SeasonThemeId } from '../types/seasonal';
 import { resolveSkyCycleState } from '../utils/skyCycle';
+import {
+  getCachedChristmasTextures,
+  LoadedChristmasTextures,
+  loadChristmasTextures,
+} from '../utils/christmasTextures';
+import {
+  buildShapeTargets,
+  FireworkShape,
+  pickFireworkPalette,
+  pickFireworkShape,
+} from '../utils/fireworkShapes';
 
 interface Props {
   theme: SeasonThemeId;
@@ -33,6 +44,9 @@ interface Particle {
   life: number;
   maxLife: number;
   targetY?: number;
+  holdFrames?: number;
+  burstId?: number;
+  isShapeBurst?: boolean;
 }
 
 type AuroraPaletteMode = 'green_red_mix' | 'mostly_green' | 'mostly_red';
@@ -641,17 +655,19 @@ function drawTopStar(
   const rIn = rOut * 0.42;
 
   ctx.save();
-  // Sanfter Stern-Glow
-  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, rOut * 2.8);
-  glow.addColorStop(0, 'rgba(254, 240, 138, 0.75)');
-  glow.addColorStop(0.45, 'rgba(250, 204, 21, 0.25)');
+  // Dezenter, warmer Spitzenstern-Glow
+  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, rOut * 3.1);
+  glow.addColorStop(0, 'rgba(255, 248, 200, 0.72)');
+  glow.addColorStop(0.38, 'rgba(251, 191, 36, 0.28)');
   glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(cx, cy, rOut * 2.8, 0, Math.PI * 2);
+  ctx.arc(cx, cy, rOut * 3.1, 0, Math.PI * 2);
   ctx.fill();
 
-  // 5-zackiger Stern
+  // 5-zackiger Stern mit zartem Lichtschein
+  ctx.shadowColor = 'rgba(253, 224, 71, 0.55)';
+  ctx.shadowBlur = 7;
   ctx.fillStyle = '#fde047';
   ctx.beginPath();
   for (let p = 0; p < 10; p++) {
@@ -667,6 +683,55 @@ function drawTopStar(
   ctx.restore();
 }
 
+const christmasPatternCache = new WeakMap<
+  CanvasRenderingContext2D,
+  {
+    needlesImg: HTMLImageElement | null;
+    needlesPattern: CanvasPattern | null;
+    trunkImg: HTMLImageElement | null;
+    trunkPattern: CanvasPattern | null;
+  }
+>();
+
+function getChristmasPatterns(
+  ctx: CanvasRenderingContext2D,
+  textures?: LoadedChristmasTextures
+): { needlesPattern: CanvasPattern | null; trunkPattern: CanvasPattern | null } {
+  const needlesImg =
+    textures?.needles && textures.needles.complete && textures.needles.naturalWidth > 0
+      ? textures.needles
+      : null;
+  const trunkImg =
+    textures?.trunk && textures.trunk.complete && textures.trunk.naturalWidth > 0
+      ? textures.trunk
+      : null;
+
+  let entry = christmasPatternCache.get(ctx);
+  if (!entry) {
+    entry = { needlesImg: null, needlesPattern: null, trunkImg: null, trunkPattern: null };
+    christmasPatternCache.set(ctx, entry);
+  }
+
+  if (entry.needlesImg !== needlesImg) {
+    entry.needlesImg = needlesImg;
+    try {
+      entry.needlesPattern = needlesImg ? ctx.createPattern(needlesImg, 'repeat') : null;
+    } catch {
+      entry.needlesPattern = null;
+    }
+  }
+  if (entry.trunkImg !== trunkImg) {
+    entry.trunkImg = trunkImg;
+    try {
+      entry.trunkPattern = trunkImg ? ctx.createPattern(trunkImg, 'repeat') : null;
+    } catch {
+      entry.trunkPattern = null;
+    }
+  }
+
+  return { needlesPattern: entry.needlesPattern, trunkPattern: entry.trunkPattern };
+}
+
 export function drawChristmasTreesEnhanced(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -676,9 +741,11 @@ export function drawChristmasTreesEnhanced(
   isMobile: boolean,
   snowflakes: SnowflakeParticle[],
   treeStates: TreeSnowState[],
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  textures?: LoadedChristmasTextures
 ) {
   ctx.save();
+  const { needlesPattern, trunkPattern } = getChristmasPatterns(ctx, textures);
 
   const seed = hashDaySeed(referenceDate);
   const treeCount = isMobile
@@ -749,9 +816,55 @@ export function drawChristmasTreesEnhanced(
       }
     }
 
-    // Stamm
+    // Weicher Kontakt-Schatten direkt unter dem Stamm auf der Schneedecke
+    const shadowRx = Math.max(trunkW * 1.65, treeWidth * 0.26);
+    const shadowRy = Math.max(3.6, trunkW * 0.36);
+    ctx.save();
+    ctx.translate(tx, groundY + 1);
+    ctx.scale(shadowRx, shadowRy);
+    const contactShadow = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+    contactShadow.addColorStop(0, isDarkMode ? 'rgba(15, 23, 42, 0.46)' : 'rgba(15, 23, 42, 0.28)');
+    contactShadow.addColorStop(0.6, isDarkMode ? 'rgba(15, 23, 42, 0.18)' : 'rgba(15, 23, 42, 0.1)');
+    contactShadow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = contactShadow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Stamm (mit Baumstamm_Textur.jpeg geclippt, sauberer Fallback auf flachen Vektor)
+    const trunkX = tx - trunkW / 2;
+    const trunkY = groundY - trunkH;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(trunkX, trunkY, trunkW, trunkH);
+    ctx.clip();
+
     ctx.fillStyle = isDarkMode ? '#3f2718' : '#5c3a21';
-    ctx.fillRect(tx - trunkW / 2, groundY - trunkH, trunkW, trunkH);
+    ctx.fillRect(trunkX, trunkY, trunkW, trunkH);
+
+    if (trunkPattern) {
+      try {
+        trunkPattern.setTransform(
+          new DOMMatrix().translate(trunkX + i * 17, trunkY).scale(0.18, 0.2)
+        );
+      } catch {
+        // ältere Browser ignorieren setTransform
+      }
+      ctx.globalAlpha = isDarkMode ? 0.8 : 0.94;
+      ctx.fillStyle = trunkPattern;
+      ctx.fillRect(trunkX, trunkY, trunkW, trunkH);
+      ctx.globalAlpha = 1;
+    }
+
+    // Zylindrische Rinden-Schattierung
+    const barkShade = ctx.createLinearGradient(trunkX, trunkY, trunkX + trunkW, trunkY);
+    barkShade.addColorStop(0, 'rgba(10, 6, 4, 0.42)');
+    barkShade.addColorStop(0.38, 'rgba(255, 240, 220, 0.08)');
+    barkShade.addColorStop(1, 'rgba(10, 6, 4, 0.48)');
+    ctx.fillStyle = barkShade;
+    ctx.fillRect(trunkX, trunkY, trunkW, trunkH);
+    ctx.restore();
 
     // 3 gestaffelte Tannen-Etagen von unten nach oben
     const tiers = 3;
@@ -764,11 +877,21 @@ export function drawChristmasTreesEnhanced(
       const tierTopY = tierBottomY - foliageHeight * 0.48;
       const tierHalfW = (treeWidth * 0.5) * (1 - progress * 0.28);
       const tipX = tx + sway * (1 + progress * 0.4);
+      const rightX = tx + tierHalfW + sway * 0.4;
+      const leftX = tx - tierHalfW + sway * 0.2;
+      const curveMidX = tx + sway * 0.2;
+      const curveMidY = tierBottomY + 6;
 
       if (tier === tiers - 1) {
         highestTipX = tipX;
         highestTipY = tierTopY;
       }
+
+      const tierPath = new Path2D();
+      tierPath.moveTo(tipX, tierTopY);
+      tierPath.lineTo(rightX, tierBottomY);
+      tierPath.quadraticCurveTo(curveMidX, curveMidY, leftX, tierBottomY);
+      tierPath.closePath();
 
       const treeGrad = ctx.createLinearGradient(tx, tierTopY, tx, tierBottomY);
       if (isDarkMode) {
@@ -781,13 +904,88 @@ export function drawChristmasTreesEnhanced(
         treeGrad.addColorStop(1, '#166534');
       }
 
+      ctx.save();
+      ctx.clip(tierPath);
+
+      // Basis-Farbverlauf (dient gleichzeitig als Fallback ohne Textur)
       ctx.fillStyle = treeGrad;
+      ctx.fill(tierPath);
+
+      // Feine Tannennadel-Textur (Skalierung 0.15 im Bereich 0.12–0.18)
+      if (needlesPattern) {
+        const needleScale = 0.14 + (i % 3) * 0.015;
+        try {
+          needlesPattern.setTransform(
+            new DOMMatrix()
+              .translate(tx + sway * 0.25 + i * 37, tierTopY + tier * 29)
+              .scale(needleScale, needleScale)
+          );
+        } catch {
+          // Fallback ohne setTransform
+        }
+        ctx.globalAlpha = isDarkMode ? 0.8 : 0.92;
+        ctx.fillStyle = needlesPattern;
+        ctx.fill(tierPath);
+        ctx.globalAlpha = 1;
+      }
+
+      // Tiefere Schattierung am unteren Rand jeder Etage
+      const bottomShadow = ctx.createLinearGradient(tipX, tierTopY, tipX, tierBottomY + 6);
+      bottomShadow.addColorStop(0, 'rgba(10, 25, 15, 0)');
+      bottomShadow.addColorStop(0.55, 'rgba(10, 25, 15, 0.14)');
+      bottomShadow.addColorStop(1, 'rgba(10, 25, 15, 0.42)');
+      ctx.fillStyle = bottomShadow;
+      ctx.fill(tierPath);
+
+      // Weiche, verlaufende Schnee-Highlights nur auf den oberen Etagen-Kanten (kein harter Außenrand)
+      const leftEdgeGlow = ctx.createLinearGradient(
+        tipX,
+        tierTopY,
+        leftX,
+        tierBottomY
+      );
+      leftEdgeGlow.addColorStop(0, 'rgba(248, 250, 252, 0.56)');
+      leftEdgeGlow.addColorStop(0.45, 'rgba(248, 250, 252, 0.24)');
+      leftEdgeGlow.addColorStop(1, 'rgba(248, 250, 252, 0)');
+      ctx.strokeStyle = leftEdgeGlow;
+      ctx.lineWidth = isMobile ? 2.4 : 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(tipX, tierTopY);
-      ctx.lineTo(tx + tierHalfW + sway * 0.4, tierBottomY);
-      ctx.quadraticCurveTo(tx + sway * 0.2, tierBottomY + 6, tx - tierHalfW + sway * 0.2, tierBottomY);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(tipX, tierTopY + 1);
+      ctx.lineTo(leftX + (tipX - leftX) * 0.14, tierBottomY - (tierBottomY - tierTopY) * 0.14);
+      ctx.stroke();
+
+      const rightEdgeGlow = ctx.createLinearGradient(
+        tipX,
+        tierTopY,
+        rightX,
+        tierBottomY
+      );
+      rightEdgeGlow.addColorStop(0, 'rgba(248, 250, 252, 0.42)');
+      rightEdgeGlow.addColorStop(0.42, 'rgba(248, 250, 252, 0.16)');
+      rightEdgeGlow.addColorStop(1, 'rgba(248, 250, 252, 0)');
+      ctx.strokeStyle = rightEdgeGlow;
+      ctx.lineWidth = isMobile ? 2.0 : 2.6;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tierTopY + 1);
+      ctx.lineTo(rightX - (rightX - tipX) * 0.14, tierBottomY - (tierBottomY - tierTopY) * 0.14);
+      ctx.stroke();
+
+      // Weiche Schnee-Lippe entlang der unteren Etagenkante (subtil, gebrochen statt Rahmenstrich)
+      const rimGlow = ctx.createLinearGradient(leftX, tierBottomY, rightX, tierBottomY);
+      rimGlow.addColorStop(0, 'rgba(248, 250, 252, 0)');
+      rimGlow.addColorStop(0.28, 'rgba(248, 250, 252, 0.22)');
+      rimGlow.addColorStop(0.5, 'rgba(248, 250, 252, 0.34)');
+      rimGlow.addColorStop(0.72, 'rgba(248, 250, 252, 0.22)');
+      rimGlow.addColorStop(1, 'rgba(248, 250, 252, 0)');
+      ctx.strokeStyle = rimGlow;
+      ctx.lineWidth = isMobile ? 1.8 : 2.4;
+      ctx.beginPath();
+      ctx.moveTo(leftX + (rightX - leftX) * 0.08, tierBottomY - 0.5);
+      ctx.quadraticCurveTo(curveMidX, curveMidY - 1.5, rightX - (rightX - leftX) * 0.08, tierBottomY - 0.5);
+      ctx.stroke();
+
+      ctx.restore();
 
       // --- WEISSFÄRBUNG DURCH SCHNEEANSAMMLUNG ---
       if (state.snowAccumulation > 0.02) {
@@ -797,55 +995,78 @@ export function drawChristmasTreesEnhanced(
         ctx.beginPath();
         ctx.moveTo(tipX, tierTopY);
         ctx.lineTo(
-          tipX + (tx + tierHalfW + sway * 0.4 - tipX) * snowDepth,
+          tipX + (rightX - tipX) * snowDepth,
           tierTopY + (tierBottomY - tierTopY) * snowDepth
         );
         ctx.quadraticCurveTo(
           tipX,
           tierTopY + (tierBottomY - tierTopY) * (snowDepth + 0.06),
-          tipX + (tx - tierHalfW + sway * 0.2 - tipX) * snowDepth,
+          tipX + (leftX - tipX) * snowDepth,
           tierTopY + (tierBottomY - tierTopY) * snowDepth
         );
         ctx.closePath();
         ctx.fill();
       }
 
-      // --- KETTEN / GIRLANDEN AN DEN ETAGEN ---
+      // --- KETTEN / GIRLANDEN AN DEN ETAGEN (mit dezentem warmem Glow) ---
       const garlandY = tierBottomY - (tierBottomY - tierTopY) * 0.34;
       const gSpan = tierHalfW * 0.72;
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+      ctx.save();
+      ctx.shadowColor = 'rgba(253, 224, 71, 0.48)';
+      ctx.shadowBlur = isMobile ? 4 : 6;
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.76)';
       ctx.lineWidth = isMobile ? 1.4 : 1.8;
       ctx.beginPath();
       ctx.moveTo(tx - gSpan + sway * 0.25, garlandY - 3);
       ctx.quadraticCurveTo(tx + sway * 0.3, garlandY + 9, tx + gSpan + sway * 0.35, garlandY - 2);
       ctx.stroke();
+      ctx.restore();
 
-      // --- BUNTE KUGELN ---
+      // --- BUNTE KUGELN (mit sanftem, warmem Lichtschein) ---
       const ornamentCount = 3;
+      const ornamentR = isMobile ? 2.8 : 3.6;
       for (let o = 0; o < ornamentCount; o++) {
         const rel = -0.48 + o * 0.48;
         const ox = tx + tierHalfW * rel + sway * 0.3;
         const oy = tierBottomY - (tierBottomY - tierTopY) * (0.24 + (o % 2) * 0.18);
         const color = ornamentColors[(i + tier + o) % ornamentColors.length];
 
+        const ornGlow = ctx.createRadialGradient(ox, oy, ornamentR * 0.4, ox, oy, ornamentR * 2.4);
+        ornGlow.addColorStop(0, `${color}48`);
+        ornGlow.addColorStop(1, `${color}00`);
+        ctx.fillStyle = ornGlow;
+        ctx.beginPath();
+        ctx.arc(ox, oy, ornamentR * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(ox, oy, isMobile ? 2.8 : 3.6, 0, Math.PI * 2);
+        ctx.arc(ox, oy, ornamentR, 0, Math.PI * 2);
         ctx.fill();
 
         // Kleiner Glanzpunkt auf der Kugel
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
         ctx.beginPath();
         ctx.arc(ox - 1, oy - 1, isMobile ? 0.9 : 1.1, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // --- KONSTANTE GELBE LICHTER + UNREGELMÄSSIGER GLOW ---
+      // --- KONSTANTE GELBE LICHTER + WARMER AMBIENT-GLOW + UNREGELMÄSSIGE PEAKS ---
       const bulbCount = 3;
       for (let b = 0; b < bulbCount; b++) {
         const side = -0.55 + b * 0.55;
         const bx = tx + tierHalfW * side + sway * 0.32;
         const by = tierBottomY - (tierBottomY - tierTopY) * 0.42;
+
+        // Dezenter dauerhafter warmer Schein
+        const baseGlowR = isMobile ? 5.5 : 8;
+        const baseGlow = ctx.createRadialGradient(bx, by, 0, bx, by, baseGlowR);
+        baseGlow.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+        baseGlow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = baseGlow;
+        ctx.beginPath();
+        ctx.arc(bx, by, baseGlowR, 0, Math.PI * 2);
+        ctx.fill();
 
         // Konstantes gelbes Licht immer sichtbar
         ctx.fillStyle = '#fde047';
@@ -858,10 +1079,10 @@ export function drawChristmasTreesEnhanced(
         const burstWave2 = Math.sin(t * 0.017 + b * 4.1 - i * 1.9) * 0.5 + 0.5;
         const glowPeak = Math.pow(burstWave * burstWave2, 3); // seltenere, weiche Peaks
         if (glowPeak > 0.08) {
-          const glowR = (isMobile ? 6 : 9) * (0.6 + glowPeak * 1.1);
+          const glowR = (isMobile ? 6.5 : 10) * (0.6 + glowPeak * 1.1);
           const bulbGlow = ctx.createRadialGradient(bx, by, 0, bx, by, glowR);
-          bulbGlow.addColorStop(0, `rgba(254, 240, 138, ${0.75 * glowPeak})`);
-          bulbGlow.addColorStop(0.5, `rgba(250, 204, 21, ${0.28 * glowPeak})`);
+          bulbGlow.addColorStop(0, `rgba(254, 240, 138, ${0.72 * glowPeak})`);
+          bulbGlow.addColorStop(0.5, `rgba(250, 204, 21, ${0.26 * glowPeak})`);
           bulbGlow.addColorStop(1, 'rgba(250, 204, 21, 0)');
           ctx.fillStyle = bulbGlow;
           ctx.beginPath();
@@ -1239,6 +1460,30 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   const burstQueueRef = useRef<Array<{ x: number; y: number; theme: SeasonThemeId }>>([]);
   const particlesRef = useRef<Particle[]>([]);
   const treeStatesRef = useRef<TreeSnowState[]>([]);
+  const christmasTexturesRef = useRef<LoadedChristmasTextures>(
+    getCachedChristmasTextures() ?? { needles: null, trunk: null }
+  );
+  const groundRedrawRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!christmasTreesActive) return;
+    const cached = getCachedChristmasTextures();
+    if (cached && (cached.needles || cached.trunk)) {
+      christmasTexturesRef.current = cached;
+      groundRedrawRef.current?.();
+      return;
+    }
+
+    let cancelled = false;
+    loadChristmasTextures().then((loaded) => {
+      if (cancelled) return;
+      christmasTexturesRef.current = loaded;
+      groundRedrawRef.current?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [christmasTreesActive]);
 
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
@@ -1491,17 +1736,21 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           maxLife: 999999,
         };
       } else if (kind === 'rocket') {
-        const launchX = customX ?? width * (0.15 + Math.random() * 0.7);
-        const targetY = customY ?? height * (0.14 + Math.random() * 0.34);
-        const colorPick = palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)];
+        const spawnX =
+          customX ??
+          (Math.random() < 0.5
+            ? width * (0.1 + Math.random() * 0.22)
+            : width * (0.68 + Math.random() * 0.22)); // raus aus der Button-Mitte
+        const spawnY = customY ?? height * (0.12 + Math.random() * 0.26); // höherer Zündpunkt für bessere Sichtbarkeit
+        const [colorPick] = pickFireworkPalette();
         return {
-          x: launchX,
+          x: spawnX,
           y: height + 10,
-          prevX: launchX,
+          prevX: spawnX,
           prevY: height + 10,
-          vx: (Math.random() - 0.5) * 1.1,
-          vy: -(6.2 + Math.random() * 2.6),
-          size: 2.5,
+          vx: (Math.random() - 0.5) * 0.75,
+          vy: -(6.8 + Math.random() * 2.2),
+          size: 2.4,
           depth: 1,
           rotation: 0,
           vRot: 0,
@@ -1510,11 +1759,12 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           kind: 'rocket',
           life: 0,
           maxLife: 120,
-          targetY,
+          targetY: spawnY,
         };
       } else if (kind === 'fireworks') {
         const angle = Math.random() * Math.PI * 2;
         const speed = 1.4 + Math.random() * 4.4;
+        const [primary, accent] = pickFireworkPalette();
         return {
           x,
           y,
@@ -1522,17 +1772,15 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           prevY: y,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          size: 2.0 + Math.random() * 2.2,
+          size: 1.9 + Math.random() * 2.0,
           depth: 1,
           rotation: 0,
           vRot: 0,
           phase: Math.random() * Math.PI * 2,
-          color: kindOverride === 'fireworks' && customX !== undefined
-            ? palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)]
-            : palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)],
+          color: Math.random() > 0.72 ? accent : primary,
           kind: 'spark',
           life: 0,
-          maxLife: 48 + Math.floor(Math.random() * 34),
+          maxLife: 52 + Math.floor(Math.random() * 30),
         };
       }
 
@@ -1555,14 +1803,75 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       };
     };
 
-    const spawnFireworkExplosion = (cx: number, cy: number, forcedColor?: string) => {
-      const count = isMobile ? 20 : 34;
-      const baseColor = forcedColor || palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)];
-      const accentColor = palette.fireworks[Math.floor(Math.random() * palette.fireworks.length)];
-      for (let i = 0; i < count; i++) {
-        const p = spawnParticle(cx, cy, 'fireworks');
-        p.color = i % 3 === 0 ? accentColor : baseColor;
-        particles.push(p);
+    let nextBurstId = 1;
+    const maxConcurrentBursts = isMobile ? 3 : 4;
+
+    const countActiveBursts = (): number => {
+      const seen = new Set<number>();
+      for (let i = 0; i < particles.length; i++) {
+        const bid = particles[i].burstId;
+        if (bid !== undefined) seen.add(bid);
+      }
+      return seen.size;
+    };
+
+    const spawnFireworkExplosion = (
+      cx: number,
+      cy: number,
+      _forcedColor?: string,
+      forcedShape?: FireworkShape
+    ) => {
+      if (motionQuery?.matches) return;
+      if (countActiveBursts() >= maxConcurrentBursts) return;
+
+      const shape: FireworkShape = forcedShape ?? pickFireworkShape();
+      const isShapeBurst = shape !== 'classic';
+      const [primary, accent] = pickFireworkPalette();
+      const count = isShapeBurst
+        ? isMobile
+          ? 42
+          : 64
+        : isMobile
+          ? 28
+          : 48;
+      const targets = buildShapeTargets(shape, count);
+      const burstId = nextBurstId++;
+      const baseSpeed = isShapeBurst
+        ? isMobile
+          ? 5.2
+          : 7.8
+        : isMobile
+          ? 3.8
+          : 5.4;
+
+      for (let i = 0; i < targets.length; i++) {
+        const tgt = targets[i];
+        const jitter = isShapeBurst ? 0.98 + Math.random() * 0.04 : 0.72 + Math.random() * 0.56;
+        const speed = baseSpeed * jitter;
+        particles.push({
+          x: cx,
+          y: cy,
+          prevX: cx,
+          prevY: cy,
+          vx: tgt.dx * speed,
+          vy: tgt.dy * speed,
+          size: isShapeBurst
+            ? tgt.colorMix === 1
+              ? isMobile ? 2.2 : 2.8
+              : isMobile ? 1.9 : 2.4
+            : 1.7 + Math.random() * 1.6,
+          depth: 1,
+          rotation: 0,
+          vRot: 0,
+          phase: Math.random() * Math.PI * 2,
+          color: tgt.colorMix === 1 ? accent : primary,
+          kind: 'spark',
+          life: 0,
+          maxLife: isShapeBurst ? 78 + Math.floor(Math.random() * 12) : 54 + Math.floor(Math.random() * 28),
+          holdFrames: isShapeBurst ? 30 : 0,
+          burstId,
+          isShapeBurst,
+        });
       }
     };
 
@@ -1571,11 +1880,11 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       for (let i = 0; i < baseCount; i++) {
         particles.push(spawnParticle());
       }
-    } else if (theme === 'fireworks') {
-      // Initialer Start-Schuss für sofortiges visuelles Feedback
-      particles.push(spawnParticle(width * 0.35, height * 0.25, 'rocket'));
+    } else if (theme === 'fireworks' && !motionQuery?.matches) {
+      // Initialer Start-Schuss außerhalb des Button-Zentrums
+      particles.push(spawnParticle(width * 0.22, height * 0.24, 'rocket'));
       if (!isMobile) {
-        particles.push(spawnParticle(width * 0.68, height * 0.22, 'rocket'));
+        particles.push(spawnParticle(width * 0.78, height * 0.22, 'rocket'));
       }
     }
 
@@ -1691,66 +2000,95 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
 
     const drawRainOverlay = (t: number) => {
       ctx.save();
-      const rainColorPrimary = isDarkMode
-        ? 'rgba(224, 242, 254, 0.72)'
-        : 'rgba(15, 23, 42, 0.56)';
-      const rainColorSecondary = isDarkMode
-        ? 'rgba(186, 230, 253, 0.48)'
-        : 'rgba(224, 242, 254, 0.52)';
+      ctx.lineCap = 'round';
+      const rainGroundY = getGroundY(height, isMobile);
       const splashColor = isDarkMode
-        ? 'rgba(224, 242, 254, 0.58)'
-        : 'rgba(30, 58, 138, 0.45)';
+        ? 'rgba(224, 242, 254, 0.38)'
+        : 'rgba(51, 65, 85, 0.3)';
+      const windX = Math.sin(t * 0.008) * 1.4 - 2.1;
 
-      const drops = isMobile ? 75 : 165;
-      const windX = Math.sin(t * 0.009) * 1.6 - 2.3;
+      const layers = [
+        {
+          // Hintergrund-Ebene: feiner, langsamer, weicher
+          count: isMobile ? 48 : 105,
+          speedX: 6.2,
+          speedY: 11.2,
+          minLen: 9,
+          lenRange: 7,
+          lineWidth: isMobile ? 0.8 : 0.95,
+          windFactor: 2.3,
+          color: isDarkMode ? 'rgba(186, 230, 253, 0.24)' : 'rgba(71, 85, 105, 0.2)',
+          seedOffset: 1000,
+          splashes: false,
+        },
+        {
+          // Vordergrund-Ebene: länger, schneller, dezent akzentuiert
+          count: isMobile ? 42 : 90,
+          speedX: 10.4,
+          speedY: 17.8,
+          minLen: 15,
+          lenRange: 9,
+          lineWidth: isMobile ? 1.15 : 1.35,
+          windFactor: 3.1,
+          color: isDarkMode ? 'rgba(224, 242, 254, 0.44)' : 'rgba(30, 41, 59, 0.34)',
+          seedOffset: 2500,
+          splashes: true,
+        },
+      ];
 
-      for (let i = 0; i < drops; i++) {
-        const uLen = seededUnit(i * 19 + 3);
-        const uSpeed = seededUnit(i * 37 + 7);
-        const uAngle = seededUnit(i * 53 + 11);
-        const speedMul = 0.85 + uSpeed * 0.45;
+      for (let li = 0; li < layers.length; li++) {
+        const layer = layers[li];
+        ctx.strokeStyle = layer.color;
+        ctx.lineWidth = layer.lineWidth;
 
-        const seedX = ((i * 197 + t * 9.5 * speedMul) % (width + 140)) - 70;
-        const seedY = ((i * 313 + t * 15.5 * speedMul) % (height + 90)) - 45;
-        const len = 12 + uLen * 12; // 12 - 24 px
-        const angleScatter = (uAngle - 0.5) * 1.8;
+        for (let i = 0; i < layer.count; i++) {
+          const s = layer.seedOffset + i;
+          const uLen = seededUnit(s * 19 + 3);
+          const uSpeed = seededUnit(s * 37 + 7);
+          const uAngle = seededUnit(s * 53 + 11);
+          const speedMul = 0.86 + uSpeed * 0.38;
 
-        let drawX = seedX;
-        let drawY = seedY;
-        if (pointerRef.current.active) {
-          const dx = drawX - pointerRef.current.x;
-          const dy = drawY - pointerRef.current.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist > 0 && dist < 95) {
-            const push = ((95 - dist) / 95) * 18;
-            drawX += (dx / dist) * push;
-            drawY += (dy / dist) * (push * 0.4);
+          let drawX = ((s * 197 + t * layer.speedX * speedMul) % (width + 160)) - 80;
+          let drawY = ((s * 313 + t * layer.speedY * speedMul) % (height + 100)) - 50;
+          const len = layer.minLen + uLen * layer.lenRange;
+          const angleScatter = (uAngle - 0.5) * 1.4;
+
+          if (pointerRef.current.active) {
+            const dx = drawX - pointerRef.current.x;
+            const dy = drawY - pointerRef.current.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0 && dist < 95) {
+              const push = ((95 - dist) / 95) * (li === 0 ? 10 : 18);
+              drawX += (dx / dist) * push;
+              drawY += (dy / dist) * (push * 0.35);
+            }
           }
-        }
 
-        const endX = drawX + windX * 3.2 + angleScatter;
-        const endY = drawY + len;
+          const endX = drawX + windX * layer.windFactor + angleScatter;
+          const endY = drawY + len;
 
-        ctx.strokeStyle = i % 3 === 0 ? rainColorSecondary : rainColorPrimary;
-        ctx.lineWidth = (isMobile ? 1.25 : 1.55) + (uLen > 0.65 ? 0.35 : 0);
-        ctx.beginPath();
-        ctx.moveTo(drawX, drawY);
-        ctx.lineTo(endX, endY);
-        ctx.stroke();
-
-        // Kontrast-Aufspritz-/Splash-Ring am angehobenen Boden
-        const rainGroundY = getGroundY(height, isMobile);
-        if (endY >= rainGroundY - 10 && endY <= rainGroundY + 26 && i % 3 === 0) {
-          const splashPhase = (endY - (rainGroundY - 10)) / 28;
-          const r = 3.5 + Math.max(0, splashPhase) * (isMobile ? 7 : 10);
-          ctx.save();
-          ctx.strokeStyle = splashColor;
-          ctx.lineWidth = 1.25;
-          ctx.globalAlpha = Math.max(0.1, 0.65 - splashPhase * 0.5);
           ctx.beginPath();
-          ctx.ellipse(endX, rainGroundY - 6, r, r * 0.34, 0, 0, Math.PI * 2);
+          ctx.moveTo(drawX, drawY);
+          ctx.lineTo(endX, endY);
           ctx.stroke();
-          ctx.restore();
+
+          if (
+            layer.splashes &&
+            endY >= rainGroundY - 10 &&
+            endY <= rainGroundY + 24 &&
+            i % 3 === 0
+          ) {
+            const splashPhase = (endY - (rainGroundY - 10)) / 28;
+            const r = 3 + Math.max(0, splashPhase) * (isMobile ? 6.5 : 9.5);
+            ctx.save();
+            ctx.strokeStyle = splashColor;
+            ctx.lineWidth = 1.05;
+            ctx.globalAlpha = Math.max(0.06, 0.48 - splashPhase * 0.42);
+            ctx.beginPath();
+            ctx.ellipse(endX, rainGroundY - 6, r, r * 0.32, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
       }
       ctx.restore();
@@ -2063,18 +2401,31 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ctx.arc(0, 0, p.size, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'spark') {
-        const fade = Math.max(0, 1 - p.life / p.maxLife);
+        const hold = p.holdFrames ?? 0;
+        const rawProgress = Math.max(0, Math.min(1, p.life / p.maxLife));
+        // Motiv-Explosionen bleiben in der Haltephase klar sichtbar, danach weiches Ausfaden
+        const fade = p.isShapeBurst && p.life < hold
+          ? 0.96
+          : Math.max(0, Math.pow(1 - Math.max(0, (p.life - hold * 0.7) / Math.max(1, p.maxLife - hold * 0.7)), 1.35));
+        ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = fade;
+        ctx.shadowBlur = p.isShapeBurst ? 18 : 10;
+        ctx.shadowColor = p.color; // stärkerer Glow für Motive
         ctx.strokeStyle = p.color;
         ctx.lineWidth = p.size * 0.85;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo((p.prevX - p.x) * 2.1, (p.prevY - p.y) * 2.1);
+        const trailScale = p.isShapeBurst ? 1.65 : 2.15;
+        ctx.lineTo((p.prevX - p.x) * trailScale, (p.prevY - p.y) * trailScale);
         ctx.stroke();
-        ctx.fillStyle = p.color;
+
+        ctx.fillStyle = rawProgress < 0.22 ? '#fffef2' : p.color;
         ctx.beginPath();
-        ctx.arc(0, 0, p.size * 0.85, 0, Math.PI * 2);
+        ctx.arc(0, 0, p.size * (p.isShapeBurst ? 0.92 : 0.82), 0, Math.PI * 2);
         ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.globalCompositeOperation = 'source-over';
       } else if (p.kind === 'rain_splash') {
         const progress = Math.min(1, p.life / p.maxLife);
         const radius = p.size + progress * (isMobile ? 22 : 34);
@@ -2107,10 +2458,10 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       }
       drawSummerDayHeatShimmer(tick);
 
-      if (theme === 'fireworks') {
+      if (theme === 'fireworks' && !motionQuery?.matches) {
         autoFireworkTimer += dt;
-        const interval = isMobile ? 75 : 52;
-        if (autoFireworkTimer >= interval) {
+        const interval = isMobile ? 82 : 58;
+        if (autoFireworkTimer >= interval && countActiveBursts() < maxConcurrentBursts) {
           autoFireworkTimer = 0;
           particles.push(spawnParticle(undefined, undefined, 'rocket'));
         }
@@ -2205,8 +2556,19 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         if (p.kind === 'spark') {
           p.x += p.vx * dt;
           p.y += p.vy * dt;
-          p.vx *= 0.985;
-          p.vy += 0.055 * dt;
+          const hold = p.holdFrames ?? 0;
+          if (p.isShapeBurst && p.life < hold) {
+            // Kurze Haltephase: bremst sanft ab, fast keine Gravitation -> Form bleibt klar erkennbar
+            const drag = Math.pow(0.905, dt);
+            p.vx *= drag;
+            p.vy *= drag;
+            p.vy += 0.004 * dt;
+          } else {
+            const drag = Math.pow(p.isShapeBurst ? 0.978 : 0.98, dt);
+            p.vx *= drag;
+            p.vy *= drag;
+            p.vy += (p.isShapeBurst ? 0.042 : 0.055) * dt;
+          }
           if (p.life >= p.maxLife) {
             particles.splice(i, 1);
             continue;
@@ -2273,15 +2635,21 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         drawBubbles(ctx, bubbleBatch, tick, isDaylightRef.current, isDarkMode);
       }
 
-      const maxParticles = isMobile ? 85 : 185;
+      const maxParticles = isMobile ? 135 : 265;
       if (particles.length > maxParticles) {
         particles.splice(0, particles.length - maxParticles);
       }
 
-      animId = window.requestAnimationFrame(render);
+      if (!motionQuery?.matches) {
+        animId = window.requestAnimationFrame(render);
+      } else {
+        animId = 0;
+      }
     };
 
-    animId = window.requestAnimationFrame(render);
+    if (!motionQuery?.matches) {
+      animId = window.requestAnimationFrame(render);
+    }
 
     const onMotionChange = () => {
       if (motionQuery?.matches) {
@@ -2411,7 +2779,8 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           isMobile,
           snowFlakesForTrees,
           treeStatesRef.current,
-          referenceDateRef.current
+          referenceDateRef.current,
+          christmasTexturesRef.current
         );
 
         if (t > 0 && snowFlakesForTrees.length < snowBindings.length) {
@@ -2431,18 +2800,28 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       }
     };
 
+    groundRedrawRef.current = () => {
+      drawCombinedGround(groundTick, Boolean(snowGroundActive && snowDriftEnabled));
+    };
+
     const handleResize = () => {
       resizeGround();
       if (!shouldAnimateGround) {
         drawCombinedGround(0, false);
       }
     };
+    const resizeTarget = groundCanvas.parentElement ?? document.documentElement;
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(resizeTarget);
     window.addEventListener('resize', handleResize, { passive: true });
     window.visualViewport?.addEventListener('resize', handleResize, { passive: true });
 
     if (!shouldAnimateGround) {
       drawCombinedGround(0, false);
       return () => {
+        groundRedrawRef.current = null;
+        resizeObserver?.disconnect();
         window.removeEventListener('resize', handleResize);
         window.visualViewport?.removeEventListener('resize', handleResize);
       };
@@ -2469,7 +2848,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     motionQuery?.addEventListener?.('change', onMotionChange);
 
     return () => {
+      groundRedrawRef.current = null;
       window.cancelAnimationFrame(animId);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       window.visualViewport?.removeEventListener('resize', handleResize);
       motionQuery?.removeEventListener?.('change', onMotionChange);

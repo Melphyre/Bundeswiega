@@ -277,6 +277,14 @@ export const AdminSeasonalControl: React.FC<Props> = ({
             {(resolved.rainRollValue * 100).toFixed(1)} % • Natürlich:{' '}
             <strong>{resolved.naturalRain ? 'AKTIV' : 'INAKTIV'}</strong>
           </div>
+          <div className="text-[10px] opacity-60 mt-0.5">
+            Gewitter:{' '}
+            <strong className={resolved.isStormDay ? 'text-amber-400' : undefined}>
+              {resolved.isStormDay ? 'JA' : 'NEIN'}
+            </strong>{' '}
+            • Roll: {(resolved.stormRoll * 100).toFixed(1)} % / Chance: {Math.round(resolved.stormChance * 100)} %
+            {resolved.isStormDay ? ' (< Chance = Gewittertag)' : ' (nur an Regentagen aktiv)'}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">

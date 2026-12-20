@@ -49,6 +49,31 @@ export function isSnowGroundSeason(date: Date): boolean {
   return isInMonthDayRange(md, 1201, 131);
 }
 
+function getDayOfYear(date: Date): number {
+  const start = new Date(date.getFullYear(), 0, 0);
+  return Math.floor((date.getTime() - start.getTime()) / 86_400_000);
+}
+
+function seededRand(seed: number): number {
+  const x = Math.sin(seed * 91.3458 + 17.13) * 47453.5453;
+  return x - Math.floor(x);
+}
+
+export function getStormDayState(date: Date = new Date()) {
+  const month = date.getMonth(); // 0 = Jan .. 11 = Dez
+  const stormChance =
+    month >= 4 && month <= 7 ? 0.25 : month === 3 || month === 8 ? 0.12 : 0.02;
+
+  const daySeed = date.getFullYear() * 1000 + getDayOfYear(date);
+  const stormRoll = seededRand(daySeed + 909);
+
+  return {
+    isStormDay: stormRoll < stormChance,
+    stormRoll,
+    stormChance,
+  };
+}
+
 export function resolveSeasonalState(
   now: Date = new Date(),
   override?: {
@@ -167,6 +192,8 @@ export function resolveSeasonalState(
   if (override?.christmasTreesOverride === 'on') christmasTreesActive = true;
   if (override?.christmasTreesOverride === 'off') christmasTreesActive = false;
 
+  const stormState = getStormDayState(now);
+
   return {
     primaryTheme,
     detectedTheme,
@@ -181,6 +208,9 @@ export function resolveSeasonalState(
     inRainSeason,
     rainProb,
     rainRollValue,
+    isStormDay: stormState.isStormDay,
+    stormRoll: stormState.stormRoll,
+    stormChance: stormState.stormChance,
     snowGroundActive,
     naturalSnowGround,
     inSnowGroundSeason,

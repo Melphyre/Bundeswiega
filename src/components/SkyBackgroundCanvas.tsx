@@ -1,27 +1,27 @@
 import React, { useEffect, useRef } from 'react';
 import { lerpColor, resolveSkyCycleState } from '../utils/skyCycle';
+import {
+  getCachedSkyTextures,
+  getSkyState,
+  LoadedSkyTextures,
+  loadSkyTextures,
+  SkyState,
+} from '../utils/skyTheme';
+import {
+  DayPreset,
+  getBlendedDaySkyPreset,
+  getDaySkyPreset,
+  RAIN_DAY_PRESET,
+} from '../utils/skyPresets';
+import { getStormDayState } from '../utils/seasonalResolver';
 
 interface Props {
   simulatedDate?: Date | null;
   cloudTriggerCount?: number;
   forcedThemeMode?: 'light' | 'dark' | null;
   rainActive?: boolean;
+  isRaining?: boolean;
   lightningTriggerCount?: number;
-}
-
-interface CloudPuff {
-  ox: number;
-  oy: number;
-  r: number;
-}
-
-interface CloudCluster {
-  x: number;
-  y: number;
-  vx: number;
-  scale: number;
-  alpha: number;
-  puffs: CloudPuff[];
 }
 
 export interface BoltSegment {
@@ -209,37 +209,65 @@ export function drawLightningBolt(
 
 export const SkyBackgroundCanvas: React.FC<Props> = ({
   simulatedDate = null,
-  cloudTriggerCount = 0,
   forcedThemeMode = null,
   rainActive = false,
+  isRaining = false,
   lightningTriggerCount = 0,
 }) => {
+  const effectiveRain = Boolean(rainActive || isRaining);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const manualCloudQueueRef = useRef<number>(0);
+  const texturesRef = useRef<LoadedSkyTextures>(
+    getCachedSkyTextures() ?? { moon: null, night: null, clouds: null }
+  );
+  const cloudTileCacheRef = useRef<{
+    source: HTMLImageElement | null;
+    tiles: Record<string, HTMLCanvasElement>;
+  }>({ source: null, tiles: {} });
+  const renderOnceRef = useRef<(() => void) | null>(null);
   const manualLightningQueueRef = useRef<number>(0);
   const simulatedDateRef = useRef<Date | null>(simulatedDate);
   const forcedThemeModeRef = useRef<'light' | 'dark' | null>(forcedThemeMode);
-  const rainActiveRef = useRef<boolean>(rainActive);
+  const rainActiveRef = useRef<boolean>(effectiveRain);
 
   simulatedDateRef.current = simulatedDate;
   forcedThemeModeRef.current = forcedThemeMode;
-  rainActiveRef.current = rainActive;
+  rainActiveRef.current = effectiveRain;
 
   useEffect(() => {
-    if (cloudTriggerCount > 0) {
-      manualCloudQueueRef.current += 1;
+    const cached = getCachedSkyTextures();
+    if (cached && (cached.moon || cached.night || cached.clouds)) {
+      texturesRef.current = cached;
+      renderOnceRef.current?.();
+      return;
     }
-  }, [cloudTriggerCount]);
+
+    let cancelled = false;
+    loadSkyTextures().then((loaded) => {
+      if (cancelled) return;
+      texturesRef.current = loaded;
+      renderOnceRef.current?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (lightningTriggerCount > 0) {
       manualLightningQueueRef.current += 1;
+      renderOnceRef.current?.();
     }
   }, [lightningTriggerCount]);
 
   useEffect(() => {
+    renderOnceRef.current?.();
+  }, [simulatedDate, forcedThemeMode, effectiveRain]);
+
+  useEffect(() => {
+    const host = hostRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!host || !canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -248,64 +276,42 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
         : null;
 
-    let width = window.innerWidth;
-    let height = window.innerHeight;
+    let width = Math.max(1, host.clientWidth || window.innerWidth);
+    let height = Math.max(1, host.clientHeight || window.innerHeight);
     let isMobile = width < 768;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      width = Math.max(1, host.clientWidth || window.innerWidth);
+      height = Math.max(1, host.clientHeight || window.innerHeight);
       isMobile = width < 768;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pw = Math.floor(width * dpr);
+      const ph = Math.floor(height * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderOnceRef.current?.();
     };
 
     resize();
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    resizeObserver?.observe(host);
     window.addEventListener('resize', resize, { passive: true });
-
-    const clouds: CloudCluster[] = [];
-    // Alle 3 bis 5 Minuten (180s..300s bei ~60fps -> 10800..18000 Ticks)
-    let nextCloudInFrames = Math.floor((180 + Math.random() * 120) * 60);
-
-    const spawnCloudEvent = () => {
-      const groupSize = Math.random() < 0.55 ? 1 : 2 + Math.floor(Math.random() * 3); // 1 Wolke oder Gruppe (2..4)
-      const baseY = height * (0.12 + Math.random() * 0.28);
-      const baseSpeed = (isMobile ? 0.22 : 0.35) + Math.random() * 0.2;
-
-      for (let g = 0; g < groupSize; g++) {
-        const scale = (isMobile ? 0.65 : 0.9) + Math.random() * 0.55;
-        const puffCount = 4 + Math.floor(Math.random() * 3);
-        const puffs: CloudPuff[] = [];
-        for (let p = 0; p < puffCount; p++) {
-          puffs.push({
-            ox: (p - puffCount / 2) * 22 * scale,
-            oy: ((p % 2 === 0 ? -1 : 1) * 5 + (Math.random() - 0.5) * 6) * scale,
-            r: (18 + Math.random() * 14) * scale,
-          });
-        }
-        clouds.push({
-          x: -140 - g * (110 + Math.random() * 60),
-          y: baseY + (g - groupSize / 2) * 24,
-          vx: baseSpeed * (0.9 + Math.random() * 0.25),
-          scale,
-          alpha: 0.55 + Math.random() * 0.25,
-          puffs,
-        });
-      }
-    };
 
     let animId = 0;
     let tick = 0;
     let lastTs = performance.now();
     let rainBlend = rainActiveRef.current ? 1 : 0;
-    let wasRainActive = rainActiveRef.current;
     let activeBolt: LightningBolt | null = null;
-    // Alle 4 bis 8 Minuten (240s..480s bei ~60fps -> 14400..28800 Ticks)
-    let nextThunderCheckInFrames = Math.floor((240 + Math.random() * 240) * 60);
+    // Mindestabstand 8–22 Sekunden zwischen automatischen Gewitter-Blitzen
+    const rollNextLightningDelayMs = () => 8_000 + Math.random() * 14_000;
+    let nextAutoLightningAtTs = performance.now() + rollNextLightningDelayMs();
 
     const drawSkyAndHorizon = (
       skyTop: string,
@@ -341,6 +347,377 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       }
     };
 
+    const drawMilkyWay = (skyState: SkyState, opacityScale: number, nowTs: number) => {
+      const night = texturesRef.current.night;
+      const alpha = Math.min(0.68, skyState.milkyWayOpacity) * opacityScale;
+      if (!night || night.naturalWidth <= 0 || alpha <= 0.01) return;
+
+      const mw = skyState.milkyWayTransform;
+      const rad = (mw.rotateDeg * Math.PI) / 180;
+      const absCos = Math.abs(Math.cos(rad));
+      const absSin = Math.abs(Math.sin(rad));
+      const ox = (mw.offsetXPercent / 100) * width;
+      const oy = (mw.offsetYPercent / 100) * height;
+      const driftX = motionQuery?.matches ? 0 : Math.sin(nowTs * 0.00005) * 10;
+      const driftY = motionQuery?.matches ? 0 : Math.cos(nowTs * 0.000035) * 6;
+
+      // Exakte minimale Cover-Größe für den aktuellen Drehwinkel + Versatz,
+      // damit die Sterne scharf bleiben und dennoch keine harten Bildkanten sichtbar werden
+      const needW = (width * absCos + height * absSin + 2 * (Math.abs(ox) + 12)) * 1.02;
+      const needH = (width * absSin + height * absCos + 2 * (Math.abs(oy) + 8)) * 1.02;
+      const coverScale = Math.max(needW / night.naturalWidth, needH / night.naturalHeight);
+      const drawW = night.naturalWidth * coverScale;
+      const drawH = night.naturalHeight * coverScale;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.globalCompositeOperation = 'screen';
+      if ('filter' in ctx) {
+        ctx.filter = 'contrast(1.28) brightness(0.78)';
+      }
+      ctx.translate(width / 2, height / 2);
+      ctx.rotate(rad);
+      ctx.scale(mw.flipX ? -mw.scale : mw.scale, mw.scale);
+      ctx.drawImage(night, -drawW / 2 + ox + driftX, -drawH / 2 + oy + driftY, drawW, drawH);
+      ctx.restore();
+    };
+
+    const drawReadabilityVignette = (strength: number) => {
+      if (strength <= 0.01) return;
+      const cx = width * 0.5;
+      const cy = height * 0.46;
+      const outerR = Math.max(width, height) * 0.72;
+      const vignette = ctx.createRadialGradient(cx, cy, Math.min(width, height) * 0.06, cx, cy, outerR);
+      vignette.addColorStop(0, `rgba(2, 5, 14, ${(0.52 * strength).toFixed(3)})`);
+      vignette.addColorStop(0.58, `rgba(2, 5, 14, ${(0.24 * strength).toFixed(3)})`);
+      vignette.addColorStop(1, 'rgba(2, 5, 14, 0)');
+
+      ctx.save();
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    };
+
+    const ensureFeatheredCloudTile = (
+      img: HTMLImageElement,
+      filterCss: string,
+      denserEdge: boolean
+    ): HTMLCanvasElement | null => {
+      const cache = cloudTileCacheRef.current;
+      if (cache.source !== img) {
+        cache.source = img;
+        cache.tiles = {};
+      }
+      const cacheKey = `${filterCss}|${denserEdge ? 'd' : 's'}`;
+      if (cache.tiles[cacheKey]) {
+        return cache.tiles[cacheKey];
+      }
+
+      const tileW = Math.min(1024, Math.max(256, img.naturalWidth));
+      const tileH = Math.min(
+        512,
+        Math.max(128, Math.round((img.naturalHeight / Math.max(1, img.naturalWidth)) * tileW))
+      );
+      const tile = document.createElement('canvas');
+      tile.width = tileW;
+      tile.height = tileH;
+      const tCtx = tile.getContext('2d');
+      if (!tCtx) return null;
+
+      tCtx.clearRect(0, 0, tileW, tileH);
+      tCtx.save();
+      if ('filter' in tCtx) {
+        tCtx.filter = filterCss;
+      }
+      tCtx.drawImage(img, 0, 0, tileW, tileH);
+      tCtx.restore();
+
+      // Weiche vertikale Maske gegen harte Ober-/Unterkanten
+      tCtx.save();
+      tCtx.globalCompositeOperation = 'destination-in';
+      const vMask = tCtx.createLinearGradient(0, 0, 0, tileH);
+      vMask.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      vMask.addColorStop(denserEdge ? 0.14 : 0.24, 'rgba(255, 255, 255, 1)');
+      vMask.addColorStop(denserEdge ? 0.86 : 0.76, 'rgba(255, 255, 255, 1)');
+      vMask.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      tCtx.fillStyle = vMask;
+      tCtx.fillRect(0, 0, tileW, tileH);
+
+      // Weiche horizontale Randmaske, damit sich Wolkenkacheln nahtlos überlappen
+      const hMask = tCtx.createLinearGradient(0, 0, tileW, 0);
+      hMask.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      hMask.addColorStop(0.14, 'rgba(255, 255, 255, 1)');
+      hMask.addColorStop(0.86, 'rgba(255, 255, 255, 1)');
+      hMask.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      tCtx.fillStyle = hMask;
+      tCtx.fillRect(0, 0, tileW, tileH);
+      tCtx.restore();
+
+      cache.tiles[cacheKey] = tile;
+      return tile;
+    };
+
+    const drawDayAtmosphere = (
+      dayFactor: number,
+      dayPreset: DayPreset,
+      rainFactor: number,
+      nowTs: number
+    ) => {
+      const glowAlpha = dayPreset.sunGlowAlpha * dayFactor;
+      if (glowAlpha <= 0.005) return;
+
+      const t = motionQuery?.matches ? 0 : nowTs * 0.001;
+      const sunX = width * 0.88;
+      const sunY = height * 0.06;
+      const isSpringSummer = dayPreset.season === 'springSummer';
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      const glowR = Math.max(width, height) * (isSpringSummer ? 0.5 : 0.44);
+      const sunGlow = ctx.createRadialGradient(
+        sunX,
+        sunY,
+        isSpringSummer ? 15 : 24,
+        sunX,
+        sunY,
+        glowR
+      );
+
+      if (!isSpringSummer) {
+        // Minimaler, diffuser Lichtschein im Herbst/Winter (bei Regen auf 0 ausgeblendet)
+        sunGlow.addColorStop(0, `rgba(225, 234, 245, ${glowAlpha.toFixed(3)})`);
+        sunGlow.addColorStop(0.42, `rgba(198, 212, 228, ${(glowAlpha * 0.45).toFixed(3)})`);
+        sunGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = sunGlow;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+        return;
+      }
+
+      // Frühling/Sommer: warmer, weicher Sonnenglow + dezente Crepuscular Rays
+      sunGlow.addColorStop(0, `rgba(255, 246, 215, ${glowAlpha.toFixed(3)})`);
+      sunGlow.addColorStop(0.28, `rgba(255, 238, 195, ${(glowAlpha * 0.5).toFixed(3)})`);
+      sunGlow.addColorStop(0.65, `rgba(165, 212, 242, ${(glowAlpha * 0.2).toFixed(3)})`);
+      sunGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, width, height);
+
+      const rayStrength = dayFactor * (1 - rainFactor);
+      if (rayStrength > 0.02) {
+        const rayCount = isMobile ? 4 : 6;
+        const rayLength = Math.hypot(width, height) * 0.95;
+        for (let i = 0; i < rayCount; i++) {
+          const sway = Math.sin(t * 0.14 + i * 1.35) * 0.025;
+          const baseAngle = Math.PI * 0.62 + (i / Math.max(1, rayCount - 1)) * 0.52 + sway;
+          const spread = 0.04 + (i % 2) * 0.022;
+          const x1 = sunX + Math.cos(baseAngle - spread) * rayLength;
+          const y1 = sunY + Math.sin(baseAngle - spread) * rayLength;
+          const x2 = sunX + Math.cos(baseAngle + spread) * rayLength;
+          const y2 = sunY + Math.sin(baseAngle + spread) * rayLength;
+          const midX = (x1 + x2) * 0.5;
+          const midY = (y1 + y2) * 0.5;
+
+          const shaftGrad = ctx.createLinearGradient(sunX, sunY, midX, midY);
+          shaftGrad.addColorStop(0, `rgba(255, 248, 224, ${(0.065 * rayStrength).toFixed(3)})`);
+          shaftGrad.addColorStop(0.45, `rgba(255, 244, 210, ${(0.03 * rayStrength).toFixed(3)})`);
+          shaftGrad.addColorStop(1, 'rgba(255, 244, 210, 0)');
+
+          ctx.fillStyle = shaftGrad;
+          ctx.beginPath();
+          ctx.moveTo(sunX, sunY);
+          ctx.lineTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    };
+
+    const drawParallaxClouds = (
+      dayFactor: number,
+      seasonPreset: DayPreset,
+      rainFactor: number,
+      nowTs: number
+    ) => {
+      const rainLayerFactor = Math.max(dayFactor, rainFactor * 0.28);
+      if (dayFactor <= 0.01 && rainFactor <= 0.01) return;
+      const rawCloud = texturesRef.current.clouds;
+      if (!rawCloud || rawCloud.naturalWidth <= 0) return;
+
+      const isOvercastSeason = seasonPreset.season === 'autumnWinter';
+      const denseLayout = isOvercastSeason || rainFactor > 0.35;
+      const seasonTile =
+        rainFactor < 0.999
+          ? ensureFeatheredCloudTile(rawCloud, seasonPreset.cloudFilter, isOvercastSeason)
+          : null;
+      const rainTile =
+        rainFactor > 0.001
+          ? ensureFeatheredCloudTile(rawCloud, RAIN_DAY_PRESET.cloudFilter, true)
+          : null;
+      if (!seasonTile && !rainTile) return;
+
+      const drawSingleTileLayer = (
+        tile: HTMLCanvasElement,
+        scaleFactor: number,
+        speedPxPerMs: number,
+        alpha: number,
+        topRatio: number,
+        heightRatio: number,
+        flipSecond: boolean,
+        flattenStretch: number
+      ) => {
+        if (alpha <= 0.004) return;
+        const layerH = Math.max(120, height * heightRatio);
+        const layerW = Math.max(
+          width * scaleFactor,
+          layerH * (tile.width / tile.height) * flattenStretch
+        );
+        const stepX = layerW * (denseLayout ? 0.72 : 0.78);
+        const wrapPeriod = flipSecond ? stepX * 2 : stepX;
+        const drift = motionQuery?.matches ? 0 : (nowTs * speedPxPerMs) % wrapPeriod;
+        const y = height * topRatio;
+        const copies = Math.ceil((width + layerW + wrapPeriod) / stepX) + 1;
+
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        for (let i = -2; i < copies; i++) {
+          const x = i * stepX - drift;
+          if (flipSecond && (i & 1) !== 0) {
+            ctx.save();
+            ctx.translate(x + layerW, y);
+            ctx.scale(-1, 1);
+            ctx.drawImage(tile, 0, 0, layerW, layerH);
+            ctx.restore();
+          } else {
+            ctx.drawImage(tile, x, y, layerW, layerH);
+          }
+        }
+      };
+
+      const farScale = denseLayout ? 0.72 : 0.45;
+      const farSpeed = denseLayout ? 0.011 : 0.012;
+      const farTop = denseLayout ? -0.06 : -0.04;
+      const farH = denseLayout ? 0.52 : 0.56;
+      const farStretch = denseLayout ? 1.45 : 1;
+
+      const nearScale = denseLayout ? 0.88 : 0.75;
+      const nearSpeed = denseLayout ? 0.022 : 0.025;
+      const nearTop = denseLayout ? 0.14 : 0.18;
+      const nearH = denseLayout ? 0.8 : 0.72;
+      const nearStretch = denseLayout ? 1.18 : 1;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Nahtloser Crossfade zwischen Saison-Wolken und Regenwolken (kein harter Filter-Sprung)
+      if (seasonTile && dayFactor > 0.01) {
+        drawSingleTileLayer(
+          seasonTile,
+          farScale,
+          farSpeed,
+          seasonPreset.cloudAlphaFar * (1 - rainFactor) * dayFactor,
+          farTop,
+          farH,
+          true,
+          farStretch
+        );
+        drawSingleTileLayer(
+          seasonTile,
+          nearScale,
+          nearSpeed,
+          seasonPreset.cloudAlphaNear * (1 - rainFactor) * dayFactor,
+          nearTop,
+          nearH,
+          false,
+          nearStretch
+        );
+      }
+      if (rainTile) {
+        drawSingleTileLayer(
+          rainTile,
+          farScale,
+          farSpeed,
+          RAIN_DAY_PRESET.cloudAlphaFar * rainFactor * rainLayerFactor,
+          farTop,
+          farH,
+          true,
+          farStretch
+        );
+        drawSingleTileLayer(
+          rainTile,
+          nearScale,
+          nearSpeed,
+          RAIN_DAY_PRESET.cloudAlphaNear * rainFactor * rainLayerFactor,
+          nearTop,
+          nearH,
+          false,
+          nearStretch
+        );
+      }
+
+      ctx.restore();
+    };
+
+    const drawDayUiShield = (dayFactor: number, dayPreset: DayPreset) => {
+      const strength = dayPreset.vignetteAlpha * dayFactor;
+      if (strength <= 0.005) return;
+      const cx = width * 0.5;
+      const cy = height * 0.52;
+      const isDarkMood = dayPreset.season === 'autumnWinter' || dayPreset.sunGlowAlpha < 0.1;
+      const outerR = Math.max(width, height) * (isDarkMood ? 0.62 : 0.55);
+      const shield = ctx.createRadialGradient(
+        cx,
+        cy,
+        Math.min(width, height) * 0.08,
+        cx,
+        cy,
+        outerR
+      );
+      shield.addColorStop(0, `rgba(12, 24, 44, ${strength.toFixed(3)})`);
+      shield.addColorStop(0.62, `rgba(12, 24, 44, ${(strength * 0.38).toFixed(3)})`);
+      shield.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+      ctx.save();
+      ctx.fillStyle = shield;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    };
+
+    const drawTwilightOverlay = (skyState: SkyState, rainFactor: number) => {
+      const ti = skyState.twilightIntensity * (1 - rainFactor * 0.55);
+      if (ti <= 0.01) return;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Mehrstufiger Horizont-Verlauf: Indigo -> Violett -> Pfirsich/Rot-Orange -> warmes Gold
+      const dawnDusk = ctx.createLinearGradient(0, 0, 0, height);
+      dawnDusk.addColorStop(0, `rgba(22, 18, 48, ${(0.15 * ti).toFixed(3)})`);
+      dawnDusk.addColorStop(0.45, `rgba(116, 46, 86, ${(0.36 * ti).toFixed(3)})`);
+      dawnDusk.addColorStop(0.78, `rgba(224, 98, 66, ${(0.46 * ti).toFixed(3)})`);
+      dawnDusk.addColorStop(1, `rgba(255, 190, 108, ${(0.56 * ti).toFixed(3)})`);
+      ctx.fillStyle = dawnDusk;
+      ctx.fillRect(0, 0, width, height);
+
+      // Dezenter gerichteter Horizont-Glow: links beim Sonnenaufgang, rechts beim Sonnenuntergang
+      const glow = ctx.createRadialGradient(
+        width * skyState.horizonGlowX,
+        height * 0.96,
+        10,
+        width * skyState.horizonGlowX,
+        height * 0.92,
+        Math.max(width, height) * 0.62
+      );
+      glow.addColorStop(0, `rgba(255, 214, 145, ${(0.55 * ti).toFixed(3)})`);
+      glow.addColorStop(0.45, `rgba(235, 92, 68, ${(0.28 * ti).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.restore();
+    };
+
     const drawStars = (alpha: number, t: number) => {
       if (alpha <= 0.01) return;
       ctx.save();
@@ -370,6 +747,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       const cx = targetX + (1 - progress) * 140;
       const cy = targetY - (1 - progress) * 160;
 
+      // Äußeres Mondlicht-Halo
       const glowGrad = ctx.createRadialGradient(
         cx,
         cy,
@@ -378,117 +756,88 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         cy,
         moonRadius * 1.9
       );
-      glowGrad.addColorStop(0, 'rgba(56, 189, 248, 0.38)');
-      glowGrad.addColorStop(0.5, 'rgba(14, 165, 233, 0.16)');
+      glowGrad.addColorStop(0, 'rgba(148, 197, 255, 0.32)');
+      glowGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
       glowGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
       ctx.fillStyle = glowGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, moonRadius * 1.9, 0, Math.PI * 2);
       ctx.fill();
 
+      // Mondkugel strikt clippen
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, moonRadius, 0, Math.PI * 2);
       ctx.clip();
 
-      const moonGrad = ctx.createRadialGradient(
+      // Solide Fallback-Fläche, falls Mond_Textur.jpeg noch lädt oder fehlschlägt
+      const fallbackGrad = ctx.createRadialGradient(
         cx - moonRadius * 0.25,
         cy + moonRadius * 0.35,
-        moonRadius * 0.1,
+        moonRadius * 0.08,
         cx,
         cy,
         moonRadius
       );
-      moonGrad.addColorStop(0, '#f8fafc');
-      moonGrad.addColorStop(0.55, '#cbd5e1');
-      moonGrad.addColorStop(0.85, '#94a3b8');
-      moonGrad.addColorStop(1, '#475569');
-      ctx.fillStyle = moonGrad;
+      fallbackGrad.addColorStop(0, '#dbe3ee');
+      fallbackGrad.addColorStop(0.55, '#9aa4b2');
+      fallbackGrad.addColorStop(1, '#475569');
+      ctx.fillStyle = fallbackGrad;
       ctx.fillRect(cx - moonRadius, cy - moonRadius, moonRadius * 2, moonRadius * 2);
 
-      // Größere dunkle Mondmeere (Maria)
-      const mariaPatches = [
-        { x: -0.32, y: 0.52, r: 0.34, alpha: 0.22 },
-        { x: 0.14, y: 0.64, r: 0.38, alpha: 0.18 },
-        { x: -0.05, y: 0.38, r: 0.26, alpha: 0.15 },
-        { x: 0.38, y: 0.45, r: 0.28, alpha: 0.16 },
-      ];
-
-      for (const m of mariaPatches) {
-        const mx = cx + m.x * moonRadius;
-        const my = cy + m.y * moonRadius;
-        const mr = m.r * moonRadius;
-        const mGrad = ctx.createRadialGradient(mx, my, mr * 0.1, mx, my, mr);
-        mGrad.addColorStop(0, `rgba(51, 65, 85, ${m.alpha})`);
-        mGrad.addColorStop(0.7, `rgba(71, 85, 105, ${m.alpha * 0.6})`);
-        mGrad.addColorStop(1, 'rgba(71, 85, 105, 0)');
-        ctx.fillStyle = mGrad;
-        ctx.beginPath();
-        ctx.arc(mx, my, mr, 0, Math.PI * 2);
-        ctx.fill();
+      const moon = texturesRef.current.moon;
+      if (moon && moon.naturalWidth > 0) {
+        const aspect = moon.naturalWidth / Math.max(1, moon.naturalHeight);
+        const baseSpan = moonRadius * 2.08;
+        const drawW = aspect >= 1 ? baseSpan * aspect : baseSpan;
+        const drawH = aspect >= 1 ? baseSpan : baseSpan / aspect;
+        ctx.drawImage(moon, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
       }
 
-      // Deterministische Krater mit Schatten & zartem hellem Kraterrand
-      const craterCount = isMobile ? 22 : 38;
-      for (let i = 0; i < craterCount; i++) {
-        const s1 = Math.sin(i * 19.31 + 3.7) * 43758.5453;
-        const u1 = s1 - Math.floor(s1);
-        const s2 = Math.sin(i * 47.17 + 9.1) * 29431.1234;
-        const u2 = s2 - Math.floor(s2);
-        const s3 = Math.sin(i * 83.73 + 1.9) * 18273.6543;
-        const u3 = s3 - Math.floor(s3);
+      // Terminator-Schatten für räumliche Kugelform
+      const terminator = ctx.createLinearGradient(
+        cx - moonRadius * 0.82,
+        cy + moonRadius * 0.3,
+        cx + moonRadius * 0.95,
+        cy - moonRadius * 0.78
+      );
+      terminator.addColorStop(0, 'rgba(8, 12, 24, 0)');
+      terminator.addColorStop(0.58, 'rgba(8, 12, 24, 0.24)');
+      terminator.addColorStop(1, 'rgba(4, 8, 18, 0.78)');
+      ctx.fillStyle = terminator;
+      ctx.fillRect(cx - moonRadius, cy - moonRadius, moonRadius * 2, moonRadius * 2);
 
-        const offsetX = (u1 - 0.5) * 1.45;
-        const offsetY = 0.18 + u2 * 0.82;
-        const rFactor = 0.025 + u3 * 0.085;
-
-        const crx = cx + offsetX * moonRadius;
-        const cry = cy + offsetY * moonRadius;
-        const crr = Math.max(2.5, rFactor * moonRadius);
-
-        const crGrad = ctx.createRadialGradient(
-          crx - crr * 0.15,
-          cry - crr * 0.15,
-          crr * 0.1,
-          crx,
-          cry,
-          crr
-        );
-        crGrad.addColorStop(0, 'rgba(30, 41, 59, 0.34)');
-        crGrad.addColorStop(0.75, 'rgba(51, 65, 85, 0.18)');
-        crGrad.addColorStop(1, 'rgba(51, 65, 85, 0)');
-
-        ctx.fillStyle = crGrad;
-        ctx.beginPath();
-        ctx.arc(crx, cry, crr, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.22)';
-        ctx.lineWidth = Math.max(0.7, crr * 0.08);
-        ctx.beginPath();
-        ctx.arc(crx, cry, crr * 0.92, 0.15 * Math.PI, 0.95 * Math.PI);
-        ctx.stroke();
-      }
-
-      // Sanfte Randabdunklung
-      const rimShadow = ctx.createRadialGradient(
-        cx - moonRadius * 0.2,
-        cy + moonRadius * 0.25,
-        moonRadius * 0.65,
+      // Subtile Randabdunklung
+      const limbShadow = ctx.createRadialGradient(
+        cx - moonRadius * 0.22,
+        cy + moonRadius * 0.26,
+        moonRadius * 0.62,
         cx,
         cy,
         moonRadius
       );
-      rimShadow.addColorStop(0, 'rgba(15, 23, 42, 0)');
-      rimShadow.addColorStop(1, 'rgba(15, 23, 42, 0.28)');
-      ctx.fillStyle = rimShadow;
+      limbShadow.addColorStop(0, 'rgba(15, 23, 42, 0)');
+      limbShadow.addColorStop(1, 'rgba(4, 8, 18, 0.36)');
+      ctx.fillStyle = limbShadow;
       ctx.fillRect(cx - moonRadius, cy - moonRadius, moonRadius * 2, moonRadius * 2);
 
       ctx.restore();
+
+      // Subtiles silbernes Rim-Light entlang der beleuchteten unteren linken Mondkante
+      ctx.save();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+      ctx.lineWidth = isMobile ? 1.4 : 2;
+      ctx.shadowColor = 'rgba(186, 230, 253, 0.65)';
+      ctx.shadowBlur = isMobile ? 6 : 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy, moonRadius - 0.5, Math.PI * 0.45, Math.PI * 1.18);
+      ctx.stroke();
+      ctx.restore();
+
       ctx.restore();
     };
 
-    const drawSun = (progress: number, t: number) => {
+    const drawSun = (progress: number, t: number, isWinter = false) => {
       if (progress <= 0.01) return;
       ctx.save();
       ctx.globalAlpha = progress;
@@ -505,6 +854,22 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
 
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
+
+      if (isWinter) {
+        // Diffuser, milchiger Winterschimmer hinter den Schneewolken ohne harte Strahlen
+        const hazyGrad = ctx.createRadialGradient(cx, cy, sunRadius * 0.1, cx, cy, sunRadius * 2.1);
+        hazyGrad.addColorStop(0, 'rgba(235, 242, 250, 0.24)');
+        hazyGrad.addColorStop(0.38, 'rgba(220, 232, 245, 0.12)');
+        hazyGrad.addColorStop(0.75, 'rgba(180, 200, 222, 0.04)');
+        hazyGrad.addColorStop(1, 'rgba(180, 200, 222, 0)');
+        ctx.fillStyle = hazyGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, sunRadius * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
 
       // 1. Weicher äußerer Sonnen-Halo (leicht wabernd)
       const haloPulse = 1 + Math.sin(t * 0.012) * 0.06;
@@ -610,59 +975,6 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       ctx.restore();
     };
 
-    const drawClouds = (
-      allowSpawn: boolean,
-      keepAlive: boolean,
-      isRaining: boolean,
-      rainFactor: number,
-      isDarkSky: boolean,
-      dt: number
-    ) => {
-      if (manualCloudQueueRef.current > 0) {
-        manualCloudQueueRef.current -= 1;
-        spawnCloudEvent();
-      } else if (allowSpawn && !motionQuery?.matches) {
-        nextCloudInFrames -= dt;
-        if (nextCloudInFrames <= 0) {
-          spawnCloudEvent();
-          // Bei Regen spawnen Wolken 3- bis 4-mal häufiger
-          const divisor = isRaining ? 3.5 : 1;
-          nextCloudInFrames = Math.floor(((180 + Math.random() * 120) / divisor) * 60);
-        }
-      }
-
-      if (!keepAlive && clouds.length === 0) return;
-
-      const cloudColor =
-        rainFactor > 0.05
-          ? isDarkSky
-            ? 'rgba(71, 85, 105, 0.68)'
-            : 'rgba(148, 163, 184, 0.82)'
-          : 'rgba(255, 255, 255, 0.85)';
-
-      for (let i = clouds.length - 1; i >= 0; i--) {
-        const c = clouds[i];
-        c.x += c.vx * dt;
-        if (!keepAlive) {
-          c.alpha -= 0.004 * dt;
-        }
-        if (c.x > width + 220 || c.alpha <= 0) {
-          clouds.splice(i, 1);
-          continue;
-        }
-
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, c.alpha);
-        ctx.fillStyle = cloudColor;
-        for (const p of c.puffs) {
-          ctx.beginPath();
-          ctx.arc(c.x + p.ox, c.y + p.oy, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-    };
-
     const getEffectiveDate = (): Date => {
       if (simulatedDateRef.current) return simulatedDateRef.current;
       const now = new Date();
@@ -685,7 +997,16 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       return now;
     };
 
-    const render = (nowTs: number) => {
+    let isDisposed = false;
+    let isVisible = true;
+    let isTabVisible = typeof document === 'undefined' || !document.hidden;
+
+    const shouldAnimate = () =>
+      !isDisposed && isVisible && isTabVisible && !motionQuery?.matches;
+
+    const drawScene = (nowTs: number) => {
+      if (isDisposed) return;
+
       const dt = Math.min(2.5, Math.max(0.5, (nowTs - lastTs) / 16.667));
       lastTs = nowTs;
       if (!motionQuery?.matches) {
@@ -693,46 +1014,51 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       }
 
       const isRaining = rainActiveRef.current;
-      if (isRaining && !wasRainActive) {
-        // Beim Einsetzen des Regens sofort Wolkenintervall verkürzen & Startwolke spawnen
-        nextCloudInFrames = Math.min(nextCloudInFrames, Math.floor((45 + Math.random() * 35) * 60));
-        if (clouds.length === 0 && !motionQuery?.matches) {
-          spawnCloudEvent();
-        }
-      }
-      wasRainActive = isRaining;
 
       const targetRainBlend = isRaining ? 1 : 0;
-      rainBlend += (targetRainBlend - rainBlend) * Math.min(1, 0.045 * dt);
+      if (motionQuery?.matches) {
+        rainBlend = targetRainBlend;
+      } else {
+        rainBlend += (targetRainBlend - rainBlend) * Math.min(1, 0.045 * dt);
+        if (Math.abs(targetRainBlend - rainBlend) < 0.002) {
+          rainBlend = targetRainBlend;
+        }
+      }
 
-      const sky = resolveSkyCycleState(getEffectiveDate());
+      const effectiveDate = getEffectiveDate();
+      const sky = resolveSkyCycleState(effectiveDate);
+      const skyState = getSkyState(effectiveDate);
+      const seasonPreset = getDaySkyPreset(effectiveDate, false);
+      const dayPreset = getBlendedDaySkyPreset(effectiveDate, rainBlend);
+      const isOvercastDay = seasonPreset.season === 'autumnWinter';
       const isDarkSky = sky.starAlpha > 0.35 || sky.minutesOfDay >= 1155 || sky.minutesOfDay < 380;
 
       const skyTop =
         rainBlend > 0.005
           ? lerpColor(
               sky.skyTopHex,
-              isDarkSky ? '#0f172a' : '#1e293b',
-              rainBlend * (isDarkSky ? 0.58 : 0.72)
+              isDarkSky ? '#0f172a' : RAIN_DAY_PRESET.skyTop,
+              rainBlend * (isDarkSky ? 0.58 : 1)
             )
           : sky.skyTopHex;
       const skyMid =
         rainBlend > 0.005
           ? lerpColor(
               sky.skyMidHex,
-              isDarkSky ? '#1e293b' : '#334155',
-              rainBlend * (isDarkSky ? 0.58 : 0.78)
+              isDarkSky ? '#1e293b' : RAIN_DAY_PRESET.skyMid,
+              rainBlend * (isDarkSky ? 0.58 : 1)
             )
           : sky.skyMidHex;
       const skyBottom =
         rainBlend > 0.005
           ? lerpColor(
               sky.skyBottomHex,
-              isDarkSky ? '#1e293b' : '#475569',
-              rainBlend * (isDarkSky ? 0.58 : 0.72)
+              isDarkSky ? '#1e293b' : RAIN_DAY_PRESET.skyBottom,
+              rainBlend * (isDarkSky ? 0.58 : 1)
             )
           : sky.skyBottomHex;
 
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawSkyAndHorizon(
         skyTop,
         skyMid,
@@ -740,31 +1066,38 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         sky.horizonGlowColor,
         sky.horizonGlowAlpha * (1 - rainBlend * 0.55)
       );
+      const dayFactor = Math.max(0, Math.min(1, sky.sunProgress));
+      const sunVisibility = sky.sunProgress * Math.max(0, 1 - rainBlend);
+      drawMilkyWay(skyState, 1 - rainBlend * 0.72, nowTs);
+      drawDayAtmosphere(dayFactor, dayPreset, rainBlend, nowTs);
+      // Herbst/Winter: nur diffuser Lichtschein hinter den Wolken (bei Regen 0)
+      if (isOvercastDay && sunVisibility > 0.01) {
+        drawSun(sunVisibility * 0.45, tick, true);
+      }
+      drawParallaxClouds(dayFactor, seasonPreset, rainBlend, nowTs);
+      drawTwilightOverlay(skyState, rainBlend);
+      drawDayUiShield(dayFactor, dayPreset);
+      const vignetteStrength = Math.max(
+        sky.starAlpha,
+        skyState.twilightIntensity * 0.6
+      );
+      drawReadabilityVignette(vignetteStrength);
       drawStars(sky.starAlpha * (1 - rainBlend * 0.78), tick);
       drawMoon(sky.moonProgress * (1 - rainBlend * 0.45));
-      drawSun(sky.sunProgress * (1 - rainBlend * 0.65), tick);
+      if (!isOvercastDay && sunVisibility > 0.01) {
+        drawSun(sunVisibility, tick, false);
+      }
 
-      const isDaytime = sky.minutesOfDay >= 480 && sky.minutesOfDay < 1080;
-      drawClouds(
-        isDaytime || isRaining,
-        isDaytime || isRaining || (sky.minutesOfDay >= 1080 && sky.minutesOfDay < 1125),
-        isRaining,
-        rainBlend,
-        isDarkSky,
-        dt
-      );
-
-      // Seltene Gewitter-Blitze während Regenschauern (alle 4–8 Min, 16 % Chance) oder manuell im Admin
+      // Automatische Blitze nur bei aktivem Regen + deterministischem Gewittertag (8–22 s Cooldown) oder manuell im Admin
+      const stormState = getStormDayState(effectiveDate);
       if (manualLightningQueueRef.current > 0) {
         manualLightningQueueRef.current -= 1;
         activeBolt = createLightningBolt(width, height, isMobile);
-      } else if (isRaining && !motionQuery?.matches) {
-        nextThunderCheckInFrames -= dt;
-        if (nextThunderCheckInFrames <= 0) {
-          nextThunderCheckInFrames = Math.floor((240 + Math.random() * 240) * 60);
-          if (Math.random() < 0.16) {
-            activeBolt = createLightningBolt(width, height, isMobile);
-          }
+        nextAutoLightningAtTs = nowTs + rollNextLightningDelayMs();
+      } else if (isRaining && stormState.isStormDay && !motionQuery?.matches) {
+        if (!activeBolt && nowTs >= nextAutoLightningAtTs) {
+          activeBolt = createLightningBolt(width, height, isMobile);
+          nextAutoLightningAtTs = nowTs + rollNextLightningDelayMs();
         }
       }
 
@@ -774,23 +1107,91 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
           activeBolt = null;
         }
       }
-
-      animId = window.requestAnimationFrame(render);
     };
 
-    animId = window.requestAnimationFrame(render);
+    const tickLoop = (nowTs: number) => {
+      if (isDisposed || !shouldAnimate()) {
+        animId = 0;
+        return;
+      }
+      drawScene(nowTs);
+      animId = window.requestAnimationFrame(tickLoop);
+    };
+
+    const ensureLoop = () => {
+      if (isDisposed) return;
+      if (shouldAnimate()) {
+        if (!animId) {
+          lastTs = performance.now();
+          animId = window.requestAnimationFrame(tickLoop);
+        }
+      } else {
+        if (animId) {
+          window.cancelAnimationFrame(animId);
+          animId = 0;
+        }
+        if (isVisible && isTabVisible) {
+          drawScene(performance.now());
+        }
+      }
+    };
+
+    renderOnceRef.current = () => {
+      if (isDisposed) return;
+      drawScene(performance.now());
+    };
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              isVisible = entry ? entry.isIntersecting : true;
+              ensureLoop();
+            },
+            { threshold: 0 }
+          )
+        : null;
+    intersectionObserver?.observe(host);
+
+    const handleVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      ensureLoop();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    const handleMotionChange = () => ensureLoop();
+    motionQuery?.addEventListener?.('change', handleMotionChange);
+
+    // Bei prefers-reduced-motion Uhrzeit einmal pro Minute still aktualisieren
+    const staticClockTimer = window.setInterval(() => {
+      if (!shouldAnimate() && isVisible && isTabVisible) {
+        drawScene(performance.now());
+      }
+    }, 60_000);
+
+    ensureLoop();
 
     return () => {
-      window.cancelAnimationFrame(animId);
+      isDisposed = true;
+      renderOnceRef.current = null;
+      if (animId) window.cancelAnimationFrame(animId);
+      window.clearInterval(staticClockTimer);
+      resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
       window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionQuery?.removeEventListener?.('change', handleMotionChange);
     };
   }, []);
 
   return (
-    <canvas
-      ref={canvasRef}
+    <div
+      ref={hostRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 select-none"
-    />
+      className="bw-night-sky-host pointer-events-none fixed inset-0 z-0 select-none overflow-hidden"
+    >
+      <canvas ref={canvasRef} className="bw-night-sky-canvas block h-full w-full" />
+    </div>
   );
 };

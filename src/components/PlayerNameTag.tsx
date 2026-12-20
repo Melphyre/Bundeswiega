@@ -4,6 +4,8 @@ import { resolveUnifiedFramePatternId } from '../constants/frameStylesConfig';
 import { UnifiedFrameOverlay } from './UnifiedFrameOverlay';
 import { SakuraBranchesBg } from './SakuraBranchesBg';
 import { PumpkinSpookBg } from './PumpkinSpookBg';
+import { WaterSurfaceBackground } from './WaterSurfaceBackground';
+import { FireSurfaceBackground } from './cosmetics/backgrounds/FireSurfaceBackground';
 
 interface PlayerNameTagProps {
   name: string;
@@ -126,35 +128,11 @@ export const PlayerNameTag: React.FC<PlayerNameTagProps> = ({
           </svg>
         </>
       )}
+      {bgOption.animationId === 'fire' && (
+        <FireSurfaceBackground color={bgOption.colorOption?.bgHex} />
+      )}
       {bgOption.animationId === 'waves' && (
-        <>
-          <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
-            <filter id="water-distortion" x="-20%" y="-20%" width="140%" height="140%">
-              <feTurbulence
-                type="fractalNoise"
-                baseFrequency="0.045 0.085"
-                numOctaves="4"
-                result="noise"
-              >
-                <animate
-                  attributeName="baseFrequency"
-                  dur="12s"
-                  values="0.045 0.085; 0.065 0.115; 0.038 0.075; 0.045 0.085"
-                  repeatCount="indefinite"
-                />
-              </feTurbulence>
-              <feDisplacementMap
-                in="SourceGraphic"
-                in2="noise"
-                scale="8.5"
-                xChannelSelector="R"
-                yChannelSelector="G"
-              />
-            </filter>
-          </svg>
-          <div className="water-surface" />
-          <div className="water-caustics" />
-        </>
+        <WaterSurfaceBackground color={bgOption.colorOption?.bgHex} />
       )}
       {bgOption.animationId === 'matrix' && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none select-none z-1">

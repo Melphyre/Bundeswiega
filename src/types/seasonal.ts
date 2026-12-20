@@ -148,6 +148,9 @@ export interface ResolvedSeasonalState {
   inRainSeason: boolean;
   rainProb: number;
   rainRollValue: number;
+  isStormDay: boolean;
+  stormRoll: number;
+  stormChance: number;
   snowGroundActive: boolean;
   naturalSnowGround: boolean;
   inSnowGroundSeason: boolean;

@@ -159,7 +159,7 @@ export const ScaleBar: React.FC<ScaleBarProps> = ({
         </div>
       )}
 
-      {!compact && (
+      {!compact && scale.isAdminDebugAllowed && (
         <div className={`mt-2.5 border-t pt-2 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className="flex items-center justify-between gap-2 text-xs">
             <label

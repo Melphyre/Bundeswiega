@@ -1529,6 +1529,7 @@ export const parseNameBorder = (raw?: string | null): ParsedNameBorder => {
     glowClass,
     compositeKey: `${patternOption.id}:${colorOption.id}`,
     style: isColorNone ? {} : {
+      ['--frame-rgb' as any]: colorRgb,
       ['--glow-color' as any]: colorHex,
       ['--glow-color-rgb' as any]: colorRgb,
       ...(patternOption.id === 'neon-glow' ? {} : { borderColor: colorHex })

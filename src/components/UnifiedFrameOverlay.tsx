@@ -587,17 +587,21 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
   }
 
   // 9. Pulsierender Neon-Glow (neon-glow) & 10. Einfacher Rahmen (simple)
-  const baseClass = canonical === 'neon-glow' ? 'bw-frame-neon-glow' : 'bw-frame-simple';
+  const baseClass =
+    canonical === 'neon-glow'
+      ? 'bw-frame-neon-glow nameplate-frame--neon-pulse'
+      : 'bw-frame-simple';
+  const overflowClass = canonical === 'neon-glow' ? 'overflow-visible' : 'overflow-hidden';
   return (
     <span
       onClick={onClick}
       title={title}
       className={`relative isolate ${radiusClass} ${baseClass} ${frameMarkerClass} ${
         isCircle
-          ? 'inline-flex items-center justify-center shrink-0 overflow-hidden'
+          ? `inline-flex items-center justify-center shrink-0 ${overflowClass}`
           : vertical
-            ? 'inline-flex flex-col items-center justify-center w-fit max-w-full overflow-hidden'
-            : 'inline-flex items-center w-fit max-w-full overflow-hidden'
+            ? `inline-flex flex-col items-center justify-center w-fit max-w-full ${overflowClass}`
+            : `inline-flex items-center w-fit max-w-full ${overflowClass}`
       } ${className}`}
       style={{
         ...cssVars,

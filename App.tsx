@@ -152,6 +152,7 @@ import { SeasonalBackgroundCanvas } from './src/components/SeasonalBackgroundCan
 import { SkyBackgroundCanvas } from './src/components/SkyBackgroundCanvas';
 import { OceanEdgeBackdrop } from './src/backdrop/OceanEdgeBackdrop';
 import { SolsticeBonfireBackdrop } from './src/backdrop/SolsticeBonfireBackdrop';
+import { BranchOverlayBackdrop } from './src/backdrop/BranchOverlayBackdrop';
 import type {
   OverrideMode,
   SeasonSelection,
@@ -7479,6 +7480,7 @@ const App: React.FC = () => {
         simulatedDate={simulatedSkyDate}
         cloudTriggerCount={cloudTriggerCount}
         rainActive={resolvedSeasonal.rainActive && seasonalEnabled}
+        hasThunder={resolvedSeasonal.rainActive && seasonalEnabled && resolvedSeasonal.isStormDay}
         lightningTriggerCount={lightningTriggerCount}
         seasonSelection={seasonSelection}
         summerSolsticeActive={resolvedSeasonal.summerSolsticeActive && seasonalEnabled}
@@ -7494,6 +7496,8 @@ const App: React.FC = () => {
       <OceanEdgeBackdrop
         visible={resolvedSeasonal.oceanEdgeActive && seasonalEnabled}
         animateWaves={oceanWavesEnabled}
+        isRaining={resolvedSeasonal.rainActive && seasonalEnabled}
+        hasThunder={resolvedSeasonal.rainActive && seasonalEnabled && resolvedSeasonal.isStormDay}
         rainBlend={resolvedSeasonal.rainActive && seasonalEnabled ? 1 : 0}
       />
       <SolsticeBonfireBackdrop
@@ -7505,10 +7509,36 @@ const App: React.FC = () => {
         }
         referenceDate={simulatedSkyDate ?? seasonalClock}
       />
+      {(() => {
+        const cherryBlossomActive =
+          seasonalEnabled &&
+          (resolvedSeasonal.activeSpecialThemes['cherry-blossom'] ||
+            resolvedSeasonal.primaryTheme === 'sakura');
+        const autumnActive =
+          seasonalEnabled &&
+          (resolvedSeasonal.seasonBase === 'autumn' ||
+            resolvedSeasonal.primaryTheme === 'autumn');
+        const windIntensity =
+          resolvedSeasonal.rainActive && seasonalEnabled
+            ? resolvedSeasonal.isStormDay
+              ? 0.95
+              : 0.62
+            : 0.25;
+        return (
+          <BranchOverlayBackdrop
+            visible={autumnActive || cherryBlossomActive}
+            variant={cherryBlossomActive ? 'cherry-blossom' : 'autumn'}
+            autumnWeight={autumnActive ? (cherryBlossomActive ? 0.5 : 1) : 0}
+            cherryBlossomWeight={cherryBlossomActive ? 1 : 0}
+            windIntensity={windIntensity}
+          />
+        );
+      })()}
       <SeasonalBackgroundCanvas
         theme={resolvedSeasonal.primaryTheme}
         auroraActive={resolvedSeasonal.auroraActive}
         rainActive={resolvedSeasonal.rainActive}
+        hasThunder={resolvedSeasonal.rainActive && resolvedSeasonal.isStormDay}
         snowGroundActive={resolvedSeasonal.snowGroundActive}
         snowDriftEnabled={snowDriftEnabled}
         christmasTreesActive={resolvedSeasonal.christmasTreesActive}

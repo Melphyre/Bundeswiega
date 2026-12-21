@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { resolveOceanWaveProfile } from './stormWaves';
+import { resolveWeatherSkyMood } from './weatherMood';
 
 const DEFAULT_BLOB_BASE = 'https://mrmtucopoztvjlis.public.blob.vercel-storage.com';
 
@@ -52,22 +54,37 @@ export interface OceanEdgeBackdropProps {
   visible: boolean;
   animateWaves?: boolean;
   rainBlend?: number; // 0..1
+  isRaining?: boolean;
+  hasThunder?: boolean;
 }
 
 export const OceanEdgeBackdrop: React.FC<OceanEdgeBackdropProps> = ({
   visible,
   animateWaves = true,
   rainBlend = 0,
+  isRaining,
+  hasThunder = false,
 }) => {
+  const effectiveRainTarget =
+    typeof isRaining === 'boolean'
+      ? isRaining
+        ? Math.max(rainBlend, 1)
+        : rainBlend
+      : Math.max(0, Math.min(1, rainBlend));
+  const effectiveThunderTarget = effectiveRainTarget > 0.05 && hasThunder ? 1 : 0;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const texRef = useRef<CachedOceanTextures>(
     cachedOceanValue ?? { ocean: null, crest: null }
   );
-  const rainTargetRef = useRef<number>(Math.max(0, Math.min(1, rainBlend)));
-  const rainCurrentRef = useRef<number>(Math.max(0, Math.min(1, rainBlend)));
+  const rainTargetRef = useRef<number>(Math.max(0, Math.min(1, effectiveRainTarget)));
+  const rainCurrentRef = useRef<number>(Math.max(0, Math.min(1, effectiveRainTarget)));
+  const thunderTargetRef = useRef<number>(effectiveThunderTarget);
+  const thunderCurrentRef = useRef<number>(effectiveThunderTarget);
   const drawOnceRef = useRef<(() => void) | null>(null);
 
-  rainTargetRef.current = Math.max(0, Math.min(1, rainBlend));
+  rainTargetRef.current = Math.max(0, Math.min(1, effectiveRainTarget));
+  thunderTargetRef.current = effectiveThunderTarget;
 
   useEffect(() => {
     if (cachedOceanValue) {
@@ -89,7 +106,7 @@ export const OceanEdgeBackdrop: React.FC<OceanEdgeBackdropProps> = ({
 
   useEffect(() => {
     drawOnceRef.current?.();
-  }, [rainBlend, visible, animateWaves]);
+  }, [rainBlend, isRaining, hasThunder, visible, animateWaves]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -110,32 +127,58 @@ export const OceanEdgeBackdrop: React.FC<OceanEdgeBackdropProps> = ({
     const drawFrame = (nowTs: number) => {
       if (isDisposed) return;
 
-      const dt = Math.min(2.5, Math.max(0.25, (nowTs - lastTs) / 16.667));
+      const deltaSec = Math.max(0, Math.min(0.05, (nowTs - lastTs) / 1000));
       lastTs = nowTs;
 
       const reducedMotion = Boolean(motionQuery?.matches);
       const shouldAnimate = animateWaves && !reducedMotion;
-      if (shouldAnimate) {
-        waveTime += dt * 0.016667;
+
+      // Weiche Übergänge zwischen Trocken -> Regen -> Gewitter über deltaSeconds
+      const smoothFactor = Math.min(1, deltaSec * 2.4);
+      if (reducedMotion) {
+        rainCurrentRef.current = rainTargetRef.current;
+        thunderCurrentRef.current = thunderTargetRef.current;
+      } else {
+        const rDiff = rainTargetRef.current - rainCurrentRef.current;
+        rainCurrentRef.current =
+          Math.abs(rDiff) < 0.002
+            ? rainTargetRef.current
+            : rainCurrentRef.current + rDiff * smoothFactor;
+
+        const tDiff = thunderTargetRef.current - thunderCurrentRef.current;
+        thunderCurrentRef.current =
+          Math.abs(tDiff) < 0.002
+            ? thunderTargetRef.current
+            : thunderCurrentRef.current + tDiff * smoothFactor;
       }
 
-      // Weiche Interpolation der Regen-Abdunklung (bei reducedMotion sofort)
-      const targetRain = rainTargetRef.current;
-      if (reducedMotion) {
-        rainCurrentRef.current = targetRain;
-      } else {
-        const diff = targetRain - rainCurrentRef.current;
-        if (Math.abs(diff) < 0.002) {
-          rainCurrentRef.current = targetRain;
-        } else {
-          rainCurrentRef.current += diff * Math.min(1, 0.045 * dt);
-        }
-      }
       const rb = rainCurrentRef.current;
+      const tb = thunderCurrentRef.current;
+
+      const waveProfile = resolveOceanWaveProfile({
+        isRaining: rb > 0.05,
+        hasThunder: tb > 0.02,
+        rainBlend: rb,
+        thunderBlend: tb,
+      });
+      const mood = resolveWeatherSkyMood({
+        isNight: false,
+        isRaining: rb > 0.05,
+        hasThunder: tb > 0.15,
+      });
+      const dim = mood.oceanDimMultiplier;
+
+      if (shouldAnimate) {
+        waveTime += deltaSec * waveProfile.speedMultiplier;
+      }
 
       const parent = canvas.parentElement;
       const w = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
-      const edgeH = Math.max(54, Math.min(115, Math.round(window.innerHeight * 0.1)));
+      const vh = window.innerHeight;
+      // Wellen-Container wächst moderat bei Regen/Sturm, bleibt aber strikt unterhalb der Button-Mitte
+      const baseEdgeH = Math.max(58, Math.min(115, vh * 0.105));
+      const extraStormH = Math.min(vh * 0.09, rb * 22 + tb * 38);
+      const edgeH = Math.round(Math.min(vh * 0.21, baseEdgeH + extraStormH));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       const pw = Math.max(1, Math.round(w * dpr));
@@ -148,105 +191,174 @@ export const OceanEdgeBackdrop: React.FC<OceanEdgeBackdropProps> = ({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, edgeH);
 
-      // Sanfte Wellenkontur entlang der oberen Wasserkante
-      const crestBaseY = edgeH * 0.22;
-      const waveAmp = shouldAnimate ? 3.5 : 1.5;
-      const buildWavePath = (yOffset: number, phaseOffset: number, ampScale = 1) => {
+      const waveAmpBase = shouldAnimate ? 3.8 : 2.1;
+      const waveAmp = waveAmpBase * waveProfile.amplitudeMultiplier;
+      const chop = waveProfile.chopMultiplier;
+      const crestBaseY = Math.max(
+        waveAmp + 10,
+        edgeH * (0.34 - rb * 0.04 - tb * 0.03)
+      );
+      const step = Math.max(12, Math.round(w / 64));
+
+      const computeWaveY = (
+        clampedX: number,
+        yOffset: number,
+        phaseOffset: number,
+        ampScale = 1,
+        freqScale = 1
+      ) => {
+        const s1 = Math.sin(clampedX * 0.011 * freqScale * (0.85 + chop * 0.25) + waveTime * 1.45 + phaseOffset);
+        const s2 = Math.cos(clampedX * 0.024 * freqScale * chop - waveTime * 1.05 + phaseOffset * 0.7);
+        const steep = tb > 0.05 ? Math.sign(s1) * Math.pow(Math.abs(s1), 1.35) : s1;
+        const rawY =
+          crestBaseY +
+          yOffset +
+          (steep * 0.68 + s2 * 0.36) * waveAmp * ampScale;
+        return Math.max(6, Math.min(edgeH - 4, rawY));
+      };
+
+      const buildWavePath = (
+        yOffset: number,
+        phaseOffset: number,
+        ampScale = 1,
+        freqScale = 1
+      ) => {
         ctx.beginPath();
-        const step = Math.max(16, Math.round(w / 48));
         ctx.moveTo(0, edgeH);
         for (let x = 0; x <= w + step; x += step) {
           const clampedX = Math.min(w, x);
-          const wy =
-            crestBaseY +
-            yOffset +
-            Math.sin(clampedX * 0.012 + waveTime * 1.35 + phaseOffset) * waveAmp * ampScale +
-            Math.cos(clampedX * 0.025 - waveTime * 0.85 + phaseOffset * 0.7) * (waveAmp * 0.48 * ampScale);
-          ctx.lineTo(clampedX, wy);
+          ctx.lineTo(clampedX, computeWaveY(clampedX, yOffset, phaseOffset, ampScale, freqScale));
         }
         ctx.lineTo(w, edgeH);
         ctx.closePath();
       };
 
-      // Basis-Verlauf (bei Regen gedämpfter & graublauer)
+      // Hintere dunkle Sturmwelle (nur spürbar bei Regen/Gewitter)
+      if (rb > 0.08 || tb > 0.05) {
+        const backAlpha = Math.min(0.85, rb * 0.38 + tb * 0.42);
+        ctx.save();
+        buildWavePath(-8 - tb * 12, 1.9, 1.16, 0.92);
+        const backGrad = ctx.createLinearGradient(0, 0, 0, edgeH);
+        const br = Math.round(14 * dim);
+        const bg = Math.round(42 * dim);
+        const bb = Math.round(68 * dim);
+        backGrad.addColorStop(0, `rgba(${br + 14}, ${bg + 20}, ${bb + 28}, ${(backAlpha * 0.65).toFixed(3)})`);
+        backGrad.addColorStop(1, `rgba(${br}, ${bg}, ${bb}, ${backAlpha.toFixed(3)})`);
+        ctx.fillStyle = backGrad;
+        ctx.fill();
+
+        // Sekundäre Wellenkamm-Kontur
+        ctx.beginPath();
+        for (let x = 0; x <= w + step; x += step) {
+          const clampedX = Math.min(w, x);
+          const wy = computeWaveY(clampedX, -8 - tb * 12, 1.9, 1.16, 0.92);
+          if (x === 0) ctx.moveTo(clampedX, wy);
+          else ctx.lineTo(clampedX, wy);
+        }
+        ctx.strokeStyle = `rgba(186, 206, 224, ${(waveProfile.foamAlpha * 0.48).toFixed(3)})`;
+        ctx.lineWidth = 1.4 + tb * 0.8;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Haupt-Wellenkörper (bei Regen/Gewitter spürbar dunkler & schiefergrauer)
       ctx.save();
-      buildWavePath(0, 0, 1);
+      buildWavePath(0, 0, 1, 1);
       ctx.clip();
 
-      const grad = ctx.createLinearGradient(0, crestBaseY * 0.4, 0, edgeH);
-      const topR = Math.round(26 * (1 - rb * 0.35) + 18 * rb * 0.35);
-      const topG = Math.round(130 * (1 - rb * 0.48) + 52 * rb * 0.48);
-      const topB = Math.round(178 * (1 - rb * 0.42) + 74 * rb * 0.42);
-      const botR = Math.round(11 * (1 - rb * 0.2) + 12 * rb * 0.2);
-      const botG = Math.round(74 * (1 - rb * 0.48) + 28 * rb * 0.48);
-      const botB = Math.round(118 * (1 - rb * 0.42) + 46 * rb * 0.42);
-      grad.addColorStop(0, `rgba(${topR}, ${topG}, ${topB}, 0.25)`);
-      grad.addColorStop(0.28, `rgba(${topR}, ${topG}, ${topB}, ${Math.max(0.45, 0.76 - rb * 0.2).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${botR}, ${botG}, ${botB}, 0.96)`);
+      const grad = ctx.createLinearGradient(0, Math.max(0, crestBaseY * 0.35), 0, edgeH);
+      const topR = Math.round((26 * (1 - rb * 0.35) + 16 * rb * 0.35) * (0.45 + 0.55 * dim));
+      const topG = Math.round((130 * (1 - rb * 0.52) + 46 * rb * 0.52) * (0.42 + 0.58 * dim));
+      const topB = Math.round((178 * (1 - rb * 0.46) + 64 * rb * 0.46) * (0.45 + 0.55 * dim));
+      const botR = Math.round((11 * (1 - rb * 0.25) + 8 * rb * 0.25) * (0.45 + 0.55 * dim));
+      const botG = Math.round((74 * (1 - rb * 0.52) + 20 * rb * 0.52) * (0.42 + 0.58 * dim));
+      const botB = Math.round((118 * (1 - rb * 0.46) + 34 * rb * 0.46) * (0.45 + 0.55 * dim));
+      grad.addColorStop(0, `rgba(${topR}, ${topG}, ${topB}, 0.32)`);
+      grad.addColorStop(0.28, `rgba(${topR}, ${topG}, ${topB}, ${Math.max(0.56, 0.82 - rb * 0.14).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${botR}, ${botG}, ${botB}, 0.98)`);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, edgeH);
 
-      // Textur-Parallaxe (ocean_textur.jpeg)
+      // Textur-Parallaxe (ocean_textur.jpeg) gedimmt über oceanDimMultiplier
       const { ocean, crest } = texRef.current;
       if (ocean && ocean.naturalWidth > 0) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0.18, 0.78 * (1 - rb * 0.65));
+        ctx.globalAlpha = Math.max(0.18, 0.8 * dim);
         if ('filter' in ctx) {
-          ctx.filter = `saturate(${(1 - rb * 0.65).toFixed(3)}) brightness(${(1 - rb * 0.45).toFixed(3)})`;
+          const sat = Math.max(0.18, 1 - rb * 0.55 - tb * 0.25);
+          const bri = Math.max(0.32, dim * (1 - rb * 0.12));
+          ctx.filter = `saturate(${sat.toFixed(3)}) brightness(${bri.toFixed(3)}) contrast(${(1 + tb * 0.22).toFixed(3)})`;
         }
         const tileW = Math.max(w, edgeH * (ocean.naturalWidth / Math.max(1, ocean.naturalHeight)) * 1.4);
-        const drift = shouldAnimate ? (waveTime * 18) % tileW : 0;
-        const drawY = edgeH * 0.14;
-        const drawH = edgeH * 0.9;
+        const drift = shouldAnimate ? (waveTime * 22) % tileW : 0;
+        const drawY = Math.max(0, crestBaseY - waveAmp * 0.65);
+        const drawH = edgeH - drawY + 4;
         for (let x = -drift; x < w + tileW; x += tileW) {
           ctx.drawImage(ocean, x, drawY, tileW, drawH);
         }
         ctx.restore();
       }
 
-      // Feine, gegengläufige Gischt-Textur (wave_texture.jpeg)
+      // Gegenläufige Gischt-Textur (wave_texture.jpeg)
       if (crest && crest.naturalWidth > 0) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = Math.max(0.05, 0.24 * (1 - rb * 0.72));
+        ctx.globalAlpha = Math.min(0.45, Math.max(0.06, waveProfile.foamAlpha * 0.52 * (0.55 + 0.45 * dim)));
         const tileW = Math.max(w * 0.9, edgeH * (crest.naturalWidth / Math.max(1, crest.naturalHeight)) * 1.8);
-        const driftBack = shouldAnimate ? (waveTime * 28) % tileW : 0;
+        const driftBack = shouldAnimate ? (waveTime * 34) % tileW : 0;
         for (let x = -tileW + driftBack; x < w + tileW; x += tileW) {
-          ctx.drawImage(crest, x, crestBaseY - 4, tileW, edgeH * 0.42);
+          ctx.drawImage(crest, x, Math.max(0, crestBaseY - 12), tileW, edgeH * 0.48);
         }
         ctx.restore();
       }
 
-      // Feiner Gischt-Saum oben (weiche Lichtkante)
-      const foam = ctx.createLinearGradient(0, crestBaseY - 6, 0, edgeH * 0.42);
-      foam.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      foam.addColorStop(0.32, `rgba(235, 248, 255, ${(0.34 * (1 - rb * 0.7)).toFixed(3)})`);
-      foam.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      // Feiner Gischt-Saum oben (dunklere, stürmische Gischt bei Regen/Gewitter)
+      const foamR = Math.round(235 - rb * 38 - tb * 24);
+      const foamG = Math.round(248 - rb * 36 - tb * 22);
+      const foamB = Math.round(255 - rb * 26 - tb * 18);
+      const foam = ctx.createLinearGradient(0, Math.max(0, crestBaseY - waveAmp - 6), 0, edgeH * 0.52);
+      foam.addColorStop(0, `rgba(${foamR}, ${foamG}, ${foamB}, 0)`);
+      foam.addColorStop(0.32, `rgba(${foamR}, ${foamG}, ${foamB}, ${(waveProfile.foamAlpha * 0.65).toFixed(3)})`);
+      foam.addColorStop(1, `rgba(${foamR}, ${foamG}, ${foamB}, 0)`);
       ctx.fillStyle = foam;
-      ctx.fillRect(0, crestBaseY - 6, w, edgeH * 0.36);
+      ctx.fillRect(0, Math.max(0, crestBaseY - waveAmp - 6), w, edgeH * 0.46);
 
       ctx.restore();
 
-      // Weiche weiße Wellenlinie als dezenter Abschluss oben
+      // Haupt-Wellenkamm-Linie
       ctx.save();
       ctx.beginPath();
-      const step = Math.max(16, Math.round(w / 48));
       for (let x = 0; x <= w + step; x += step) {
         const clampedX = Math.min(w, x);
-        const wy =
-          crestBaseY +
-          Math.sin(clampedX * 0.012 + waveTime * 1.35) * waveAmp +
-          Math.cos(clampedX * 0.025 - waveTime * 0.85) * (waveAmp * 0.48);
+        const wy = computeWaveY(clampedX, 0, 0, 1, 1);
         if (x === 0) ctx.moveTo(clampedX, wy);
         else ctx.lineTo(clampedX, wy);
       }
-      ctx.strokeStyle = `rgba(235, 248, 255, ${(0.32 * (1 - rb * 0.72)).toFixed(3)})`;
-      ctx.lineWidth = 1.6;
+      const lineR = Math.round(235 - rb * 35 - tb * 20);
+      const lineG = Math.round(248 - rb * 32 - tb * 18);
+      const lineB = Math.round(255 - rb * 22 - tb * 14);
+      ctx.strokeStyle = `rgba(${lineR}, ${lineG}, ${lineB}, ${Math.min(0.8, waveProfile.foamAlpha).toFixed(3)})`;
+      ctx.lineWidth = 1.6 + rb * 0.8 + tb * 1.1;
       ctx.stroke();
       ctx.restore();
 
-      const needsRainStep = !reducedMotion && Math.abs(rainTargetRef.current - rainCurrentRef.current) > 0.002;
-      if (shouldAnimate || needsRainStep) {
+      // Zusätzliche vordere Sturmwelle bei kräftigem Regen/Gewitter
+      if (tb > 0.12) {
+        ctx.save();
+        buildWavePath(edgeH * 0.26, 3.7, 0.72, 1.32);
+        const fgGrad = ctx.createLinearGradient(0, edgeH * 0.4, 0, edgeH);
+        fgGrad.addColorStop(0, `rgba(18, 30, 44, ${(tb * 0.48).toFixed(3)})`);
+        fgGrad.addColorStop(1, `rgba(8, 16, 26, ${(tb * 0.72).toFixed(3)})`);
+        ctx.fillStyle = fgGrad;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const needsStep =
+        !reducedMotion &&
+        (Math.abs(rainTargetRef.current - rainCurrentRef.current) > 0.002 ||
+          Math.abs(thunderTargetRef.current - thunderCurrentRef.current) > 0.002);
+      if (shouldAnimate || needsStep) {
         rafId = window.requestAnimationFrame(drawFrame);
       } else {
         rafId = 0;
@@ -260,11 +372,14 @@ export const OceanEdgeBackdrop: React.FC<OceanEdgeBackdropProps> = ({
     };
 
     drawOnceRef.current = () => {
-      if (isDisposed) return;
-      if (rafId) return;
+      if (isDisposed || rafId) return;
       drawFrame(performance.now());
       const reducedMotion = Boolean(motionQuery?.matches);
-      if ((animateWaves && !reducedMotion) || (!reducedMotion && Math.abs(rainTargetRef.current - rainCurrentRef.current) > 0.002)) {
+      const needsStep =
+        !reducedMotion &&
+        (Math.abs(rainTargetRef.current - rainCurrentRef.current) > 0.002 ||
+          Math.abs(thunderTargetRef.current - thunderCurrentRef.current) > 0.002);
+      if ((animateWaves && !reducedMotion) || needsStep) {
         scheduleFrame();
       }
     };

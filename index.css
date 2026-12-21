@@ -60,23 +60,76 @@ html, body {
   animation: slide-up 0.3s ease-out;
 }
 
-/* Pulsierender Neon-Glow Rahmen für Spielernamen (Level 3+ / 4+) - Mehrschichtiges Box-Shadow-System */
-@keyframes pulseNeonGlow {
-  0% {
-    opacity: 0.88;
+/* Pulsierender Neon-Glow Rahmen — doppelte Leuchtkraft mit weichem ::after-Halo (kein Weißsaum/Doppelrahmen) */
+@keyframes nameplateNeonPulse {
+  0%, 100% {
     box-shadow:
-      0 0 3px rgba(255, 255, 255, 0.7),
-      0 0 8px var(--glow-color, #3b82f6),
-      0 0 18px var(--glow-color, #3b82f6),
-      0 0 35px rgba(var(--glow-color-rgb, 59, 130, 246), 0.45);
+      0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.82),
+      0 0 20px 1px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.52),
+      0 0 40px 2px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.26),
+      0 0 72px 4px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.1),
+      inset 0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.22);
   }
-  100% {
-    opacity: 1;
+  50% {
     box-shadow:
-      0 0 6px rgba(255, 255, 255, 0.95),
-      0 0 14px var(--glow-color, #3b82f6),
-      0 0 28px var(--glow-color, #3b82f6),
-      0 0 55px rgba(var(--glow-color-rgb, 59, 130, 246), 0.65);
+      0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 1),
+      0 0 32px 3px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.84),
+      0 0 64px 6px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.5),
+      0 0 112px 12px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.24),
+      inset 0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.36);
+  }
+}
+
+@keyframes nameplateNeonHalo {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+/* Light-Mode Variante: tieferer Kontrast-Rand mit angehobener Halo-Leuchtkraft */
+@keyframes nameplateNeonPulseLight {
+  0%, 100% {
+    border-color: color-mix(in srgb, rgb(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246)))) 78%, #0f172a);
+    box-shadow:
+      0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.84),
+      0 0 20px 1px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.56),
+      0 0 40px 2px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.28),
+      0 0 70px 4px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.12),
+      inset 0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.24);
+  }
+  50% {
+    border-color: color-mix(in srgb, rgb(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246)))) 74%, #0f172a);
+    box-shadow:
+      0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 1),
+      0 0 32px 3px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.86),
+      0 0 64px 6px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.5),
+      0 0 104px 10px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.24),
+      inset 0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.36);
+  }
+}
+
+/* Alias für evtl. Referenzen auf pulseNeonGlow */
+@keyframes pulseNeonGlow {
+  0%, 100% {
+    box-shadow:
+      0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.82),
+      0 0 20px 1px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.52),
+      0 0 40px 2px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.26),
+      0 0 72px 4px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.1),
+      inset 0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.22);
+  }
+  50% {
+    box-shadow:
+      0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 1),
+      0 0 32px 3px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.84),
+      0 0 64px 6px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.5),
+      0 0 112px 12px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.24),
+      inset 0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246))), 0.36);
   }
 }
 
@@ -91,19 +144,89 @@ html, body {
   z-index: 2;
 }
 
-/* 1. Pulsierender Neon-Glow */
+/* 1. Pulsierender Neon-Glow (zentral für Namensschilder & einheitliche Rahmen) */
+.nameplate-frame--neon-pulse,
+.name-frame-neon-glow,
+.neon-glow-frame,
+.bw-frame-neon-glow {
+  --frame-rgb: var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246));
+  position: relative !important;
+  isolation: isolate;
+  border: 1.5px solid rgba(var(--frame-rgb), 1) !important;
+  outline: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  box-shadow:
+    0 0 10px 0 rgba(var(--frame-rgb), 0.95),
+    0 0 24px 2px rgba(var(--frame-rgb), 0.68),
+    0 0 48px 4px rgba(var(--frame-rgb), 0.38),
+    0 0 88px 8px rgba(var(--frame-rgb), 0.16),
+    inset 0 0 10px 0 rgba(var(--frame-rgb), 0.28);
+  animation: nameplateNeonPulse 3s ease-in-out infinite !important;
+  z-index: 2;
+}
+
+.nameplate-frame--neon-pulse::before,
+.name-frame-neon-glow::before,
+.neon-glow-frame::before,
+.bw-frame-neon-glow::before {
+  content: none !important;
+}
+
+.nameplate-frame--neon-pulse::after,
+.name-frame-neon-glow::after,
+.neon-glow-frame::after,
+.bw-frame-neon-glow::after {
+  content: "" !important;
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(var(--frame-rgb), 0.34) 0%,
+    rgba(var(--frame-rgb), 0.14) 55%,
+    rgba(var(--frame-rgb), 0) 78%
+  );
+  filter: blur(14px);
+  opacity: 0.85;
+  animation: nameplateNeonHalo 3s ease-in-out infinite !important;
+}
+
+.bw-app-shell.bw-light :is(
+  .nameplate-frame--neon-pulse,
+  .name-frame-neon-glow,
+  .neon-glow-frame,
+  .bw-frame-neon-glow,
+  .avatar-frame-neon-glow,
+  .neon-glow-blue,
+  .neon-glow-red,
+  .neon-glow-green,
+  .neon-glow-yellow
+) {
+  border-color: color-mix(in srgb, rgb(var(--frame-rgb)) 76%, #0f172a) !important;
+  animation-name: nameplateNeonPulseLight !important;
+}
+
+.nameplate-frame--neon-pulse,
 .name-frame-neon-glow,
 .neon-glow-frame {
-  position: relative !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important; /* Heller Neon-Kern */
-  border-radius: 0.5rem; /* Passend zur Namensschild-Rundung (rounded-lg) */
-  box-shadow:
-    0 0 4px rgba(255, 255, 255, 0.8),                             /* Weißer Innen-Glanz */
-    0 0 10px var(--glow-color, #3b82f6),                           /* Dichter Nah-Glow */
-    0 0 22px var(--glow-color, #3b82f6),                           /* Mittlere Aura */
-    0 0 45px rgba(var(--glow-color-rgb, 59, 130, 246), 0.55);      /* Weit strahlender Schein */
-  animation: pulseNeonGlow 2.5s ease-in-out infinite alternate !important;
-  z-index: 2;
+  border-radius: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nameplate-frame--neon-pulse,
+  .nameplate-frame--neon-pulse::after,
+  .name-frame-neon-glow,
+  .name-frame-neon-glow::after,
+  .neon-glow-frame,
+  .neon-glow-frame::after,
+  .bw-frame-neon-glow,
+  .bw-frame-neon-glow::after,
+  .avatar-frame-neon-glow {
+    animation: none !important;
+  }
 }
 
 /* Innerer Hintergrund innerhalb eines mehrschichtigen Außenrahmens */
@@ -641,38 +764,58 @@ html, body {
 
 /* Legacy Klassen für bestehende Aufrufe */
 .neon-glow-blue {
+  --frame-rgb: 59, 130, 246;
   --glow-color: #3b82f6;
   --glow-color-rgb: 59, 130, 246;
   position: relative !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-  animation: pulseNeonGlow 2.5s ease-in-out infinite alternate !important;
+  isolation: isolate;
+  border: 1.5px solid rgba(var(--frame-rgb), 1) !important;
+  outline: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  animation: nameplateNeonPulse 3s ease-in-out infinite !important;
   z-index: 2;
 }
 
 .neon-glow-red {
-  --glow-color: #ff2a2a;
-  --glow-color-rgb: 255, 42, 42;
+  --frame-rgb: 239, 68, 68;
+  --glow-color: #ef4444;
+  --glow-color-rgb: 239, 68, 68;
   position: relative !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-  animation: pulseNeonGlow 2.5s ease-in-out infinite alternate !important;
+  isolation: isolate;
+  border: 1.5px solid rgba(var(--frame-rgb), 1) !important;
+  outline: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  animation: nameplateNeonPulse 3s ease-in-out infinite !important;
   z-index: 2;
 }
 
 .neon-glow-green {
+  --frame-rgb: 34, 197, 94;
   --glow-color: #22c55e;
   --glow-color-rgb: 34, 197, 94;
   position: relative !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-  animation: pulseNeonGlow 2.5s ease-in-out infinite alternate !important;
+  isolation: isolate;
+  border: 1.5px solid rgba(var(--frame-rgb), 1) !important;
+  outline: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  animation: nameplateNeonPulse 3s ease-in-out infinite !important;
   z-index: 2;
 }
 
 .neon-glow-yellow {
+  --frame-rgb: 234, 179, 8;
   --glow-color: #eab308;
   --glow-color-rgb: 234, 179, 8;
   position: relative !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-  animation: pulseNeonGlow 2.5s ease-in-out infinite alternate !important;
+  isolation: isolate;
+  border: 1.5px solid rgba(var(--frame-rgb), 1) !important;
+  outline: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  animation: nameplateNeonPulse 3s ease-in-out infinite !important;
   z-index: 2;
 }
 
@@ -2098,29 +2241,41 @@ html, body {
    DYNAMISCHE AVATAR-RAHMEN (ENTKOPPELTE FARB-SWATCHES & MUSTER)
    ═══════════════════════════════════════════════════════════ */
 
-/* 1. Pulsierender Neon-Glow */
+/* 1. Pulsierender Neon-Glow (Avatar ohne weißen Rand/Übersteuerung) */
 @keyframes avatarNeonPulse {
   0%, 100% {
-    box-shadow: 
-      0 0 6px var(--frame-color, #38bdf8), 
-      0 0 16px color-mix(in srgb, var(--frame-color, #38bdf8) 70%, transparent),
-      inset 0 0 4px color-mix(in srgb, var(--frame-color, #38bdf8) 50%, transparent);
-    border-color: var(--frame-color, #38bdf8) !important;
+    box-shadow:
+      0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.82),
+      0 0 20px 1px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.52),
+      0 0 40px 2px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.26),
+      0 0 72px 4px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.1),
+      inset 0 0 8px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.22);
   }
   50% {
-    box-shadow: 
-      0 0 12px var(--frame-color, #38bdf8), 
-      0 0 28px var(--frame-color, #38bdf8), 
-      inset 0 0 8px rgba(255, 255, 255, 0.5);
-    border-color: #ffffff !important;
+    box-shadow:
+      0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 1),
+      0 0 32px 3px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.84),
+      0 0 64px 6px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.5),
+      0 0 112px 12px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.24),
+      inset 0 0 14px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.36);
   }
 }
 
 .avatar-frame-neon-glow {
-  border-width: 2.5px !important;
+  border-width: 1.5px !important;
   border-style: solid !important;
-  border-color: var(--frame-color, #38bdf8) !important;
-  animation: avatarNeonPulse 2s infinite ease-in-out !important;
+  border-color: rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 1) !important;
+  outline: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  isolation: isolate;
+  box-shadow:
+    0 0 10px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.95),
+    0 0 24px 2px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.68),
+    0 0 48px 4px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.38),
+    0 0 88px 8px rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.16),
+    inset 0 0 10px 0 rgba(var(--frame-rgb, var(--frame-color-rgb, var(--glow-color-rgb, 56, 189, 248))), 0.28);
+  animation: avatarNeonPulse 3s infinite ease-in-out !important;
   position: relative !important;
 }
 
@@ -2186,17 +2341,7 @@ html, body {
   z-index: 2;
 }
 
-.bw-frame-neon-glow {
-  position: relative !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-  box-shadow:
-    0 0 4px rgba(255, 255, 255, 0.8),
-    0 0 10px var(--frame-color, var(--glow-color, #3b82f6)),
-    0 0 22px var(--frame-color, var(--glow-color, #3b82f6)),
-    0 0 38px rgba(var(--frame-color-rgb, var(--glow-color-rgb, 59, 130, 246)), 0.55);
-  animation: pulseNeonGlow 2.5s ease-in-out infinite alternate !important;
-  z-index: 2;
-}
+/* .bw-frame-neon-glow wird zentral oben über .nameplate-frame--neon-pulse gesteuert */
 
 /* Einheitlicher Matrix-Code-Rahmen (unterhalb der unteren Rahmenkante fallend & verblassend) */
 @keyframes bwMatrixFrameFall {

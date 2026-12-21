@@ -20,6 +20,7 @@ import {
   resolveSeasonBase,
   type SeasonSelection,
 } from '../backdrop/seasonAndSolstice';
+import { resolveWeatherSkyMood } from '../backdrop/weatherMood';
 
 interface Props {
   simulatedDate?: Date | null;
@@ -27,6 +28,7 @@ interface Props {
   forcedThemeMode?: 'light' | 'dark' | null;
   rainActive?: boolean;
   isRaining?: boolean;
+  hasThunder?: boolean;
   lightningTriggerCount?: number;
   seasonSelection?: SeasonSelection;
   summerSolsticeActive?: boolean;
@@ -221,6 +223,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   forcedThemeMode = null,
   rainActive = false,
   isRaining = false,
+  hasThunder,
   lightningTriggerCount = 0,
   seasonSelection = 'auto',
   summerSolsticeActive = false,
@@ -241,6 +244,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   const simulatedDateRef = useRef<Date | null>(simulatedDate);
   const forcedThemeModeRef = useRef<'light' | 'dark' | null>(forcedThemeMode);
   const rainActiveRef = useRef<boolean>(effectiveRain);
+  const hasThunderPropRef = useRef<boolean | undefined>(hasThunder);
   const seasonSelectionRef = useRef<SeasonSelection>(seasonSelection);
   const summerSolsticeRef = useRef<boolean>(summerSolsticeActive);
   const winterSolsticeRef = useRef<boolean>(winterSolsticeActive);
@@ -248,6 +252,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   simulatedDateRef.current = simulatedDate;
   forcedThemeModeRef.current = forcedThemeMode;
   rainActiveRef.current = effectiveRain;
+  hasThunderPropRef.current = hasThunder;
   seasonSelectionRef.current = seasonSelection;
   summerSolsticeRef.current = summerSolsticeActive;
   winterSolsticeRef.current = winterSolsticeActive;
@@ -565,9 +570,11 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       dayFactor: number,
       seasonPreset: DayPreset,
       rainFactor: number,
-      deltaSec: number
+      deltaSec: number,
+      cloudAlphaMultiplier = 1,
+      cloudTint?: string
     ) => {
-      const rainLayerFactor = Math.max(dayFactor, rainFactor * 0.28);
+      const rainLayerFactor = Math.max(dayFactor, rainFactor * 0.48);
       if (dayFactor <= 0.01 && rainFactor <= 0.01) return;
       const rawCloud = texturesRef.current.clouds;
       if (!rawCloud || rawCloud.naturalWidth <= 0) return;
@@ -617,7 +624,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         const y = height * topRatio;
         const copies = Math.ceil((width + layerW + wrapPeriod) / stepX) + 1;
 
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.globalAlpha = Math.max(0, Math.min(0.96, alpha * cloudAlphaMultiplier));
         for (let i = -2; i < copies; i++) {
           const x = i * stepX - drift;
           if (flipSecond && (i & 1) !== 0) {
@@ -649,7 +656,8 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
           ];
 
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      // Bei Regen/Gewitter 'source-over' statt 'screen', damit Wolken satt grau/anthrazit abdunkeln
+      ctx.globalCompositeOperation = rainFactor > 0.35 ? 'source-over' : 'screen';
 
       for (let idx = 0; idx < layerSpecs.length; idx++) {
         const spec = layerSpecs[idx];
@@ -692,6 +700,18 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
             !advanced
           );
         }
+      }
+
+      if (cloudTint && rainFactor > 0.08) {
+        const tintGrad = ctx.createLinearGradient(0, 0, 0, height * 0.72);
+        tintGrad.addColorStop(0, cloudTint);
+        tintGrad.addColorStop(1, 'rgba(18, 22, 30, 0)');
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, rainFactor);
+        ctx.fillStyle = tintGrad;
+        ctx.fillRect(0, 0, width, height * 0.72);
+        ctx.restore();
       }
 
       ctx.restore();
@@ -1075,29 +1095,63 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       const isDarkSky = sky.starAlpha > 0.35 || sky.minutesOfDay >= 1155 || sky.minutesOfDay < 380;
       const isSummerSolstice = summerSolsticeRef.current;
       const isWinterSolstice = winterSolsticeRef.current;
+      const stormState = getStormDayState(effectiveDate);
+      const effectiveThunder =
+        hasThunderPropRef.current !== undefined
+          ? hasThunderPropRef.current
+          : isRaining && stormState.isStormDay;
+
+      // Aktuelle Blitz-Flash-Stärke (0..1) für kurzes Aufhellen der dunklen Sturm-Decke
+      const flashIntensity =
+        activeBolt && activeBolt.age < activeBolt.maxAge
+          ? Math.max(0, 1 - activeBolt.age / activeBolt.maxAge) * activeBolt.flashStrength
+          : 0;
+
+      const weatherMood = resolveWeatherSkyMood({
+        isNight: isDarkSky,
+        isRaining: rainBlend > 0.05,
+        hasThunder: effectiveThunder,
+        flashIntensity,
+      });
+
+      const targetSkyTop = effectiveThunder
+        ? '#0d121a'
+        : isDarkSky
+          ? '#0b111c'
+          : '#101824';
+      const targetSkyMid = effectiveThunder
+        ? '#161e2b'
+        : isDarkSky
+          ? '#162030'
+          : '#1e2938';
+      const targetSkyBottom = effectiveThunder
+        ? '#2c3543'
+        : isDarkSky
+          ? '#1c2636'
+          : '#384454';
 
       const skyTop =
         rainBlend > 0.005
           ? lerpColor(
               sky.skyTopHex,
-              isDarkSky ? '#0f172a' : RAIN_DAY_PRESET.skyTop,
-              rainBlend * (isDarkSky ? 0.58 : 1)
+              targetSkyTop,
+              rainBlend * (isDarkSky ? 0.72 : 1)
             )
           : sky.skyTopHex;
       const skyMid =
         rainBlend > 0.005
           ? lerpColor(
               sky.skyMidHex,
-              isDarkSky ? '#1e293b' : RAIN_DAY_PRESET.skyMid,
-              rainBlend * (isDarkSky ? 0.58 : 1)
+              targetSkyMid,
+              rainBlend * (isDarkSky ? 0.72 : 1)
             )
           : sky.skyMidHex;
       const skyBottom =
         rainBlend > 0.005
           ? lerpColor(
               sky.skyBottomHex,
-              isDarkSky ? '#1e293b' : RAIN_DAY_PRESET.skyBottom,
-              rainBlend * (isDarkSky ? 0.58 : 1)
+              targetSkyBottom,
+              rainBlend * (isDarkSky ? 0.72 : 1)
             )
           : sky.skyBottomHex;
 
@@ -1106,22 +1160,33 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         isWinterSolstice && isDarkSky ? lerpColor(skyTop, '#020309', 0.35) : skyTop,
         isWinterSolstice && isDarkSky ? lerpColor(skyMid, '#040814', 0.35) : skyMid,
         skyBottom,
-        isSummerSolstice && !isDarkSky ? 'rgba(255, 198, 98, 0.58)' : sky.horizonGlowColor,
+        isSummerSolstice && !isDarkSky && rainBlend < 0.35
+          ? 'rgba(255, 198, 98, 0.58)'
+          : sky.horizonGlowColor,
         Math.min(
           0.9,
-          (sky.horizonGlowAlpha + (isSummerSolstice ? 0.22 : 0)) * (1 - rainBlend * 0.55)
+          (sky.horizonGlowAlpha + (isSummerSolstice ? 0.22 : 0)) *
+            (1 - rainBlend * (effectiveThunder ? 0.92 : 0.78))
         )
       );
       const dayFactor = Math.max(0, Math.min(1, sky.sunProgress));
-      const sunVisibility = sky.sunProgress * Math.max(0, 1 - rainBlend);
+      const sunVisibility =
+        sky.sunProgress * Math.max(0, 1 - rainBlend) * weatherMood.sunGlowMultiplier;
       const milkyWayBoost = isWinterSolstice ? 1.18 : 1;
-      drawMilkyWay(skyState, (1 - rainBlend * 0.72) * milkyWayBoost, nowTs);
+      drawMilkyWay(skyState, (1 - rainBlend * 0.85) * milkyWayBoost, nowTs);
       drawDayAtmosphere(dayFactor, dayPreset, rainBlend, nowTs);
-      // Herbst/Winter: nur diffuser Lichtschein hinter den Wolken (bei Regen 0)
+      // Herbst/Winter: nur diffuser Lichtschein hinter den Wolken (bei Regen/Sturm stark gedämpft)
       if (isOvercastDay && sunVisibility > 0.01) {
         drawSun(sunVisibility * 0.45, tick, true);
       }
-      drawParallaxClouds(dayFactor, seasonPreset, rainBlend, deltaSec);
+      drawParallaxClouds(
+        dayFactor,
+        seasonPreset,
+        rainBlend,
+        deltaSec,
+        weatherMood.cloudAlphaMultiplier,
+        weatherMood.cloudTint
+      );
       const solsticeTwilightState =
         isSummerSolstice && rainBlend < 0.75
           ? {
@@ -1136,24 +1201,36 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
             : skyState;
       drawTwilightOverlay(solsticeTwilightState, rainBlend);
       drawDayUiShield(dayFactor, dayPreset);
+
+      // Wetter-Abdunklung (sattes Schiefergrau / tiefes Anthrazit bei Gewitter, kurz aufgehellt bei Blitz)
+      if (weatherMood.darknessOverlayAlpha > 0.01 && rainBlend > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        const darkAlpha = weatherMood.darknessOverlayAlpha * Math.min(1, rainBlend);
+        ctx.fillStyle = effectiveThunder
+          ? `rgba(11, 15, 22, ${darkAlpha.toFixed(3)})`
+          : `rgba(18, 24, 34, ${darkAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
+
       const vignetteStrength = Math.max(
         sky.starAlpha * (isWinterSolstice ? 1.1 : 1),
         skyState.twilightIntensity * 0.6
       );
       drawReadabilityVignette(Math.min(1, vignetteStrength));
-      drawStars(sky.starAlpha * (1 - rainBlend * 0.78), tick);
-      drawMoon(sky.moonProgress * (1 - rainBlend * 0.45) * (isWinterSolstice ? 1.0 : 1));
+      drawStars(sky.starAlpha * (1 - rainBlend * 0.88), tick);
+      drawMoon(sky.moonProgress * (1 - rainBlend * (effectiveThunder ? 0.78 : 0.58)));
       if (!isOvercastDay && sunVisibility > 0.01) {
         drawSun(sunVisibility, tick, false);
       }
 
       // Automatische Blitze nur bei aktivem Regen + deterministischem Gewittertag (8–22 s Cooldown) oder manuell im Admin
-      const stormState = getStormDayState(effectiveDate);
       if (manualLightningQueueRef.current > 0) {
         manualLightningQueueRef.current -= 1;
         activeBolt = createLightningBolt(width, height, isMobile);
         nextAutoLightningAtTs = nowTs + rollNextLightningDelayMs();
-      } else if (isRaining && stormState.isStormDay && !motionQuery?.matches) {
+      } else if (isRaining && effectiveThunder && !motionQuery?.matches) {
         if (!activeBolt && nowTs >= nextAutoLightningAtTs) {
           activeBolt = createLightningBolt(width, height, isMobile);
           nextAutoLightningAtTs = nowTs + rollNextLightningDelayMs();

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { getBonfireAnchorX, getSnowSurfaceY } from './snowContour';
+import { drawBonfireGroundGlow } from './bonfireGroundGlow';
 
 const DEFAULT_BLOB_BASE = 'https://mrmtucopoztvjlis.public.blob.vercel-storage.com';
 
@@ -187,21 +188,21 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
       ctx.globalCompositeOperation = 'source-over';
       ctx.filter = 'none';
 
-      // Breiter Kontakt-Schatten direkt auf der täglichen Schneekante
+      // Breiter, satter Kontakt-Schatten direkt unter den unteren Scheiten auf der Schneekante
       const shadow = ctx.createRadialGradient(
         cx,
         groundY + 4,
-        6,
+        4,
         cx,
         groundY + 4,
-        logSpan * 0.64
+        logSpan * 0.66
       );
-      shadow.addColorStop(0, 'rgba(6, 10, 18, 0.68)');
-      shadow.addColorStop(0.58, 'rgba(6, 10, 18, 0.3)');
-      shadow.addColorStop(1, 'rgba(6, 10, 18, 0)');
+      shadow.addColorStop(0, 'rgba(4, 8, 14, 0.78)');
+      shadow.addColorStop(0.55, 'rgba(4, 8, 14, 0.36)');
+      shadow.addColorStop(1, 'rgba(4, 8, 14, 0)');
       ctx.fillStyle = shadow;
       ctx.beginPath();
-      ctx.ellipse(cx, groundY + 5, logSpan * 0.64, logThickness * 0.68, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, groundY + 5, logSpan * 0.66, logThickness * 0.68, 0, 0, Math.PI * 2);
       ctx.fill();
 
       const drawSingleLog = (
@@ -258,23 +259,23 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
         ctx.restore();
       };
 
-      // 5-lagiger Holzstapel, der die gesamte Flammenbasis sauber trägt und einfasst
+      // 5-lagiger Holzstapel, leicht abgedunkelt, damit die Flammenbasis sauber aufliegt
       // Untere Reihe (2 leicht versetzte Grundscheite)
-      drawSingleLog(-logSpan * 0.2, 0, -0.08, 0.66, 0.96, 0.4);
-      drawSingleLog(logSpan * 0.2, 1, 0.07, 0.66, 0.96, 0.42);
+      drawSingleLog(-logSpan * 0.2, 0, -0.08, 0.66, 0.96, 0.48);
+      drawSingleLog(logSpan * 0.2, 1, 0.07, 0.66, 0.96, 0.5);
       // Mittlere Reihe (2 gekreuzte Scheite)
-      drawSingleLog(-logSpan * 0.11, -logThickness * 0.58, -0.21, 0.72, 0.9, 0.34);
-      drawSingleLog(logSpan * 0.11, -logThickness * 0.54, 0.19, 0.72, 0.9, 0.36);
+      drawSingleLog(-logSpan * 0.11, -logThickness * 0.58, -0.21, 0.72, 0.9, 0.4);
+      drawSingleLog(logSpan * 0.11, -logThickness * 0.54, 0.19, 0.72, 0.9, 0.42);
 
       // Glutbett zwischen den mittleren und vorderen Scheiten
-      const emberAlpha = 0.68 * pulse;
-      ctx.fillStyle = `rgba(255, 116, 36, ${emberAlpha.toFixed(3)})`;
+      const emberAlpha = 0.62 * pulse;
+      ctx.fillStyle = `rgba(248, 112, 30, ${emberAlpha.toFixed(3)})`;
       for (let e = 0; e < 9; e++) {
         ctx.beginPath();
         ctx.arc(
           cx + (e - 4) * (logSpan * 0.075),
           groundY - logThickness * 0.58 - (e % 2) * 3,
-          2.2 + (e % 2) * 1.2,
+          2.2 + (e % 2) * 1.1,
           0,
           Math.PI * 2
         );
@@ -282,7 +283,7 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
       }
 
       // Vorderer / oberer Querscheit fasst die Flammenbasis sauber ein
-      drawSingleLog(0, -logThickness * 0.88, 0.02, 0.78, 0.82, 0.28);
+      drawSingleLog(0, -logThickness * 0.88, 0.02, 0.78, 0.82, 0.34);
 
       ctx.restore();
     };
@@ -346,43 +347,51 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
         scrollOffsetY = (scrollOffsetY + dt * 115) % tileH;
       }
 
-      // 1. Großer, weich geblurrter Schein auf Schnee & Nachthimmel (Blur nur auf Halo)
+      // 1. Weicher, ruhiger Halo (reduzierter Blur gegen grobkörnige Kanten)
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
       ctx.save();
-      ctx.filter = 'blur(8px)';
-      const haloY = fireBaseY - flameH * 0.25;
-      const haloRadius = flameH * 1.32 * pulse;
-      const halo = ctx.createRadialGradient(fireX, haloY, 14, fireX, haloY, haloRadius);
+      ctx.filter = 'blur(3px)';
+      const haloY = fireBaseY - flameH * 0.28;
+      const haloRadius = flameH * 1.28 * pulse;
+      const halo = ctx.createRadialGradient(fireX, haloY, 10, fireX, haloY, haloRadius);
       halo.addColorStop(
         0,
-        variant === 'summer' ? 'rgba(255, 198, 96, 0.48)' : 'rgba(255, 152, 58, 0.42)'
+        variant === 'summer' ? 'rgba(255, 174, 72, 0.34)' : 'rgba(255, 146, 52, 0.32)'
       );
-      halo.addColorStop(0.45, 'rgba(255, 108, 26, 0.18)');
-      halo.addColorStop(1, 'rgba(255, 65, 10, 0)');
+      halo.addColorStop(0.42, 'rgba(238, 104, 28, 0.15)');
+      halo.addColorStop(0.75, 'rgba(196, 62, 16, 0.05)');
+      halo.addColorStop(1, 'rgba(196, 62, 16, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(fireX, haloY, haloRadius, 0, Math.PI * 2);
       ctx.fill();
-
-      // Breiter warmer Boden-Reflex auf der Schneekante
-      ctx.save();
-      ctx.translate(fireX, groundY + 4);
-      ctx.scale(flameW * 1.55 * pulse, flameH * 0.24);
-      const snowGlow = ctx.createRadialGradient(0, 0, 0.08, 0, 0, 1);
-      snowGlow.addColorStop(0, 'rgba(255, 186, 86, 0.42)');
-      snowGlow.addColorStop(0.5, 'rgba(255, 110, 30, 0.18)');
-      snowGlow.addColorStop(1, 'rgba(255, 65, 10, 0)');
-      ctx.fillStyle = snowGlow;
-      ctx.beginPath();
-      ctx.arc(0, 0, 1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
       ctx.restore();
       ctx.filter = 'none';
 
-      // 2. Basis-Feuer mit kontinuierlichem Aufwärts-Scroll & randlosem Doppel-Masking
+      // Flacher elliptischer Boden-Glow direkt entlang getSnowSurfaceY / Wiese
+      drawBonfireGroundGlow(ctx, {
+        x: fireX,
+        y: groundY + 2,
+        radiusX: logSpan * (variant === 'winter' ? 1.55 : 1.05) * pulse,
+        radiusY: logThickness * (variant === 'winter' ? 1.65 : 1.15),
+        intensity: (variant === 'winter' ? 1.28 : 0.78) * pulse,
+        variant: variant === 'winter' ? 'winter' : 'summer',
+      });
+      if (variant === 'winter') {
+        // Breites, sehr weiches Streulicht links/rechts auf dem Schnee (läuft sanft auf 0 aus)
+        drawBonfireGroundGlow(ctx, {
+          x: fireX,
+          y: groundY + 5,
+          radiusX: logSpan * 2.25 * pulse,
+          radiusY: logThickness * 2.25,
+          intensity: 0.62 * pulse,
+          variant: 'winter',
+        });
+      }
+
+      // 2. Basis-Feuer mit Aufwärts-Scroll, X-Versatz, Spiegelung & sinusförmigem X-Warp
       if (mctx) {
         mctx.save();
         mctx.globalCompositeOperation = 'source-over';
@@ -390,68 +399,177 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
         mctx.clearRect(0, 0, mw, mh);
 
         const { fire: fireImg, flames: flamesImg } = texturesRef.current;
-        const innerX = mw * 0.22;
-        const innerW = mw * 0.56;
+
+        const drawWarpedScrollLayer = (
+          img: HTMLImageElement,
+          opts: {
+            scrollY: number;
+            drawX: number;
+            drawW: number;
+            alpha: number;
+            composite: GlobalCompositeOperation;
+            flipX?: boolean;
+            warpAmp: number;
+            warpFreq: number;
+            warpSpeed: number;
+            phase: number;
+          }
+        ) => {
+          const srcW = img.naturalWidth;
+          const srcH = img.naturalHeight;
+          if (srcW <= 0 || srcH <= 0) return;
+
+          const strips = 24;
+          const destStripH = mh / strips + 1.5;
+          const wrappedScroll = ((opts.scrollY % tileH) + tileH) % tileH;
+
+          mctx.save();
+          mctx.globalCompositeOperation = opts.composite;
+          mctx.globalAlpha = opts.alpha;
+
+          for (let s = 0; s < strips; s++) {
+            const dy = (s / strips) * mh;
+            const normY = (dy + wrappedScroll) / tileH;
+            const fracY = normY - Math.floor(normY);
+            const sy = Math.floor(fracY * srcH);
+            const neededSh = Math.max(1, Math.ceil((destStripH / tileH) * srcH));
+            const firstSh = Math.min(neededSh, srcH - sy);
+            const firstDestH = (firstSh / neededSh) * destStripH;
+            const secondSh = neededSh - firstSh;
+            const secondDestH = destStripH - firstDestH;
+
+            const wave1 = Math.sin(dy * opts.warpFreq - elapsed * opts.warpSpeed + opts.phase);
+            const wave2 = Math.sin(dy * opts.warpFreq * 2.13 - elapsed * (opts.warpSpeed * 1.45) + opts.phase * 1.7);
+            const xWarp = (wave1 * 0.68 + wave2 * 0.32) * opts.warpAmp;
+
+            if (opts.flipX) {
+              mctx.save();
+              mctx.translate(mw, 0);
+              mctx.scale(-1, 1);
+              const fx = mw - opts.drawX - opts.drawW - xWarp;
+              mctx.drawImage(img, 0, sy, srcW, firstSh, fx, dy, opts.drawW, firstDestH);
+              if (secondSh > 0) {
+                mctx.drawImage(img, 0, 0, srcW, secondSh, fx, dy + firstDestH, opts.drawW, secondDestH);
+              }
+              mctx.restore();
+            } else {
+              const dx = opts.drawX + xWarp;
+              mctx.drawImage(img, 0, sy, srcW, firstSh, dx, dy, opts.drawW, firstDestH);
+              if (secondSh > 0) {
+                mctx.drawImage(img, 0, 0, srcW, secondSh, dx, dy + firstDestH, opts.drawW, secondDestH);
+              }
+            }
+          }
+
+          mctx.restore();
+        };
 
         if (fireImg && fireImg.naturalWidth > 0) {
-          const baseY = mh - tileH - scrollOffsetY;
-          mctx.globalAlpha = 0.92;
-          mctx.drawImage(fireImg, innerX, baseY, innerW, tileH);
-          mctx.drawImage(fireImg, innerX, baseY + tileH, innerW, tileH);
-          mctx.drawImage(fireImg, innerX, baseY + tileH * 2, innerW, tileH);
+          // Ebene 1: Basis-Feuertextur, leicht nach links versetzt mit weicher X-Verzerrung
+          drawWarpedScrollLayer(fireImg, {
+            scrollY: scrollOffsetY,
+            drawX: mw * 0.11,
+            drawW: mw * 0.74,
+            alpha: 0.9,
+            composite: 'source-over',
+            warpAmp: reducedMotion ? 0 : flameW * 0.055,
+            warpFreq: 0.044,
+            warpSpeed: 5.4,
+            phase: 0.4,
+          });
+
+          // Ebene 2: Gespiegelte, breiter skalierte Feuertextur mit anderem Tempo & Gegen-Versatz
+          drawWarpedScrollLayer(fireImg, {
+            scrollY: scrollOffsetY * 1.27 + tileH * 0.39,
+            drawX: mw * 0.08,
+            drawW: mw * 0.84,
+            alpha: 0.38,
+            composite: 'screen',
+            flipX: true,
+            warpAmp: reducedMotion ? 0 : flameW * 0.072,
+            warpFreq: 0.037,
+            warpSpeed: 6.8,
+            phase: 2.35,
+          });
         }
 
         if (flamesImg && flamesImg.naturalWidth > 0) {
-          const fastScroll = (scrollOffsetY * 1.38) % tileH;
-          const baseY2 = mh - tileH - fastScroll;
-          mctx.globalCompositeOperation = 'screen';
-          mctx.globalAlpha = 0.52;
-          mctx.drawImage(flamesImg, mw * 0.26, baseY2, mw * 0.48, tileH);
-          mctx.drawImage(flamesImg, mw * 0.26, baseY2 + tileH, mw * 0.48, tileH);
-          mctx.drawImage(flamesImg, mw * 0.26, baseY2 + tileH * 2, mw * 0.48, tileH);
+          // Ebene 3: Zusätzliche Flammen-Struktur, schneller und dezenter gegen vertikale Wiederholung
+          drawWarpedScrollLayer(flamesImg, {
+            scrollY: scrollOffsetY * 1.53 + tileH * 0.61,
+            drawX: mw * 0.16,
+            drawW: mw * 0.7,
+            alpha: 0.26,
+            composite: 'screen',
+            warpAmp: reducedMotion ? 0 : flameW * 0.068,
+            warpFreq: 0.052,
+            warpSpeed: 7.5,
+            phase: 4.1,
+          });
         }
 
-        // Weicher radialer Kern (keine harte fillRect-Außenkante)
+        // Gedämpfter Gold-Amber-Kern im inneren Bereich (erhält Texturstruktur statt Weiß-Clipping)
         mctx.globalAlpha = 1;
-        mctx.globalCompositeOperation = 'lighter';
+        mctx.globalCompositeOperation = 'screen';
         const coreGrad = mctx.createRadialGradient(
           mw * 0.5,
-          mh * 0.72,
-          mw * 0.04,
+          mh * 0.73,
+          mw * 0.02,
           mw * 0.5,
-          mh * 0.58,
-          mw * 0.26
+          mh * 0.62,
+          mw * 0.21
         );
-        coreGrad.addColorStop(0, 'rgba(255, 240, 175, 0.88)');
-        coreGrad.addColorStop(0.5, 'rgba(255, 130, 30, 0.62)');
-        coreGrad.addColorStop(0.85, 'rgba(220, 45, 20, 0.18)');
-        coreGrad.addColorStop(1, 'rgba(220, 45, 20, 0)');
+        coreGrad.addColorStop(0, 'rgba(255, 198, 102, 0.48)');
+        coreGrad.addColorStop(0.45, 'rgba(242, 118, 28, 0.38)');
+        coreGrad.addColorStop(0.82, 'rgba(196, 48, 14, 0.14)');
+        coreGrad.addColorStop(1, 'rgba(196, 48, 14, 0)');
         mctx.fillStyle = coreGrad;
         mctx.beginPath();
-        mctx.ellipse(mw * 0.5, mh * 0.62, mw * 0.26, mh * 0.4, 0, 0, Math.PI * 2);
+        mctx.ellipse(mw * 0.5, mh * 0.65, mw * 0.21, mh * 0.32, 0, 0, Math.PI * 2);
         mctx.fill();
 
-        // Überlappende weiche Horizontal-Maske (0 -> 0.45 -> 1 -> 1 -> 0.45 -> 0)
+        // Kombinierte 4-Seiten-Maske (Horizontal + Vertikal + Radial-Falloff)
         mctx.globalCompositeOperation = 'destination-in';
+
+        // a) Früher horizontaler Weichverlauf (strikt innerhalb von innerX..innerX+innerW auf 0)
         const hMask = mctx.createLinearGradient(0, 0, mw, 0);
         hMask.addColorStop(0, 'rgba(0,0,0,0)');
-        hMask.addColorStop(0.22, 'rgba(0,0,0,0.45)');
-        hMask.addColorStop(0.36, 'rgba(0,0,0,1)');
-        hMask.addColorStop(0.64, 'rgba(0,0,0,1)');
-        hMask.addColorStop(0.78, 'rgba(0,0,0,0.45)');
+        hMask.addColorStop(0.21, 'rgba(0,0,0,0)');
+        hMask.addColorStop(0.32, 'rgba(0,0,0,0.42)');
+        hMask.addColorStop(0.42, 'rgba(0,0,0,1)');
+        hMask.addColorStop(0.58, 'rgba(0,0,0,1)');
+        hMask.addColorStop(0.68, 'rgba(0,0,0,0.42)');
+        hMask.addColorStop(0.79, 'rgba(0,0,0,0)');
         hMask.addColorStop(1, 'rgba(0,0,0,0)');
         mctx.fillStyle = hMask;
         mctx.fillRect(0, 0, mw, mh);
 
-        // Überlappende weiche Vertikal-Maske (unten & besonders oben sanft ausblenden)
+        // b) Vertikaler Flame-Fade (unten knapp über den Scheiten weich abgefangen, oben organisch auslaufend)
         const vMask = mctx.createLinearGradient(0, mh, 0, 0);
         vMask.addColorStop(0, 'rgba(0,0,0,0)');
-        vMask.addColorStop(0.14, 'rgba(0,0,0,1)');
-        vMask.addColorStop(0.56, 'rgba(0,0,0,0.85)');
-        vMask.addColorStop(0.84, 'rgba(0,0,0,0.34)');
+        vMask.addColorStop(0.08, 'rgba(0,0,0,0)');
+        vMask.addColorStop(0.18, 'rgba(0,0,0,0.92)');
+        vMask.addColorStop(0.38, 'rgba(0,0,0,0.95)');
+        vMask.addColorStop(0.64, 'rgba(0,0,0,0.58)');
+        vMask.addColorStop(0.86, 'rgba(0,0,0,0.16)');
         vMask.addColorStop(1, 'rgba(0,0,0,0)');
         mctx.fillStyle = vMask;
         mctx.fillRect(0, 0, mw, mh);
+
+        // c) Radialer Kern-Falloff gegen jegliche Trapez-/Kastenkanten
+        mctx.save();
+        mctx.translate(mw * 0.5, mh * 0.68);
+        mctx.scale(mw * 0.27, mh * 0.54);
+        const rMask = mctx.createRadialGradient(0, 0, 0.08, 0, 0, 1);
+        rMask.addColorStop(0, 'rgba(0,0,0,1)');
+        rMask.addColorStop(0.46, 'rgba(0,0,0,0.78)');
+        rMask.addColorStop(0.78, 'rgba(0,0,0,0.24)');
+        rMask.addColorStop(1, 'rgba(0,0,0,0)');
+        mctx.fillStyle = rMask;
+        mctx.beginPath();
+        mctx.arc(0, 0, 1, 0, Math.PI * 2);
+        mctx.fill();
+        mctx.restore();
 
         mctx.restore();
         ctx.drawImage(maskCanvas, fireX - mw * 0.5, fireBaseY - mh * 0.85);
@@ -493,10 +611,10 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
             localTipX,
             localTipY
           );
-          tongueGrad.addColorStop(0, `rgba(255, 238, 172, ${(0.72 * envelope).toFixed(3)})`);
-          tongueGrad.addColorStop(0.5, `rgba(255, 134, 34, ${(0.52 * envelope).toFixed(3)})`);
-          tongueGrad.addColorStop(0.85, `rgba(235, 76, 18, ${(0.22 * envelope).toFixed(3)})`);
-          tongueGrad.addColorStop(1, 'rgba(255, 70, 15, 0)');
+          tongueGrad.addColorStop(0, `rgba(255, 204, 112, ${(0.58 * envelope).toFixed(3)})`);
+          tongueGrad.addColorStop(0.5, `rgba(245, 118, 28, ${(0.44 * envelope).toFixed(3)})`);
+          tongueGrad.addColorStop(0.85, `rgba(218, 66, 16, ${(0.18 * envelope).toFixed(3)})`);
+          tongueGrad.addColorStop(1, 'rgba(220, 56, 12, 0)');
 
           tctx.fillStyle = tongueGrad;
           tctx.beginPath();
@@ -524,23 +642,39 @@ export const SolsticeBonfireBackdrop: React.FC<SolsticeBonfireBackdropProps> = (
           }
         }
 
-        // Sanftes Ausblenden an allen Rändern der Flammenzungen
+        // Organische 4-Seiten-Maske für Flammenzungen (frühes Ausfaden + Radial-Falloff)
         tctx.globalCompositeOperation = 'destination-in';
         const tMaskH = tctx.createLinearGradient(0, 0, mw, 0);
         tMaskH.addColorStop(0, 'rgba(0,0,0,0)');
-        tMaskH.addColorStop(0.24, 'rgba(0,0,0,1)');
-        tMaskH.addColorStop(0.76, 'rgba(0,0,0,1)');
+        tMaskH.addColorStop(0.24, 'rgba(0,0,0,0)');
+        tMaskH.addColorStop(0.38, 'rgba(0,0,0,1)');
+        tMaskH.addColorStop(0.62, 'rgba(0,0,0,1)');
+        tMaskH.addColorStop(0.76, 'rgba(0,0,0,0)');
         tMaskH.addColorStop(1, 'rgba(0,0,0,0)');
         tctx.fillStyle = tMaskH;
         tctx.fillRect(0, 0, mw, mh);
 
         const topFade = tctx.createLinearGradient(0, mh, 0, 0);
         topFade.addColorStop(0, 'rgba(0,0,0,0)');
-        topFade.addColorStop(0.14, 'rgba(0,0,0,1)');
-        topFade.addColorStop(0.76, 'rgba(0,0,0,0.92)');
+        topFade.addColorStop(0.1, 'rgba(0,0,0,0)');
+        topFade.addColorStop(0.2, 'rgba(0,0,0,0.94)');
+        topFade.addColorStop(0.72, 'rgba(0,0,0,0.72)');
         topFade.addColorStop(1, 'rgba(0,0,0,0)');
         tctx.fillStyle = topFade;
         tctx.fillRect(0, 0, mw, mh);
+
+        tctx.save();
+        tctx.translate(mw * 0.5, mh * 0.68);
+        tctx.scale(mw * 0.28, mh * 0.56);
+        const tRadMask = tctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+        tRadMask.addColorStop(0, 'rgba(0,0,0,1)');
+        tRadMask.addColorStop(0.55, 'rgba(0,0,0,0.75)');
+        tRadMask.addColorStop(1, 'rgba(0,0,0,0)');
+        tctx.fillStyle = tRadMask;
+        tctx.beginPath();
+        tctx.arc(0, 0, 1, 0, Math.PI * 2);
+        tctx.fill();
+        tctx.restore();
 
         tctx.restore();
         ctx.drawImage(tongueCanvas, fireX - mw * 0.5, fireBaseY - mh * 0.85);

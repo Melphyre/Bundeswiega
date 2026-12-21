@@ -243,6 +243,36 @@ export const getUnifiedFrameStyleMeta = (raw?: string | null): UnifiedFrameStyle
   return FRAME_STYLES.find((s) => s.id === canonical) || null;
 };
 
+export function toRgbTuple(colorOrKey: string): string {
+  const presets: Record<string, string> = {
+    blue: '59, 130, 246',
+    red: '239, 68, 68',
+    yellow: '234, 179, 8',
+    green: '34, 197, 94',
+    pink: '236, 72, 153',
+  };
+
+  if (!colorOrKey || typeof colorOrKey !== 'string') return presets.blue;
+  const normalized = colorOrKey.trim().toLowerCase();
+  if (presets[normalized]) return presets[normalized];
+
+  const hex = normalized.replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/.test(hex)) {
+    const r = parseInt(hex[0] + hex[0], 16);
+    const g = parseInt(hex[1] + hex[1], 16);
+    const b = parseInt(hex[2] + hex[2], 16);
+    return `${r}, ${g}, ${b}`;
+  }
+  if (/^[0-9a-f]{6}$/.test(hex)) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return `${r}, ${g}, ${b}`;
+  }
+
+  return presets.blue;
+}
+
 export const hexToRgbString = (hex?: string | null, fallback = '59, 130, 246'): string => {
   if (!hex || typeof hex !== 'string') return fallback;
   const cleaned = hex.trim().replace(/^#/, '');
@@ -266,8 +296,9 @@ export const hexToRgbString = (hex?: string | null, fallback = '59, 130, 246'): 
 
 export const buildUnifiedFrameCssVars = (colorHex?: string | null): CSSProperties => {
   const effectiveHex = !colorHex || colorHex === 'transparent' ? '#3B82F6' : colorHex;
-  const rgb = hexToRgbString(effectiveHex);
+  const rgb = toRgbTuple(effectiveHex);
   return {
+    ['--frame-rgb' as any]: rgb,
     ['--frame-color' as any]: effectiveHex,
     ['--frame-color-rgb' as any]: rgb,
     ['--glow-color' as any]: effectiveHex,

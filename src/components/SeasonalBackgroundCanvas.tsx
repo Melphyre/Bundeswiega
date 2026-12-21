@@ -17,11 +17,15 @@ import {
   getDailySnowSeed,
   getSnowSurfaceY,
 } from '../backdrop/snowContour';
+import { resolveWeatherSkyMood } from '../backdrop/weatherMood';
+import { resolveOceanWaveProfile } from '../backdrop/stormWaves';
+import { resolveSummerBackdropConfig } from '../backdrop/summerThemeConfig';
 
 interface Props {
   theme: SeasonThemeId;
   auroraActive: boolean;
   rainActive?: boolean;
+  hasThunder?: boolean;
   snowGroundActive?: boolean;
   snowDriftEnabled?: boolean;
   christmasTreesActive?: boolean;
@@ -53,6 +57,8 @@ interface Particle {
   holdFrames?: number;
   burstId?: number;
   isShapeBurst?: boolean;
+  alpha?: number;
+  pulseSpeed?: number;
 }
 
 type AuroraPaletteMode = 'green_red_mix' | 'mostly_green' | 'mostly_red';
@@ -120,6 +126,33 @@ export function getGroundY(
   extraOffset = 0
 ): number {
   return height - getMobileGroundLift(height, isMobile) - extraOffset;
+}
+
+/**
+ * Returns 0..1 attenuation factor so fireflies stay slightly sparser and softer
+ * directly behind the header logo and central menu button column.
+ */
+function getFireflyUiDampFactor(
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): number {
+  const isCompact = width < 768;
+  const colHalfW = isCompact ? width * 0.32 : Math.min(280, width * 0.24);
+  const cx = width * 0.5;
+  const dx = Math.abs(x - cx) / Math.max(1, colHalfW);
+
+  // Header logo zone (top-center / top-left)
+  const inHeaderBand = y < height * 0.16 && (dx < 1.0 || x < Math.min(290, width * 0.55));
+  if (inHeaderBand) return 0.35;
+
+  // Central button column
+  if (y >= height * 0.2 && y <= height * 0.8 && dx < 1.0) {
+    return 0.3 + 0.7 * Math.pow(dx, 1.5);
+  }
+
+  return 1;
 }
 
 function drawHalloweenWeb(
@@ -1138,25 +1171,48 @@ function drawSingleConifer(
   baseY: number,
   treeH: number,
   treeW: number,
-  sway: number
+  sway: number,
+  seedOffset = 0,
+  seed = 1
 ) {
-  const tiers = 4;
+  const tiers = 5;
   const trunkH = treeH * 0.12;
-  const trunkW = Math.max(4, treeW * 0.11);
+  const trunkW = Math.max(3.5, treeW * 0.1);
   ctx.fillRect(cx - trunkW / 2, baseY - trunkH, trunkW, trunkH);
 
   const crownH = treeH - trunkH * 0.5;
   for (let tier = 0; tier < tiers; tier++) {
     const p = tier / tiers;
-    const bottomY = baseY - trunkH * 0.5 - p * crownH * 0.62;
-    const topY = bottomY - crownH * 0.44;
-    const halfW = (treeW * 0.5) * (1 - p * 0.34);
-    const tierSway = sway * (0.3 + p * 0.7);
+    const jitterL = 0.86 + unitForestSeed(seed, seedOffset + tier * 7 + 1) * 0.28;
+    const jitterR = 0.86 + unitForestSeed(seed, seedOffset + tier * 7 + 2) * 0.28;
+    const sagJitter = (unitForestSeed(seed, seedOffset + tier * 7 + 3) - 0.5) * 6;
+    const topJitter = (unitForestSeed(seed, seedOffset + tier * 7 + 4) - 0.5) * 5;
+    const bottomY = baseY - trunkH * 0.45 - p * crownH * 0.64;
+    const topY = bottomY - crownH * (0.36 + (tier === tiers - 1 ? 0.08 : 0)) + topJitter;
+    const halfBase = (treeW * 0.5) * (1 - p * 0.32);
+    const tierSway = sway * (0.28 + p * 0.72);
+    const tipX = cx + tierSway * 1.15 + (unitForestSeed(seed, seedOffset + tier * 7 + 5) - 0.5) * 5;
+    const rightX = cx + halfBase * jitterR + tierSway * 0.38;
+    const leftX = cx - halfBase * jitterL + tierSway * 0.22;
 
     ctx.beginPath();
-    ctx.moveTo(cx + tierSway * 1.2, topY);
-    ctx.lineTo(cx + halfW + tierSway * 0.4, bottomY);
-    ctx.quadraticCurveTo(cx + tierSway * 0.2, bottomY + 5, cx - halfW + tierSway * 0.2, bottomY);
+    ctx.moveTo(tipX, topY);
+    // Subtle jagged mid-bough indentation on right edge
+    ctx.lineTo(
+      tipX + (rightX - tipX) * 0.54,
+      topY + (bottomY - topY) * 0.52 - 3
+    );
+    ctx.lineTo(rightX, bottomY + sagJitter * 0.35);
+    ctx.quadraticCurveTo(
+      cx + tierSway * 0.2,
+      bottomY + 6 + sagJitter * 0.5,
+      leftX,
+      bottomY - sagJitter * 0.35
+    );
+    ctx.lineTo(
+      tipX + (leftX - tipX) * 0.54,
+      topY + (bottomY - topY) * 0.52 - 2
+    );
     ctx.closePath();
     ctx.fill();
   }
@@ -1172,28 +1228,31 @@ function drawSingleDeciduousTree(
   seedOffset: number,
   seed: number
 ) {
-  const trunkH = treeH * 0.26;
-  const trunkW = Math.max(5, treeW * 0.13);
+  const trunkH = treeH * 0.27;
+  const trunkW = Math.max(4.5, treeW * 0.12);
   ctx.fillRect(cx - trunkW / 2 + sway * 0.15, baseY - trunkH, trunkW, trunkH);
 
-  const canopyCenterY = baseY - trunkH - treeH * 0.36 + sway * 0.4;
-  const rx = treeW * 0.52;
-  const ry = treeH * 0.38;
+  const canopyCenterY = baseY - trunkH - treeH * 0.34 + sway * 0.38;
+  const rx = treeW * 0.5;
+  const ry = treeH * 0.36;
 
-  // Runder Haupt-Kronenkörper
+  // Offset asymmetric main crown body
+  const mainSkew = (unitForestSeed(seed, seedOffset + 91) - 0.5) * rx * 0.24;
   ctx.beginPath();
-  ctx.ellipse(cx + sway * 0.5, canopyCenterY, rx, ry, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + sway * 0.48 + mainSkew, canopyCenterY, rx * 0.94, ry * 0.88, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Zusätzliche runde Laub-Kuppen für detailreiche Krone
-  const puffs = 3;
+  // Irregular multi-lobe crown puffs for broken, organic treeline
+  const puffs = 5;
   for (let p = 0; p < puffs; p++) {
-    const uA = unitForestSeed(seed, seedOffset + p * 3 + 1);
-    const uR = unitForestSeed(seed, seedOffset + p * 3 + 2);
-    const ang = -Math.PI * 0.85 + (p / (puffs - 1)) * Math.PI * 0.7;
-    const px = cx + sway * 0.55 + Math.cos(ang) * rx * 0.52;
-    const py = canopyCenterY + Math.sin(ang) * ry * 0.42;
-    const pr = Math.min(rx, ry) * (0.48 + uR * 0.22) * (0.85 + uA * 0.25);
+    const uA = unitForestSeed(seed, seedOffset + p * 5 + 1);
+    const uR = unitForestSeed(seed, seedOffset + p * 5 + 2);
+    const uX = unitForestSeed(seed, seedOffset + p * 5 + 3);
+    const uY = unitForestSeed(seed, seedOffset + p * 5 + 4);
+    const ang = -Math.PI * 0.96 + (p / (puffs - 1)) * Math.PI * 0.92 + (uA - 0.5) * 0.35;
+    const px = cx + sway * 0.55 + Math.cos(ang) * rx * (0.42 + uX * 0.34);
+    const py = canopyCenterY + Math.sin(ang) * ry * (0.34 + uY * 0.38);
+    const pr = Math.min(rx, ry) * (0.36 + uR * 0.28);
 
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
@@ -1208,23 +1267,50 @@ export function drawForestSilhouetteAndGrass(
   t: number,
   isDarkMode: boolean,
   isMobile: boolean,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  bonfireActive = false
 ) {
   ctx.save();
+
+  const summerConfig = resolveSummerBackdropConfig({
+    width,
+    isNight: true,
+    isRaining: false,
+    hasThunder: false,
+  });
 
   const seed = hashDaySeedForForest(referenceDate);
   const groundAnchorY = getGroundY(height, isMobile);
   const baseGroundY = getGroundY(height, isMobile, isMobile ? 16 : 24);
+  const jitterPx = summerConfig.grassEdgeJitterPx;
 
-  // 1. Hintere Waldschicht (größer, sanfter, mit Tannen & runden Laubbäumen)
-  const backCount = isMobile ? 11 : 19;
-  const backMinH = isMobile ? 135 : 210;
-  const backMaxH = isMobile ? 225 : 350;
-
+  // 1. Hintere Waldschicht (sanfte, weiter entfernte Baumlinie mit unregelmäßigen Kronen)
+  const backRidgeStep = isMobile ? 22 : 18;
   ctx.save();
   ctx.fillStyle = isDarkMode
-    ? 'rgba(13, 38, 43, 0.42)'
-    : 'rgba(21, 128, 61, 0.28)';
+    ? summerConfig.forestBackTint
+    : 'rgba(20, 62, 54, 0.42)';
+
+  // Durchgehender unregelmäßiger Hügel-/Wald-Horizont hinter den Bäumen
+  ctx.beginPath();
+  ctx.moveTo(0, height);
+  for (let x = 0; x <= width + backRidgeStep; x += backRidgeStep) {
+    const cx = Math.min(width, x);
+    const ridgeH =
+      (isMobile ? 48 : 76) +
+      Math.sin(cx * 0.0045 + unitForestSeed(seed, 51) * 6.28) * (isMobile ? 18 : 28) +
+      Math.cos(cx * 0.013 + unitForestSeed(seed, 52) * 6.28) * (isMobile ? 10 : 16) +
+      (unitForestSeed(seed, 500 + Math.floor(cx / backRidgeStep)) - 0.5) * jitterPx * 1.4;
+    ctx.lineTo(cx, baseGroundY - ridgeH);
+    if (cx === width) break;
+  }
+  ctx.lineTo(width, height);
+  ctx.closePath();
+  ctx.fill();
+
+  const backCount = isMobile ? 13 : 22;
+  const backMinH = isMobile ? 125 : 195;
+  const backMaxH = isMobile ? 230 : 345;
 
   for (let i = 0; i < backCount; i++) {
     const uType = unitForestSeed(seed, 1000 + i * 13);
@@ -1233,37 +1319,45 @@ export function drawForestSilhouetteAndGrass(
     const uX = unitForestSeed(seed, 1300 + i * 13);
 
     const slotW = width / backCount;
-    const cx = (i + 0.15 + uX * 0.7) * slotW;
+    const cx = (i + 0.08 + uX * 0.84) * slotW;
     const treeH = backMinH + uH * (backMaxH - backMinH);
-    const treeW = treeH * (0.46 + uW * 0.24);
-    const sway = Math.sin(t * 0.006 + i * 1.1) * (isMobile ? 1.5 : 2.5);
+    const treeW = treeH * (0.42 + uW * 0.28);
+    const sway = Math.sin(t * 0.0055 + i * 1.15) * (isMobile ? 1.2 : 2.1);
 
-    if (uType < 0.48) {
-      drawSingleConifer(ctx, cx, baseGroundY - 6, treeH, treeW, sway);
+    if (uType < 0.5) {
+      drawSingleConifer(ctx, cx, baseGroundY - 8, treeH, treeW, sway, 1500 + i * 19, seed);
     } else {
-      drawSingleDeciduousTree(ctx, cx, baseGroundY - 6, treeH, treeW, sway, 1400 + i * 13, seed);
+      drawSingleDeciduousTree(ctx, cx, baseGroundY - 8, treeH, treeW, sway, 1400 + i * 13, seed);
     }
   }
   ctx.restore();
 
-  // 2. Vordere Waldschicht (detailreicher, gemischte Tannen & runde Laubbäume)
-  const frontCount = isMobile ? 10 : 17;
-  const frontMinH = isMobile ? 105 : 165;
-  const frontMaxH = isMobile ? 185 : 290;
-
-  const frontGrad = ctx.createLinearGradient(0, baseGroundY - frontMaxH, 0, baseGroundY + 12);
-  if (isDarkMode) {
-    frontGrad.addColorStop(0, 'rgba(12, 42, 46, 0.56)');
-    frontGrad.addColorStop(0.65, 'rgba(9, 32, 36, 0.78)');
-    frontGrad.addColorStop(1, 'rgba(7, 24, 28, 0.92)');
-  } else {
-    frontGrad.addColorStop(0, 'rgba(22, 101, 52, 0.42)');
-    frontGrad.addColorStop(0.7, 'rgba(20, 83, 45, 0.65)');
-    frontGrad.addColorStop(1, 'rgba(21, 128, 61, 0.85)');
-  }
+  // 2. Vordere Waldschicht (dunklere, näher gelegene Silhouette für Tiefenstaffelung)
+  const frontCount = isMobile ? 11 : 18;
+  const frontMinH = isMobile ? 96 : 148;
+  const frontMaxH = isMobile ? 178 : 272;
 
   ctx.save();
-  ctx.fillStyle = frontGrad;
+  ctx.fillStyle = isDarkMode
+    ? summerConfig.forestFrontTint
+    : 'rgba(13, 38, 32, 0.72)';
+
+  // Niedrigere, unregelmäßige Strauch-/Unterholz-Kante vor den Stämmen
+  const shrubStep = isMobile ? 16 : 14;
+  ctx.beginPath();
+  ctx.moveTo(0, height);
+  for (let x = 0; x <= width + shrubStep; x += shrubStep) {
+    const cx = Math.min(width, x);
+    const shrubH =
+      (isMobile ? 22 : 34) +
+      Math.sin(cx * 0.011 + unitForestSeed(seed, 71) * 6.28) * (isMobile ? 8 : 13) +
+      (unitForestSeed(seed, 750 + Math.floor(cx / shrubStep)) - 0.5) * jitterPx * 1.8;
+    ctx.lineTo(cx, baseGroundY - shrubH);
+    if (cx === width) break;
+  }
+  ctx.lineTo(width, height);
+  ctx.closePath();
+  ctx.fill();
 
   for (let i = 0; i < frontCount; i++) {
     const uType = unitForestSeed(seed, 2000 + i * 17);
@@ -1272,55 +1366,130 @@ export function drawForestSilhouetteAndGrass(
     const uX = unitForestSeed(seed, 2300 + i * 17);
 
     const slotW = width / frontCount;
-    const cx = (i + 0.18 + uX * 0.64) * slotW;
+    const cx = (i + 0.1 + uX * 0.8) * slotW;
     const treeH = frontMinH + uH * (frontMaxH - frontMinH);
-    const treeW = treeH * (0.48 + uW * 0.25);
-    const sway = Math.sin(t * 0.008 + i * 1.45) * (isMobile ? 1.8 : 3.2);
+    const treeW = treeH * (0.45 + uW * 0.28);
+    const sway = Math.sin(t * 0.008 + i * 1.45) * (isMobile ? 1.6 : 2.9);
 
-    if (uType < 0.45) {
-      drawSingleConifer(ctx, cx, baseGroundY, treeH, treeW, sway);
+    if (uType < 0.46) {
+      drawSingleConifer(ctx, cx, baseGroundY, treeH, treeW, sway, 2500 + i * 23, seed);
     } else {
       drawSingleDeciduousTree(ctx, cx, baseGroundY, treeH, treeW, sway, 2400 + i * 17, seed);
     }
   }
   ctx.restore();
 
-  // 3. Grasboden & wiegende Grashalme unten
-  const grassBedH = isMobile ? 24 : 34;
-  const bedGrad = ctx.createLinearGradient(0, baseGroundY - grassBedH * 0.5, 0, height);
-  if (isDarkMode) {
-    bedGrad.addColorStop(0, 'rgba(15, 55, 46, 0.5)');
-    bedGrad.addColorStop(1, 'rgba(9, 36, 31, 0.94)');
-  } else {
-    bedGrad.addColorStop(0, 'rgba(34, 197, 94, 0.48)');
-    bedGrad.addColorStop(1, 'rgba(21, 128, 61, 0.92)');
-  }
-  ctx.fillStyle = bedGrad;
-  ctx.fillRect(0, baseGroundY - grassBedH * 0.5, width, height - (baseGroundY - grassBedH * 0.5));
+  // Optionaler weicher Warm-Glow an Gras-/Kronenlinie NUR bei aktivem Sonnenwendfeuer
+  if (bonfireActive) {
+    const fireX = getBonfireAnchorX(width);
+    const glowR = isMobile ? Math.min(width * 0.55, 220) : Math.min(width * 0.34, 380);
+    const flicker = 0.88 + 0.12 * Math.sin(t * 0.09);
 
-  const bladeSpacing = isMobile ? 8 : 6;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const fireRim = ctx.createRadialGradient(
+      fireX,
+      baseGroundY - 6,
+      12,
+      fireX,
+      baseGroundY - 12,
+      glowR
+    );
+    fireRim.addColorStop(0, `rgba(255, 194, 112, ${(0.36 * flicker).toFixed(3)})`);
+    fireRim.addColorStop(0.32, `rgba(249, 115, 22, ${(0.2 * flicker).toFixed(3)})`);
+    fireRim.addColorStop(0.68, `rgba(234, 88, 12, ${(0.07 * flicker).toFixed(3)})`);
+    fireRim.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    ctx.fillStyle = fireRim;
+    ctx.beginPath();
+    ctx.ellipse(fireX, baseGroundY - 18, glowR, glowR * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 3. Grasboden mit unregelmäßiger Kontur (grassEdgeJitterPx) & wiegenden Grashalmen
+  const grassBedH = isMobile ? 26 : 36;
+  const grassStep = isMobile ? 12 : 10;
+  const grassTopPoints: Array<{ x: number; y: number }> = [];
+
+  for (let x = 0; x <= width + grassStep; x += grassStep) {
+    const cx = Math.min(width, x);
+    const idx = Math.floor(cx / grassStep);
+    const wave =
+      Math.sin(cx * 0.017 + unitForestSeed(seed, 88) * 6.28) * (jitterPx * 0.65) +
+      Math.cos(cx * 0.043 + unitForestSeed(seed, 89) * 6.28) * (jitterPx * 0.35);
+    const micro = (unitForestSeed(seed, 2800 + idx * 7) - 0.5) * jitterPx * 1.1;
+    grassTopPoints.push({
+      x: cx,
+      y: baseGroundY - grassBedH * 0.45 + wave + micro,
+    });
+    if (cx === width) break;
+  }
+
+  const bedGrad = ctx.createLinearGradient(0, baseGroundY - grassBedH * 0.7, 0, height);
+  if (isDarkMode) {
+    bedGrad.addColorStop(0, 'rgba(11, 24, 28, 0.92)');
+    bedGrad.addColorStop(1, 'rgba(5, 11, 16, 0.98)');
+  } else {
+    bedGrad.addColorStop(0, 'rgba(20, 83, 45, 0.74)');
+    bedGrad.addColorStop(1, 'rgba(12, 48, 30, 0.94)');
+  }
+
+  ctx.fillStyle = bedGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, height);
+  for (let i = 0; i < grassTopPoints.length; i++) {
+    ctx.lineTo(grassTopPoints[i].x, grassTopPoints[i].y);
+  }
+  ctx.lineTo(width, height);
+  ctx.closePath();
+  ctx.fill();
+
+  // Zarte warme Gras-Kantenlinie nur bei aktivem Sonnenwendfeuer
+  if (bonfireActive) {
+    const fireX = getBonfireAnchorX(width);
+    const span = isMobile ? 165 : 270;
+    const edgeGlow = ctx.createLinearGradient(fireX - span, 0, fireX + span, 0);
+    edgeGlow.addColorStop(0, 'rgba(251, 146, 60, 0)');
+    edgeGlow.addColorStop(0.5, 'rgba(253, 186, 116, 0.45)');
+    edgeGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.strokeStyle = edgeGlow;
+    ctx.lineWidth = isMobile ? 1.8 : 2.2;
+    ctx.beginPath();
+    for (let i = 0; i < grassTopPoints.length; i++) {
+      const pt = grassTopPoints[i];
+      if (i === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
+  }
+
+  const bladeSpacing = isMobile ? 7 : 6;
   const bladeCount = Math.ceil(width / bladeSpacing) + 2;
 
   ctx.lineCap = 'round';
   for (let b = 0; b < bladeCount; b++) {
     const uLen = unitForestSeed(seed, 3000 + b * 3);
     const uLean = unitForestSeed(seed, 3100 + b * 3);
-    const bx = b * bladeSpacing + (uLean - 0.5) * 4;
-    const by = groundAnchorY - (b % 2 === 0 ? 1 : -3);
-    const bladeH = (isMobile ? 13 : 19) + uLen * (isMobile ? 17 : 26);
+    const uClump = unitForestSeed(seed, 3200 + b * 3);
+    const bx = b * bladeSpacing + (uLean - 0.5) * 5;
+    const localJitter =
+      Math.sin(bx * 0.017 + unitForestSeed(seed, 88) * 6.28) * (jitterPx * 0.45) +
+      (uClump - 0.5) * jitterPx * 0.7;
+    const by = groundAnchorY + localJitter * 0.45 - (b % 2 === 0 ? 1 : -3);
+    const bladeH = (isMobile ? 11 : 16) + uLen * (isMobile ? 19 : 28);
     const windSway =
-      Math.sin(t * 0.015 + b * 0.35) * (isMobile ? 2.5 : 4.2) +
-      (uLean - 0.5) * 6;
+      Math.sin(t * 0.014 + b * 0.37) * (isMobile ? 2.4 : 4.1) +
+      (uLean - 0.5) * 6.5;
 
     ctx.strokeStyle =
       b % 3 === 0
         ? isDarkMode
-          ? 'rgba(52, 211, 153, 0.55)'
-          : 'rgba(22, 163, 74, 0.75)'
+          ? 'rgba(38, 92, 76, 0.58)'
+          : 'rgba(22, 163, 74, 0.72)'
         : isDarkMode
-          ? 'rgba(16, 185, 129, 0.4)'
-          : 'rgba(21, 128, 61, 0.6)';
-    ctx.lineWidth = isMobile ? 1.2 : 1.5;
+          ? 'rgba(16, 46, 42, 0.68)'
+          : 'rgba(21, 128, 61, 0.62)';
+    ctx.lineWidth = isMobile ? 1.15 : 1.45;
 
     ctx.beginPath();
     ctx.moveTo(bx, by);
@@ -1347,8 +1516,10 @@ export function drawBubbles(
   bubbles: BubbleParticle[],
   t: number,
   isDaylight: boolean,
-  isDarkMode: boolean
+  isDarkMode: boolean,
+  opacityMultiplier = 1
 ) {
+  if (opacityMultiplier <= 0.01) return;
   ctx.save();
 
   const useDayContrast = isDaylight || !isDarkMode;
@@ -1359,9 +1530,11 @@ export function drawBubbles(
     const by = b.y;
     const r = b.r;
 
-    const baseAlpha = useDayContrast
-      ? Math.min(0.95, b.alpha * 1.85 + 0.25)
-      : Math.min(0.85, b.alpha);
+    const baseAlpha =
+      (useDayContrast
+        ? Math.min(0.95, b.alpha * 1.85 + 0.25)
+        : Math.min(0.85, b.alpha)) * opacityMultiplier;
+    if (baseAlpha <= 0.01) continue;
 
     ctx.save();
 
@@ -1433,6 +1606,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   theme,
   auroraActive,
   rainActive = false,
+  hasThunder = false,
   snowGroundActive = false,
   snowDriftEnabled = true,
   christmasTreesActive = theme === 'christmas',
@@ -1675,10 +1849,47 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           maxLife: 999999,
         };
       } else if (kind === 'summer_night') {
-        size = (isMobile ? 2.4 : 3.0) + Math.random() * 3.0;
-        vx = (Math.random() - 0.5) * 0.45;
-        vy = (Math.random() - 0.5) * 0.45;
-        color = palette.firefly;
+        const summerCfg = resolveSummerBackdropConfig({
+          width,
+          isNight: true,
+          isRaining: rainActive,
+          hasThunder,
+        });
+        const [minR, maxR] = summerCfg.fireflyCoreRadius;
+        // Bias toward smaller, crisp firefly cores instead of large uniform discs
+        size = minR + Math.pow(Math.random(), 1.65) * (maxR - minR);
+        let fx = customX ?? Math.random() * width;
+        let fy = customY ?? height * (0.14 + Math.random() * 0.78);
+        if (customX === undefined && customY === undefined) {
+          // Prefer outer edges & meadow zone; keep density lower behind logo & button column
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const damp = getFireflyUiDampFactor(fx, fy, width, height);
+            if (Math.random() < damp) break;
+            fx = Math.random() * width;
+            fy = height * (0.14 + Math.random() * 0.78);
+          }
+        }
+        const maxLife = 260 + Math.floor(Math.random() * 420);
+        const startLife = customX === undefined ? Math.floor(Math.random() * maxLife * 0.65) : 0;
+        return {
+          x: fx,
+          y: fy,
+          prevX: fx,
+          prevY: fy,
+          vx: (Math.random() - 0.5) * 0.38,
+          vy: (Math.random() - 0.5) * 0.34,
+          size,
+          depth,
+          rotation: 0,
+          vRot: 0,
+          phase: Math.random() * Math.PI * 2,
+          pulseSpeed: 0.032 + Math.random() * 0.062,
+          color: Math.random() < 0.3 ? '#fde68a' : palette.firefly,
+          kind: 'summer_night',
+          life: startLife,
+          maxLife,
+          alpha: 1,
+        };
       } else if (kind === 'summer_day') {
         size = (isMobile ? 7 : 9) + Math.random() * (isMobile ? 12 : 16);
         vy = -(0.45 + Math.random() * 0.95);
@@ -1876,8 +2087,26 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       }
     };
 
-    const baseCount = isMobile ? 24 : 52;
-    if (theme !== 'none' && theme !== 'fireworks') {
+    const initialSummerConfig = resolveSummerBackdropConfig({
+      width,
+      isNight: theme === 'summer_night',
+      isRaining: rainActive,
+      hasThunder,
+      rainBlend: rainActive ? 1 : 0,
+    });
+    const baseCount =
+      theme === 'summer_night'
+        ? initialSummerConfig.fireflyCount
+        : isMobile
+          ? 24
+          : 52;
+    const allowInitialThemeParticles =
+      theme !== 'none' &&
+      theme !== 'fireworks' &&
+      !(theme === 'summer_night' && initialSummerConfig.fireflyCount <= 0) &&
+      !(theme === 'summer_day' && initialSummerConfig.bubbleOpacity <= 0.02);
+
+    if (allowInitialThemeParticles) {
       for (let i = 0; i < baseCount; i++) {
         particles.push(spawnParticle());
       }
@@ -1889,6 +2118,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       }
     }
 
+    let rainBlendSmooth = rainActive ? 1 : 0;
     let autoFireworkTimer = 0;
     let animId = 0;
     let tick = 0;
@@ -1978,7 +2208,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     };
 
     const drawSummerDayHeatShimmer = (t: number) => {
-      if (theme !== 'summer_day') return;
+      if (theme !== 'summer_day' || rainActive) return;
       const targetCtx = auroraCtx ?? ctx;
       targetCtx.save();
       const lines = isMobile ? 4 : 7;
@@ -2252,17 +2482,53 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ctx.fill();
         ctx.fillRect(-s * 0.76, s * 0.42, s * 1.52, s * 0.22);
       } else if (p.kind === 'summer_night') {
-        const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 0.055 + p.phase));
-        ctx.globalAlpha = pulse * (isDarkMode ? 0.95 : 0.75);
-        const glowRadius = p.size * 3.4;
-        const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, glowRadius);
-        grad.addColorStop(0, p.color);
-        grad.addColorStop(0.35, isDarkMode ? 'rgba(190, 242, 100, 0.45)' : 'rgba(101, 163, 13, 0.35)');
-        grad.addColorStop(1, 'rgba(190, 242, 100, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
+        const summerCfg = resolveSummerBackdropConfig({
+          width,
+          isNight: true,
+          isRaining: rainActive,
+          hasThunder,
+          rainBlend: rainBlendSmooth,
+        });
+        const lifeFrac = p.maxLife < 99999 ? Math.max(0, Math.min(1, p.life / p.maxLife)) : 0.5;
+        const lifeFadeIn = Math.min(1, lifeFrac / 0.14);
+        const lifeFadeOut = Math.min(1, (1 - lifeFrac) / 0.22);
+        const lifeEnv = Math.max(0, Math.min(lifeFadeIn, lifeFadeOut));
+        const pulseRate = p.pulseSpeed ?? 0.055;
+        const pulse = 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * pulseRate + p.phase), 1.45);
+        const uiDamp = getFireflyUiDampFactor(p.x, p.y, width, height);
+        const finalAlpha =
+          (p.alpha ?? 1) *
+          lifeEnv *
+          pulse *
+          uiDamp *
+          summerCfg.fireflyMaxAlpha *
+          (isDarkMode ? 1 : 0.78);
+
+        if (finalAlpha > 0.015) {
+          const haloRadius = p.size * summerCfg.fireflyHaloMultiplier;
+          const haloGrad = ctx.createRadialGradient(0, 0, p.size * 0.2, 0, 0, haloRadius);
+          haloGrad.addColorStop(
+            0,
+            isDarkMode ? 'rgba(255, 252, 210, 0.72)' : 'rgba(132, 204, 22, 0.45)'
+          );
+          haloGrad.addColorStop(
+            0.28,
+            isDarkMode ? 'rgba(190, 242, 100, 0.34)' : 'rgba(101, 163, 13, 0.24)'
+          );
+          haloGrad.addColorStop(1, 'rgba(190, 242, 100, 0)');
+          ctx.globalAlpha = finalAlpha;
+          ctx.fillStyle = haloGrad;
+          ctx.beginPath();
+          ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Small crisp glowing core
+          ctx.fillStyle = isDarkMode ? '#fefce8' : '#bef264';
+          ctx.globalAlpha = Math.min(1, finalAlpha * 1.12);
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (p.kind === 'summer_day') {
         // Wird gesammelt über drawBubbles gerendert
       } else if (p.kind === 'bokeh') {
@@ -2515,7 +2781,12 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
               p.y += (dy / dist) * force * 24;
             }
           }
-          if (burst.theme === 'summer_day' || burst.theme === 'snow' || burst.theme === 'carnival' || burst.theme === 'sakura') {
+          if (
+            (burst.theme === 'summer_day' && !rainActive && !hasThunder) ||
+            burst.theme === 'snow' ||
+            burst.theme === 'carnival' ||
+            burst.theme === 'sakura'
+          ) {
             const extra = isMobile ? 4 : 7;
             for (let i = 0; i < extra; i++) {
               particles.push(
@@ -2530,7 +2801,28 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         }
       }
 
+      const deltaSeconds = Math.min(0.05, Math.max(0.008, (dt * 16.667) / 1000));
+      const rainTarget = rainActive ? 1 : 0;
+      rainBlendSmooth += (rainTarget - rainBlendSmooth) * Math.min(1, deltaSeconds * 4.5);
+
+      const activeMood = resolveWeatherSkyMood({
+        isNight: theme === 'summer_night',
+        isRaining: rainActive,
+        hasThunder,
+      });
+      const activeWaveProfile = resolveOceanWaveProfile({
+        isRaining: rainActive,
+        hasThunder,
+      });
+      const activeSummerConfig = resolveSummerBackdropConfig({
+        width,
+        isNight: theme === 'summer_night',
+        isRaining: rainActive,
+        hasThunder,
+        rainBlend: rainBlendSmooth,
+      });
       const bubbleBatch: BubbleParticle[] = [];
+      let activeFireflyCount = 0;
 
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
@@ -2616,24 +2908,55 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           if (p.x < -70) p.x = width + 55;
         }
 
+        if (p.kind === 'summer_night') {
+          if (!activeMood.showFireflies || activeSummerConfig.fireflyCount <= 0) {
+            p.alpha = (p.alpha ?? 1) * 0.72;
+            if (p.alpha < 0.025) {
+              particles.splice(i, 1);
+              continue;
+            }
+          } else if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          } else {
+            activeFireflyCount++;
+          }
+        }
+
         if (p.kind === 'summer_day') {
-          bubbleBatch.push({
-            x: p.x,
-            y: p.y,
-            r: p.size,
-            vx: p.vx,
-            vy: p.vy,
-            wobblePhase: p.phase,
-            wobbleSpeed: 0.035,
-            alpha: 0.42 + (p.depth - 0.45) * 0.32,
-          });
+          const combinedBubbleOpacity =
+            activeSummerConfig.bubbleOpacity * activeWaveProfile.summerBubblesMultiplier;
+          if (combinedBubbleOpacity > 0.02) {
+            bubbleBatch.push({
+              x: p.x,
+              y: p.y,
+              r: p.size,
+              vx: p.vx,
+              vy: p.vy,
+              wobblePhase: p.phase,
+              wobbleSpeed: 0.035,
+              alpha: 0.42 + (p.depth - 0.45) * 0.32,
+            });
+          }
         } else {
           drawParticle(p, tick);
         }
       }
 
+      // Respawn expired fireflies gradually only when night & dry
+      if (
+        theme === 'summer_night' &&
+        activeMood.showFireflies &&
+        activeSummerConfig.fireflyCount > 0 &&
+        activeFireflyCount < activeSummerConfig.fireflyCount
+      ) {
+        particles.push(spawnParticle(undefined, undefined, 'summer_night'));
+      }
+
       if (bubbleBatch.length > 0) {
-        drawBubbles(ctx, bubbleBatch, tick, isDaylightRef.current, isDarkMode);
+        const bubbleOpacity =
+          activeSummerConfig.bubbleOpacity * activeWaveProfile.summerBubblesMultiplier;
+        drawBubbles(ctx, bubbleBatch, tick, isDaylightRef.current, isDarkMode, bubbleOpacity);
       }
 
       const maxParticles = isMobile ? 135 : 265;
@@ -2670,7 +2993,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       motionQuery?.removeEventListener?.('change', onMotionChange);
       particlesRef.current = [];
     };
-  }, [theme, auroraActive, rainActive, isDarkMode, enabled]);
+  }, [theme, auroraActive, rainActive, hasThunder, isDarkMode, enabled]);
 
   useEffect(() => {
     const groundCanvas = groundCanvasRef.current;
@@ -2732,7 +3055,8 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           t,
           isDarkMode,
           isMobile,
-          referenceDateRef.current
+          referenceDateRef.current,
+          bonfireActive
         );
       }
       if (snowGroundActive) {

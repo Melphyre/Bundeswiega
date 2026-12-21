@@ -1,7 +1,11 @@
 import {
   AURORA_CONFIG,
   AuroraOverride,
+  BonfireOverride,
+  CHRISTMAS_TREES_CONFIG,
   ChristmasTreesOverride,
+  OCEAN_EDGE_CONFIG,
+  OceanEdgeOverride,
   RAIN_CONFIG,
   RainOverride,
   ResolvedSeasonalState,
@@ -10,7 +14,23 @@ import {
   SeasonThemeId,
   SNOW_GROUND_CONFIG,
   SnowGroundOverride,
+  SOLSTICE_BONFIRE_CONFIG,
 } from '../types/seasonal';
+import {
+  getStormDayState,
+  shouldShowOceanEdge,
+} from '../backdrop/seasonLayers';
+import {
+  isNightHour,
+  type OverrideMode,
+  resolveSeasonBase,
+  resolveSpecialThemes,
+  type SeasonSelection,
+  shouldShowSolsticeBonfire,
+  type SpecialThemeId,
+} from '../backdrop/seasonAndSolstice';
+
+export { getStormDayState };
 
 function toMonthDay(date: Date): number {
   return (date.getMonth() + 1) * 100 + date.getDate();
@@ -49,45 +69,33 @@ export function isSnowGroundSeason(date: Date): boolean {
   return isInMonthDayRange(md, 1201, 131);
 }
 
-function getDayOfYear(date: Date): number {
-  const start = new Date(date.getFullYear(), 0, 0);
-  return Math.floor((date.getTime() - start.getTime()) / 86_400_000);
-}
-
-function seededRand(seed: number): number {
-  const x = Math.sin(seed * 91.3458 + 17.13) * 47453.5453;
-  return x - Math.floor(x);
-}
-
-export function getStormDayState(date: Date = new Date()) {
-  const month = date.getMonth(); // 0 = Jan .. 11 = Dez
-  const stormChance =
-    month >= 4 && month <= 7 ? 0.25 : month === 3 || month === 8 ? 0.12 : 0.02;
-
-  const daySeed = date.getFullYear() * 1000 + getDayOfYear(date);
-  const stormRoll = seededRand(daySeed + 909);
-
-  return {
-    isStormDay: stormRoll < stormChance,
-    stormRoll,
-    stormChance,
-  };
-}
-
 export function resolveSeasonalState(
   now: Date = new Date(),
   override?: {
     theme?: SeasonalThemeOverride;
+    seasonSelection?: SeasonSelection;
+    specialThemeOverrides?: Partial<Record<SpecialThemeId, OverrideMode>>;
     auroraOverride?: AuroraOverride;
     rainOverride?: RainOverride;
     snowGroundOverride?: SnowGroundOverride;
+    oceanEdgeOverride?: OceanEdgeOverride;
     christmasTreesOverride?: ChristmasTreesOverride;
+    bonfireOverride?: BonfireOverride;
   }
 ): ResolvedSeasonalState {
   const md = toMonthDay(now);
   const hour = now.getHours();
   const matchedPeriods: string[] = [];
 
+  const seasonSelection: SeasonSelection = override?.seasonSelection ?? 'auto';
+  const seasonBase = resolveSeasonBase(seasonSelection, now);
+  const specialOverrides = override?.specialThemeOverrides ?? {};
+  const activeSpecialThemes = resolveSpecialThemes(specialOverrides, now);
+  const summerSolsticeActive = activeSpecialThemes['summer-solstice'];
+  const winterSolsticeActive = activeSpecialThemes['winter-solstice'];
+  const isNightHourWindow = isNightHour(now);
+
+  // Basis-Partikel aus Datum/Saison erkennen (ohne Event-Überschreibung)
   let detectedTheme: SeasonThemeId = 'none';
 
   if (isInMonthDayRange(md, 1229, 105)) {
@@ -119,6 +127,38 @@ export function resolveSeasonalState(
     detectedTheme = 'halloween';
     matchedPeriods.push(SEASON_THEMES.halloween.periodLabel);
   }
+
+  // Basis-Stimmung bei expliziter Jahreszeiten-Auswahl in Sektion A respektieren
+  let baseSeasonalTheme: SeasonThemeId = detectedTheme;
+  if (seasonSelection !== 'auto') {
+    if (seasonSelection === 'winter') {
+      baseSeasonalTheme = 'snow';
+    } else if (seasonSelection === 'summer') {
+      baseSeasonalTheme = hour >= 20 || hour < 7 ? 'summer_night' : 'summer_day';
+    } else if (seasonSelection === 'autumn') {
+      baseSeasonalTheme = 'autumn';
+    } else {
+      baseSeasonalTheme = 'none';
+    }
+  } else {
+    // Auto-Saison: OFF-Overrides einzelner Spezial-Themes ausblenden
+    if (baseSeasonalTheme === 'fireworks' && !activeSpecialThemes.fireworks) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'christmas' && !activeSpecialThemes.christmas) {
+      baseSeasonalTheme = isInMonthDayRange(md, 1201, 131) ? 'snow' : 'none';
+    }
+    if (baseSeasonalTheme === 'halloween' && !activeSpecialThemes.halloween) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'carnival' && !activeSpecialThemes.carnival) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'sakura' && !activeSpecialThemes['cherry-blossom']) baseSeasonalTheme = 'none';
+  }
+
+  // Primäres Partikel-Theme nach Priorität der aktiven Spezial-Themes bestimmen
+  // (Sommer-/Wintersonnenwende, Boden-Layer, Bäume & Feuer stapeln sich unabhängig darüber/darunter)
+  let stackedPrimaryTheme: SeasonThemeId = baseSeasonalTheme;
+  if (activeSpecialThemes.fireworks) stackedPrimaryTheme = 'fireworks';
+  else if (activeSpecialThemes.christmas) stackedPrimaryTheme = 'christmas';
+  else if (activeSpecialThemes.halloween) stackedPrimaryTheme = 'halloween';
+  else if (activeSpecialThemes.carnival) stackedPrimaryTheme = 'carnival';
+  else if (activeSpecialThemes['cherry-blossom']) stackedPrimaryTheme = 'sakura';
 
   const auroraRollValue = getDailyAuroraRoll(now);
   const isAuroraNightWindow = hour >= 20 || hour < 6;
@@ -162,7 +202,7 @@ export function resolveSeasonalState(
   }
 
   const primaryTheme =
-    override?.theme && override.theme !== 'auto' ? override.theme : detectedTheme;
+    override?.theme && override.theme !== 'auto' ? override.theme : stackedPrimaryTheme;
 
   let auroraActive = naturalAurora;
   if (override?.auroraOverride === 'on') auroraActive = isAuroraNightWindow;
@@ -174,10 +214,14 @@ export function resolveSeasonalState(
 
   const inSnowGroundSeason = isSnowGroundSeason(now);
   const isWinterGroundTheme =
-    primaryTheme === 'snow' || primaryTheme === 'christmas' || primaryTheme === 'fireworks';
+    primaryTheme === 'snow' ||
+    primaryTheme === 'christmas' ||
+    primaryTheme === 'fireworks' ||
+    seasonBase === 'winter' ||
+    winterSolsticeActive;
   const naturalSnowGround =
-    (inSnowGroundSeason && (!override?.theme || override.theme === 'auto')) ||
-    isWinterGroundTheme;
+    (inSnowGroundSeason && seasonSelection === 'auto' && (!override?.theme || override.theme === 'auto')) ||
+    (isWinterGroundTheme && (seasonSelection === 'winter' || winterSolsticeActive || primaryTheme === 'snow' || primaryTheme === 'christmas' || primaryTheme === 'fireworks'));
 
   if (inSnowGroundSeason) {
     matchedPeriods.push(SNOW_GROUND_CONFIG.periodLabel);
@@ -187,14 +231,58 @@ export function resolveSeasonalState(
   if (override?.snowGroundOverride === 'on') snowGroundActive = true;
   if (override?.snowGroundOverride === 'off') snowGroundActive = false;
 
-  const naturalChristmasTrees = primaryTheme === 'christmas';
+  const naturalChristmasTrees = activeSpecialThemes.christmas || primaryTheme === 'christmas';
   let christmasTreesActive = naturalChristmasTrees;
   if (override?.christmasTreesOverride === 'on') christmasTreesActive = true;
   if (override?.christmasTreesOverride === 'off') christmasTreesActive = false;
 
+  const isDaytimeWindow = hour >= 8 && hour < 18;
+  const naturalOceanEdge = shouldShowOceanEdge({
+    mode: 'auto',
+    date: now,
+    seasonBase,
+    isDaytime: isDaytimeWindow,
+    isRaining: rainActive,
+  });
+  const oceanEdgeActive = shouldShowOceanEdge({
+    mode: override?.oceanEdgeOverride ?? 'auto',
+    date: now,
+    seasonBase,
+    isDaytime: isDaytimeWindow,
+    isRaining: rainActive,
+  });
+  if (seasonBase === 'summer') {
+    matchedPeriods.push(OCEAN_EDGE_CONFIG.periodLabel);
+  }
+
+  const naturalBonfire = shouldShowSolsticeBonfire({
+    bonfireMode: 'auto',
+    activeThemes: activeSpecialThemes,
+    date: now,
+    isRaining: rainActive,
+  });
+  const bonfireActive = shouldShowSolsticeBonfire({
+    bonfireMode: override?.bonfireOverride ?? 'auto',
+    activeThemes: activeSpecialThemes,
+    date: now,
+    isRaining: rainActive,
+  });
+  if (summerSolsticeActive || winterSolsticeActive) {
+    matchedPeriods.push(SOLSTICE_BONFIRE_CONFIG.periodLabel);
+  }
+
   const stormState = getStormDayState(now);
 
   return {
+    seasonSelection,
+    seasonBase,
+    activeSpecialThemes,
+    summerSolsticeActive,
+    winterSolsticeActive,
+    isNightHourWindow,
+    bonfireActive,
+    naturalBonfire,
+    isDaytimeWindow,
     primaryTheme,
     detectedTheme,
     auroraActive,
@@ -214,6 +302,8 @@ export function resolveSeasonalState(
     snowGroundActive,
     naturalSnowGround,
     inSnowGroundSeason,
+    oceanEdgeActive,
+    naturalOceanEdge,
     christmasTreesActive,
     naturalChristmasTrees,
     dateKey: formatDateKey(now),

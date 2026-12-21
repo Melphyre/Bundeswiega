@@ -13,7 +13,13 @@ import {
   getDaySkyPreset,
   RAIN_DAY_PRESET,
 } from '../utils/skyPresets';
-import { getStormDayState } from '../utils/seasonalResolver';
+import { isOvercastSeasonBase } from '../backdrop/seasonLayers';
+import { getStormDayState } from '../backdrop/stormDay';
+import {
+  advanceCloudOffset,
+  resolveSeasonBase,
+  type SeasonSelection,
+} from '../backdrop/seasonAndSolstice';
 
 interface Props {
   simulatedDate?: Date | null;
@@ -22,6 +28,9 @@ interface Props {
   rainActive?: boolean;
   isRaining?: boolean;
   lightningTriggerCount?: number;
+  seasonSelection?: SeasonSelection;
+  summerSolsticeActive?: boolean;
+  winterSolsticeActive?: boolean;
 }
 
 export interface BoltSegment {
@@ -213,6 +222,9 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   rainActive = false,
   isRaining = false,
   lightningTriggerCount = 0,
+  seasonSelection = 'auto',
+  summerSolsticeActive = false,
+  winterSolsticeActive = false,
 }) => {
   const effectiveRain = Boolean(rainActive || isRaining);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -229,10 +241,16 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   const simulatedDateRef = useRef<Date | null>(simulatedDate);
   const forcedThemeModeRef = useRef<'light' | 'dark' | null>(forcedThemeMode);
   const rainActiveRef = useRef<boolean>(effectiveRain);
+  const seasonSelectionRef = useRef<SeasonSelection>(seasonSelection);
+  const summerSolsticeRef = useRef<boolean>(summerSolsticeActive);
+  const winterSolsticeRef = useRef<boolean>(winterSolsticeActive);
 
   simulatedDateRef.current = simulatedDate;
   forcedThemeModeRef.current = forcedThemeMode;
   rainActiveRef.current = effectiveRain;
+  seasonSelectionRef.current = seasonSelection;
+  summerSolsticeRef.current = summerSolsticeActive;
+  winterSolsticeRef.current = winterSolsticeActive;
 
   useEffect(() => {
     const cached = getCachedSkyTextures();
@@ -262,7 +280,14 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
 
   useEffect(() => {
     renderOnceRef.current?.();
-  }, [simulatedDate, forcedThemeMode, effectiveRain]);
+  }, [
+    simulatedDate,
+    forcedThemeMode,
+    effectiveRain,
+    seasonSelection,
+    summerSolsticeActive,
+    winterSolsticeActive,
+  ]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -308,6 +333,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     let tick = 0;
     let lastTs = performance.now();
     let rainBlend = rainActiveRef.current ? 1 : 0;
+    const cloudOffsets = [0, 0, 0];
     let activeBolt: LightningBolt | null = null;
     // Mindestabstand 8–22 Sekunden zwischen automatischen Gewitter-Blitzen
     const rollNextLightningDelayMs = () => 8_000 + Math.random() * 14_000;
@@ -469,7 +495,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       const t = motionQuery?.matches ? 0 : nowTs * 0.001;
       const sunX = width * 0.88;
       const sunY = height * 0.06;
-      const isSpringSummer = dayPreset.season === 'springSummer';
+      const isSpringSummer = !isOvercastSeasonBase(dayPreset.season);
 
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
@@ -539,14 +565,14 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       dayFactor: number,
       seasonPreset: DayPreset,
       rainFactor: number,
-      nowTs: number
+      deltaSec: number
     ) => {
       const rainLayerFactor = Math.max(dayFactor, rainFactor * 0.28);
       if (dayFactor <= 0.01 && rainFactor <= 0.01) return;
       const rawCloud = texturesRef.current.clouds;
       if (!rawCloud || rawCloud.naturalWidth <= 0) return;
 
-      const isOvercastSeason = seasonPreset.season === 'autumnWinter';
+      const isOvercastSeason = isOvercastSeasonBase(seasonPreset.season);
       const denseLayout = isOvercastSeason || rainFactor > 0.35;
       const seasonTile =
         rainFactor < 0.999
@@ -559,14 +585,16 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       if (!seasonTile && !rainTile) return;
 
       const drawSingleTileLayer = (
+        layerIndex: number,
         tile: HTMLCanvasElement,
         scaleFactor: number,
-        speedPxPerMs: number,
+        baseSpeedPxPerSec: number,
         alpha: number,
         topRatio: number,
         heightRatio: number,
         flipSecond: boolean,
-        flattenStretch: number
+        flattenStretch: number,
+        advanceOffset: boolean
       ) => {
         if (alpha <= 0.004) return;
         const layerH = Math.max(120, height * heightRatio);
@@ -576,7 +604,16 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         );
         const stepX = layerW * (denseLayout ? 0.72 : 0.78);
         const wrapPeriod = flipSecond ? stepX * 2 : stepX;
-        const drift = motionQuery?.matches ? 0 : (nowTs * speedPxPerMs) % wrapPeriod;
+        if (advanceOffset && !motionQuery?.matches) {
+          cloudOffsets[layerIndex] = advanceCloudOffset(
+            cloudOffsets[layerIndex],
+            deltaSec,
+            baseSpeedPxPerSec,
+            wrapPeriod,
+            rainFactor
+          );
+        }
+        const drift = motionQuery?.matches ? 0 : cloudOffsets[layerIndex] % wrapPeriod;
         const y = height * topRatio;
         const copies = Math.ceil((width + layerW + wrapPeriod) / stepX) + 1;
 
@@ -595,65 +632,66 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
         }
       };
 
-      const farScale = denseLayout ? 0.72 : 0.45;
-      const farSpeed = denseLayout ? 0.011 : 0.012;
-      const farTop = denseLayout ? -0.06 : -0.04;
-      const farH = denseLayout ? 0.52 : 0.56;
-      const farStretch = denseLayout ? 1.45 : 1;
-
-      const nearScale = denseLayout ? 0.88 : 0.75;
-      const nearSpeed = denseLayout ? 0.022 : 0.025;
-      const nearTop = denseLayout ? 0.14 : 0.18;
-      const nearH = denseLayout ? 0.8 : 0.72;
-      const nearStretch = denseLayout ? 1.18 : 1;
+      const layerSpecs = denseLayout
+        ? [
+            // Ebene 1 (Ferne): hoher Schleier, sehr langsam
+            { scale: 0.72, speed: 9, top: -0.06, h: 0.52, flip: true, stretch: 1.45, alphaKey: 'far' as const, mul: 0.85 },
+            // Ebene 2 (Mitte): ruhige Übergangsschicht
+            { scale: 0.8, speed: 15, top: 0.06, h: 0.64, flip: true, stretch: 1.28, alphaKey: 'far' as const, mul: 0.52 },
+            // Ebene 3 (Nähe): dichtes Volumen
+            { scale: 0.88, speed: 22, top: 0.14, h: 0.8, flip: false, stretch: 1.18, alphaKey: 'near' as const, mul: 1.0 },
+          ]
+        : [
+            // Frühling/Sommer trocken: sehr langsame Drift, niedrige Deckkraft
+            { scale: 0.45, speed: 7, top: -0.04, h: 0.52, flip: true, stretch: 1.0, alphaKey: 'far' as const, mul: 0.9 },
+            { scale: 0.6, speed: 12, top: 0.08, h: 0.58, flip: true, stretch: 1.1, alphaKey: 'far' as const, mul: 0.45 },
+            { scale: 0.75, speed: 18, top: 0.18, h: 0.72, flip: false, stretch: 1.0, alphaKey: 'near' as const, mul: 1.0 },
+          ];
 
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
-      // Nahtloser Crossfade zwischen Saison-Wolken und Regenwolken (kein harter Filter-Sprung)
-      if (seasonTile && dayFactor > 0.01) {
-        drawSingleTileLayer(
-          seasonTile,
-          farScale,
-          farSpeed,
-          seasonPreset.cloudAlphaFar * (1 - rainFactor) * dayFactor,
-          farTop,
-          farH,
-          true,
-          farStretch
-        );
-        drawSingleTileLayer(
-          seasonTile,
-          nearScale,
-          nearSpeed,
-          seasonPreset.cloudAlphaNear * (1 - rainFactor) * dayFactor,
-          nearTop,
-          nearH,
-          false,
-          nearStretch
-        );
-      }
-      if (rainTile) {
-        drawSingleTileLayer(
-          rainTile,
-          farScale,
-          farSpeed,
-          RAIN_DAY_PRESET.cloudAlphaFar * rainFactor * rainLayerFactor,
-          farTop,
-          farH,
-          true,
-          farStretch
-        );
-        drawSingleTileLayer(
-          rainTile,
-          nearScale,
-          nearSpeed,
-          RAIN_DAY_PRESET.cloudAlphaNear * rainFactor * rainLayerFactor,
-          nearTop,
-          nearH,
-          false,
-          nearStretch
-        );
+      for (let idx = 0; idx < layerSpecs.length; idx++) {
+        const spec = layerSpecs[idx];
+        let advanced = false;
+
+        if (seasonTile && dayFactor > 0.01) {
+          const baseAlpha =
+            spec.alphaKey === 'far'
+              ? seasonPreset.cloudAlphaFar
+              : seasonPreset.cloudAlphaNear;
+          drawSingleTileLayer(
+            idx,
+            seasonTile,
+            spec.scale,
+            spec.speed,
+            baseAlpha * spec.mul * (1 - rainFactor) * dayFactor,
+            spec.top,
+            spec.h,
+            spec.flip,
+            spec.stretch,
+            true
+          );
+          advanced = true;
+        }
+        if (rainTile) {
+          const baseAlpha =
+            spec.alphaKey === 'far'
+              ? RAIN_DAY_PRESET.cloudAlphaFar
+              : RAIN_DAY_PRESET.cloudAlphaNear;
+          drawSingleTileLayer(
+            idx,
+            rainTile,
+            spec.scale,
+            spec.speed,
+            baseAlpha * spec.mul * rainFactor * rainLayerFactor,
+            spec.top,
+            spec.h,
+            spec.flip,
+            spec.stretch,
+            !advanced
+          );
+        }
       }
 
       ctx.restore();
@@ -664,7 +702,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       if (strength <= 0.005) return;
       const cx = width * 0.5;
       const cy = height * 0.52;
-      const isDarkMood = dayPreset.season === 'autumnWinter' || dayPreset.sunGlowAlpha < 0.1;
+      const isDarkMood = isOvercastSeasonBase(dayPreset.season) || dayPreset.sunGlowAlpha < 0.1;
       const outerR = Math.max(width, height) * (isDarkMood ? 0.62 : 0.55);
       const shield = ctx.createRadialGradient(
         cx,
@@ -1007,6 +1045,8 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     const drawScene = (nowTs: number) => {
       if (isDisposed) return;
 
+      const rawDeltaSec = Math.max(0, (nowTs - lastTs) / 1000);
+      const deltaSec = Math.min(0.05, rawDeltaSec);
       const dt = Math.min(2.5, Math.max(0.5, (nowTs - lastTs) / 16.667));
       lastTs = nowTs;
       if (!motionQuery?.matches) {
@@ -1026,12 +1066,15 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       }
 
       const effectiveDate = getEffectiveDate();
-      const sky = resolveSkyCycleState(effectiveDate);
+      const forcedSeason = resolveSeasonBase(seasonSelectionRef.current, effectiveDate);
+      const sky = resolveSkyCycleState(effectiveDate, forcedSeason);
       const skyState = getSkyState(effectiveDate);
-      const seasonPreset = getDaySkyPreset(effectiveDate, false);
-      const dayPreset = getBlendedDaySkyPreset(effectiveDate, rainBlend);
-      const isOvercastDay = seasonPreset.season === 'autumnWinter';
+      const seasonPreset = getDaySkyPreset(effectiveDate, false, forcedSeason);
+      const dayPreset = getBlendedDaySkyPreset(effectiveDate, rainBlend, forcedSeason);
+      const isOvercastDay = isOvercastSeasonBase(seasonPreset.season);
       const isDarkSky = sky.starAlpha > 0.35 || sky.minutesOfDay >= 1155 || sky.minutesOfDay < 380;
+      const isSummerSolstice = summerSolsticeRef.current;
+      const isWinterSolstice = winterSolsticeRef.current;
 
       const skyTop =
         rainBlend > 0.005
@@ -1060,30 +1103,46 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawSkyAndHorizon(
-        skyTop,
-        skyMid,
+        isWinterSolstice && isDarkSky ? lerpColor(skyTop, '#020309', 0.35) : skyTop,
+        isWinterSolstice && isDarkSky ? lerpColor(skyMid, '#040814', 0.35) : skyMid,
         skyBottom,
-        sky.horizonGlowColor,
-        sky.horizonGlowAlpha * (1 - rainBlend * 0.55)
+        isSummerSolstice && !isDarkSky ? 'rgba(255, 198, 98, 0.58)' : sky.horizonGlowColor,
+        Math.min(
+          0.9,
+          (sky.horizonGlowAlpha + (isSummerSolstice ? 0.22 : 0)) * (1 - rainBlend * 0.55)
+        )
       );
       const dayFactor = Math.max(0, Math.min(1, sky.sunProgress));
       const sunVisibility = sky.sunProgress * Math.max(0, 1 - rainBlend);
-      drawMilkyWay(skyState, 1 - rainBlend * 0.72, nowTs);
+      const milkyWayBoost = isWinterSolstice ? 1.18 : 1;
+      drawMilkyWay(skyState, (1 - rainBlend * 0.72) * milkyWayBoost, nowTs);
       drawDayAtmosphere(dayFactor, dayPreset, rainBlend, nowTs);
       // Herbst/Winter: nur diffuser Lichtschein hinter den Wolken (bei Regen 0)
       if (isOvercastDay && sunVisibility > 0.01) {
         drawSun(sunVisibility * 0.45, tick, true);
       }
-      drawParallaxClouds(dayFactor, seasonPreset, rainBlend, nowTs);
-      drawTwilightOverlay(skyState, rainBlend);
+      drawParallaxClouds(dayFactor, seasonPreset, rainBlend, deltaSec);
+      const solsticeTwilightState =
+        isSummerSolstice && rainBlend < 0.75
+          ? {
+              ...skyState,
+              twilightIntensity: Math.max(skyState.twilightIntensity, dayFactor > 0.1 ? 0.28 : 0.12),
+            }
+          : isWinterSolstice
+            ? {
+                ...skyState,
+                twilightIntensity: Math.min(1, skyState.twilightIntensity * 1.15),
+              }
+            : skyState;
+      drawTwilightOverlay(solsticeTwilightState, rainBlend);
       drawDayUiShield(dayFactor, dayPreset);
       const vignetteStrength = Math.max(
-        sky.starAlpha,
+        sky.starAlpha * (isWinterSolstice ? 1.1 : 1),
         skyState.twilightIntensity * 0.6
       );
-      drawReadabilityVignette(vignetteStrength);
+      drawReadabilityVignette(Math.min(1, vignetteStrength));
       drawStars(sky.starAlpha * (1 - rainBlend * 0.78), tick);
-      drawMoon(sky.moonProgress * (1 - rainBlend * 0.45));
+      drawMoon(sky.moonProgress * (1 - rainBlend * 0.45) * (isWinterSolstice ? 1.0 : 1));
       if (!isOvercastDay && sunVisibility > 0.01) {
         drawSun(sunVisibility, tick, false);
       }

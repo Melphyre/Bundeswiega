@@ -1,4 +1,10 @@
-export type DaySeason = 'springSummer' | 'autumnWinter';
+import {
+  getSeasonBase,
+  resolveDaySkyConfig,
+  type SeasonBaseId,
+} from '../backdrop/seasonLayers';
+
+export type DaySeason = SeasonBaseId;
 
 export interface DayPreset {
   season: DaySeason;
@@ -12,41 +18,26 @@ export interface DayPreset {
   vignetteAlpha: number;
 }
 
-export const SPRING_SUMMER_DAY_PRESET: DayPreset = {
-  season: 'springSummer',
-  skyTop: '#1468b8',
-  skyMid: '#2b8bd6',
-  skyBottom: '#9fd4f5',
-  cloudAlphaFar: 0.16,
-  cloudAlphaNear: 0.28,
-  cloudFilter: 'brightness(1.05) contrast(1.02) saturate(0.95)',
-  sunGlowAlpha: 0.26,
-  vignetteAlpha: 0.12,
-};
+function toDayPreset(
+  date: Date,
+  isRaining: boolean,
+  forcedSeason?: SeasonBaseId
+): DayPreset {
+  const cfg = resolveDaySkyConfig(date, isRaining, forcedSeason);
+  return {
+    season: cfg.id,
+    skyTop: cfg.skyTop,
+    skyMid: cfg.skyMid,
+    skyBottom: cfg.skyBottom,
+    cloudAlphaFar: cfg.cloudAlphaFar,
+    cloudAlphaNear: cfg.cloudAlphaNear,
+    cloudFilter: cfg.cloudFilter,
+    sunGlowAlpha: cfg.sunGlowAlpha,
+    vignetteAlpha: cfg.vignetteAlpha,
+  };
+}
 
-export const AUTUMN_WINTER_DAY_PRESET: DayPreset = {
-  season: 'autumnWinter',
-  skyTop: '#1c2d40',
-  skyMid: '#2e4257',
-  skyBottom: '#637384',
-  cloudAlphaFar: 0.58,
-  cloudAlphaNear: 0.76,
-  cloudFilter: 'brightness(0.72) contrast(1.12) saturate(0.45)',
-  sunGlowAlpha: 0.08,
-  vignetteAlpha: 0.24,
-};
-
-export const RAIN_DAY_PRESET: DayPreset = {
-  season: 'autumnWinter',
-  skyTop: '#141c26',
-  skyMid: '#222c38',
-  skyBottom: '#44505e',
-  cloudAlphaFar: 0.72,
-  cloudAlphaNear: 0.88,
-  cloudFilter: 'brightness(0.55) contrast(1.18) saturate(0.2)',
-  sunGlowAlpha: 0,
-  vignetteAlpha: 0.28,
-};
+export const RAIN_DAY_PRESET: DayPreset = toDayPreset(new Date(2026, 5, 15), true);
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -70,21 +61,25 @@ function lerpHexColor(a: string, b: string, t: number): string {
 }
 
 export function isSpringSummerMonth(date: Date = new Date()): boolean {
-  const month = date.getMonth(); // 0 = Jan .. 11 = Dez
-  return month >= 2 && month <= 7; // März bis August
+  const season = getSeasonBase(date);
+  return season === 'spring' || season === 'summer';
 }
 
-export function getDaySkyPreset(date: Date = new Date(), isRaining = false): DayPreset {
-  if (isRaining) {
-    return RAIN_DAY_PRESET;
-  }
-
-  return isSpringSummerMonth(date) ? SPRING_SUMMER_DAY_PRESET : AUTUMN_WINTER_DAY_PRESET;
+export function getDaySkyPreset(
+  date: Date = new Date(),
+  isRaining = false,
+  forcedSeason?: SeasonBaseId
+): DayPreset {
+  return toDayPreset(date, isRaining, forcedSeason);
 }
 
-export function getBlendedDaySkyPreset(date: Date = new Date(), rainBlend = 0): DayPreset {
+export function getBlendedDaySkyPreset(
+  date: Date = new Date(),
+  rainBlend = 0,
+  forcedSeason?: SeasonBaseId
+): DayPreset {
   const t = clamp01(rainBlend);
-  const base = getDaySkyPreset(date, false);
+  const base = toDayPreset(date, false, forcedSeason);
   if (t <= 0.001) return base;
   if (t >= 0.999) return { ...RAIN_DAY_PRESET, season: base.season };
 

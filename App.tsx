@@ -150,6 +150,13 @@ import {
 } from './src/constants/worldOfWiegenEffects';
 import { SeasonalBackgroundCanvas } from './src/components/SeasonalBackgroundCanvas';
 import { SkyBackgroundCanvas } from './src/components/SkyBackgroundCanvas';
+import { OceanEdgeBackdrop } from './src/backdrop/OceanEdgeBackdrop';
+import { SolsticeBonfireBackdrop } from './src/backdrop/SolsticeBonfireBackdrop';
+import type {
+  OverrideMode,
+  SeasonSelection,
+  SpecialThemeId,
+} from './src/backdrop/seasonAndSolstice';
 import { AdminSeasonalControl } from './src/components/AdminSeasonalControl';
 import { resolveSeasonalState } from './src/utils/seasonalResolver';
 import {
@@ -158,7 +165,9 @@ import {
 } from './src/utils/skyCycle';
 import {
   AuroraOverride,
+  BonfireOverride,
   ChristmasTreesOverride,
+  OceanEdgeOverride,
   RainOverride,
   SeasonalThemeOverride,
   SnowGroundOverride,
@@ -2063,12 +2072,58 @@ const App: React.FC = () => {
       return true;
     }
   });
+  const [seasonalOceanEdgeOverride, setSeasonalOceanEdgeOverride] = useState<OceanEdgeOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_ocean_edge_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [oceanWavesEnabled, setOceanWavesEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_seasonal_ocean_waves');
+      return saved !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [seasonalEnabled, setSeasonalEnabled] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('bundeswiega_seasonal_enabled');
       return saved !== 'false';
     } catch {
       return true;
+    }
+  });
+  const [seasonSelection, setSeasonSelection] = useState<SeasonSelection>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_season_selection');
+      return saved === 'spring' || saved === 'summer' || saved === 'autumn' || saved === 'winter'
+        ? saved
+        : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [specialThemeOverrides, setSpecialThemeOverrides] = useState<
+    Partial<Record<SpecialThemeId, OverrideMode>>
+  >(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_special_theme_overrides');
+      if (!saved) return {};
+      const parsed = JSON.parse(saved);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const [bonfireOverride, setBonfireOverride] = useState<BonfireOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_bonfire_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
     }
   });
   const [seasonalClock, setSeasonalClock] = useState<Date>(() => new Date());
@@ -2124,9 +2179,53 @@ const App: React.FC = () => {
 
   useEffect(() => {
     try {
+      localStorage.setItem('bundeswiega_seasonal_ocean_edge_override', seasonalOceanEdgeOverride);
+    } catch {}
+  }, [seasonalOceanEdgeOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_seasonal_ocean_waves', String(oceanWavesEnabled));
+    } catch {}
+  }, [oceanWavesEnabled]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem('bundeswiega_seasonal_enabled', String(seasonalEnabled));
     } catch {}
   }, [seasonalEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_season_selection', seasonSelection);
+    } catch {}
+  }, [seasonSelection]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'bundeswiega_special_theme_overrides',
+        JSON.stringify(specialThemeOverrides)
+      );
+    } catch {}
+  }, [specialThemeOverrides]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_bonfire_override', bonfireOverride);
+    } catch {}
+  }, [bonfireOverride]);
+
+  const handleSpecialThemeOverrideChange = useCallback(
+    (id: SpecialThemeId, mode: OverrideMode) => {
+      setSpecialThemeOverrides((prev) => ({ ...prev, [id]: mode }));
+    },
+    []
+  );
+
+  const handleResetSpecialThemeOverrides = useCallback(() => {
+    setSpecialThemeOverrides({});
+  }, []);
 
   const simulatedSkyDate = useMemo(() => {
     if (simulatedSkyMinutes === null) return null;
@@ -2136,8 +2235,12 @@ const App: React.FC = () => {
   }, [simulatedSkyMinutes, seasonalClock]);
 
   const skyCycleState = useMemo(
-    () => resolveSkyCycleState(simulatedSkyDate ?? seasonalClock),
-    [simulatedSkyDate, seasonalClock]
+    () =>
+      resolveSkyCycleState(
+        simulatedSkyDate ?? seasonalClock,
+        seasonSelection === 'auto' ? undefined : seasonSelection
+      ),
+    [simulatedSkyDate, seasonalClock, seasonSelection]
   );
 
   const darkMode =
@@ -2149,19 +2252,27 @@ const App: React.FC = () => {
     () =>
       resolveSeasonalState(simulatedSkyDate ?? seasonalClock, {
         theme: seasonalThemeOverride,
+        seasonSelection,
+        specialThemeOverrides,
         auroraOverride: seasonalAuroraOverride,
         rainOverride: seasonalRainOverride,
         snowGroundOverride: seasonalSnowGroundOverride,
+        oceanEdgeOverride: seasonalOceanEdgeOverride,
         christmasTreesOverride: seasonalChristmasTreesOverride,
+        bonfireOverride,
       }),
     [
       simulatedSkyDate,
       seasonalClock,
       seasonalThemeOverride,
+      seasonSelection,
+      specialThemeOverrides,
       seasonalAuroraOverride,
       seasonalRainOverride,
       seasonalSnowGroundOverride,
+      seasonalOceanEdgeOverride,
       seasonalChristmasTreesOverride,
+      bonfireOverride,
     ]
   );
 
@@ -7369,6 +7480,9 @@ const App: React.FC = () => {
         cloudTriggerCount={cloudTriggerCount}
         rainActive={resolvedSeasonal.rainActive && seasonalEnabled}
         lightningTriggerCount={lightningTriggerCount}
+        seasonSelection={seasonSelection}
+        summerSolsticeActive={resolvedSeasonal.summerSolsticeActive && seasonalEnabled}
+        winterSolsticeActive={resolvedSeasonal.winterSolsticeActive && seasonalEnabled}
         forcedThemeMode={
           simulatedSkyDate
             ? null
@@ -7377,6 +7491,20 @@ const App: React.FC = () => {
               : themePreference
         }
       />
+      <OceanEdgeBackdrop
+        visible={resolvedSeasonal.oceanEdgeActive && seasonalEnabled}
+        animateWaves={oceanWavesEnabled}
+        rainBlend={resolvedSeasonal.rainActive && seasonalEnabled ? 1 : 0}
+      />
+      <SolsticeBonfireBackdrop
+        visible={resolvedSeasonal.bonfireActive && seasonalEnabled}
+        variant={
+          resolvedSeasonal.summerSolsticeActive && !resolvedSeasonal.winterSolsticeActive
+            ? 'summer'
+            : 'winter'
+        }
+        referenceDate={simulatedSkyDate ?? seasonalClock}
+      />
       <SeasonalBackgroundCanvas
         theme={resolvedSeasonal.primaryTheme}
         auroraActive={resolvedSeasonal.auroraActive}
@@ -7384,6 +7512,7 @@ const App: React.FC = () => {
         snowGroundActive={resolvedSeasonal.snowGroundActive}
         snowDriftEnabled={snowDriftEnabled}
         christmasTreesActive={resolvedSeasonal.christmasTreesActive}
+        bonfireActive={resolvedSeasonal.bonfireActive && seasonalEnabled}
         isDarkMode={darkMode}
         enabled={seasonalEnabled}
         referenceDate={simulatedSkyDate ?? seasonalClock}
@@ -7705,7 +7834,7 @@ const App: React.FC = () => {
                     : 'bg-white border-gray-200 text-slate-900'
                 }`}>
                   <div className="flex items-center space-x-3 text-left">
-                    <img src="/icons/icon-72x72.png" className="w-10 h-10 rounded-xl flex-shrink-0 object-contain bg-slate-900/30 p-1" alt="Logo" />
+                    <img src="/icons/Bundeswiega_192x192.png" className="w-10 h-10 rounded-xl flex-shrink-0 object-contain bg-slate-900/30 p-1" alt="Logo" />
                     <div>
                       <p className="font-black text-sm">Als App installieren</p>
                       <p className="text-xs opacity-60">Schneller Zugriff vom Homescreen</p>
@@ -13710,7 +13839,7 @@ const App: React.FC = () => {
             {/* Header */}
             <div className="flex items-center justify-between p-6 pb-4 border-b border-gray-500/20">
               <div className="flex items-center space-x-3">
-                <img src="/icons/icon-72x72.png" className="w-10 h-10 rounded-xl object-contain bg-slate-900/30 p-1" alt="Logo" />
+                <img src="/icons/Bundeswiega_192x192.png" className="w-10 h-10 rounded-xl object-contain bg-slate-900/30 p-1" alt="Logo" />
                 <div>
                   <h3 className="font-black text-lg">App installieren</h3>
                   <p className="text-xs opacity-60">Bundeswiega auf deinem Homescreen</p>
@@ -15478,11 +15607,16 @@ const App: React.FC = () => {
               {showAdminSeasonalView && (
                 <AdminSeasonalControl
                   selectedTheme={seasonalThemeOverride}
+                  seasonSelection={seasonSelection}
+                  specialThemeOverrides={specialThemeOverrides}
                   auroraOverride={seasonalAuroraOverride}
                   rainOverride={seasonalRainOverride}
                   snowGroundOverride={seasonalSnowGroundOverride}
                   snowDriftEnabled={snowDriftEnabled}
+                  oceanEdgeOverride={seasonalOceanEdgeOverride}
+                  oceanWavesEnabled={oceanWavesEnabled}
                   christmasTreesOverride={seasonalChristmasTreesOverride}
+                  bonfireOverride={bonfireOverride}
                   enabled={seasonalEnabled}
                   resolved={resolvedSeasonal}
                   darkMode={darkMode}
@@ -15490,11 +15624,17 @@ const App: React.FC = () => {
                   skyCycleState={skyCycleState}
                   simulatedSkyMinutes={simulatedSkyMinutes}
                   onChangeTheme={setSeasonalThemeOverride}
+                  onChangeSeasonSelection={setSeasonSelection}
+                  onChangeSpecialThemeOverride={handleSpecialThemeOverrideChange}
+                  onResetSpecialThemeOverrides={handleResetSpecialThemeOverrides}
                   onChangeAuroraOverride={setSeasonalAuroraOverride}
                   onChangeRainOverride={setSeasonalRainOverride}
                   onChangeSnowGroundOverride={setSeasonalSnowGroundOverride}
                   onToggleSnowDrift={setSnowDriftEnabled}
+                  onChangeOceanEdgeOverride={setSeasonalOceanEdgeOverride}
+                  onToggleOceanWaves={setOceanWavesEnabled}
                   onChangeChristmasTreesOverride={setSeasonalChristmasTreesOverride}
+                  onChangeBonfireOverride={setBonfireOverride}
                   onChangeThemePreference={setThemePreference}
                   onChangeSimulatedSkyMinutes={setSimulatedSkyMinutes}
                   onTriggerCloud={() => setCloudTriggerCount(c => c + 1)}

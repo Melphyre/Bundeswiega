@@ -11,24 +11,16 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/master_icon/Bundeswiega%20192x192.png?v=2",
+      "src": "/icons/Bundeswiega_192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/master_icon/Bundeswiega%20512x512.png?v=2",
+      "src": "/icons/Bundeswiega_512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "/icons/screenshot-mobile.png",
-      "sizes": "390x844",
-      "type": "image/png",
-      "form_factor": "narrow"
     }
   ]
 }

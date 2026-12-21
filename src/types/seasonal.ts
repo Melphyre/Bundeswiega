@@ -1,3 +1,6 @@
+import type { OverrideMode, SeasonBaseId } from '../backdrop/seasonLayers';
+import type { SeasonSelection, SpecialThemeId } from '../backdrop/seasonAndSolstice';
+
 export type SeasonThemeId =
   | 'none'
   | 'snow'
@@ -11,10 +14,12 @@ export type SeasonThemeId =
   | 'halloween';
 
 export type SeasonalThemeOverride = SeasonThemeId | 'auto';
-export type AuroraOverride = 'auto' | 'on' | 'off';
-export type RainOverride = 'auto' | 'on' | 'off';
-export type SnowGroundOverride = 'auto' | 'on' | 'off';
-export type ChristmasTreesOverride = 'auto' | 'on' | 'off';
+export type AuroraOverride = OverrideMode;
+export type RainOverride = OverrideMode;
+export type SnowGroundOverride = OverrideMode;
+export type OceanEdgeOverride = OverrideMode;
+export type ChristmasTreesOverride = OverrideMode;
+export type BonfireOverride = OverrideMode;
 
 export interface ThemeDefinition {
   id: SeasonThemeId;
@@ -126,6 +131,14 @@ export const SNOW_GROUND_CONFIG = {
   description: 'Flache, täglich variierende Schneedecke am unteren Bildschirmrand mit optionalen Verwehungen.',
 };
 
+export const OCEAN_EDGE_CONFIG = {
+  id: 'ocean_edge' as const,
+  label: 'Ocean-Rand (Unten)',
+  icon: '🌊',
+  periodLabel: 'Juni – August (tagsüber, ohne Regen; wird bei Regen gedämpft)',
+  description: 'Animierter Meeresrand mit Ocean-Textur und feinem Gischt-Saum am unteren Bildschirmrand.',
+};
+
 export const CHRISTMAS_TREES_CONFIG = {
   id: 'christmas_trees' as const,
   label: 'Weihnachtsbäume (Unten)',
@@ -134,7 +147,24 @@ export const CHRISTMAS_TREES_CONFIG = {
   description: 'Mittelgroße, täglich variierende Tannenbäume am unteren Rand mit zarter Schneeauflage und warmen Lichtpunkten.',
 };
 
+export const SOLSTICE_BONFIRE_CONFIG = {
+  id: 'solstice_bonfire' as const,
+  label: 'Sonnenwendfeuer (Nacht)',
+  icon: '🔥',
+  periodLabel: '20:00–05:59 Uhr bei aktiver Sommer- oder Wintersonnenwende (ohne Regen)',
+  description: 'Seitlich gesetztes Sonnenwendfeuer mit Holzstapel, Glutbett, aufsteigenden Funken und warmem Bodenschein.',
+};
+
 export interface ResolvedSeasonalState {
+  seasonSelection: SeasonSelection;
+  seasonBase: SeasonBaseId;
+  activeSpecialThemes: Record<SpecialThemeId, boolean>;
+  summerSolsticeActive: boolean;
+  winterSolsticeActive: boolean;
+  isNightHourWindow: boolean;
+  bonfireActive: boolean;
+  naturalBonfire: boolean;
+  isDaytimeWindow: boolean;
   primaryTheme: SeasonThemeId;
   detectedTheme: SeasonThemeId;
   auroraActive: boolean;
@@ -154,6 +184,8 @@ export interface ResolvedSeasonalState {
   snowGroundActive: boolean;
   naturalSnowGround: boolean;
   inSnowGroundSeason: boolean;
+  oceanEdgeActive: boolean;
+  naturalOceanEdge: boolean;
   christmasTreesActive: boolean;
   naturalChristmasTrees: boolean;
   dateKey: string;

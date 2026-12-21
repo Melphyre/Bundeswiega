@@ -310,8 +310,8 @@ export async function sendPushToUsers(
       body: payload.body || '',
       url: payload.url || '/',
       tag: payload.tag,
-      icon: payload.icon || '/icons/icon-192x192.png',
-      badge: payload.badge || '/icons/icon-72x72.png'
+      icon: payload.icon || '/icons/Bundeswiega_192x192.png',
+      badge: payload.badge || '/icons/Bundeswiega_192x192.png'
     });
 
     let sent = 0;
@@ -5361,8 +5361,8 @@ async function handlePushTest(req: VercelRequest, res: VercelResponse) {
           body: 'Push-Benachrichtigungen funktionieren auf diesem Gerät!',
           url: '/',
           tag: 'push-test',
-          icon: '/icons/icon-192x192.png',
-          badge: '/icons/icon-72x72.png'
+          icon: '/icons/Bundeswiega_192x192.png',
+          badge: '/icons/Bundeswiega_192x192.png'
         })
       );
       return res.status(200).json({ success: true, sent: 1, failed: 0 });

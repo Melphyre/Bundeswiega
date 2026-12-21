@@ -1,4 +1,4 @@
-import { getDaySkyPreset } from './skyPresets';
+import { getDaySkyPreset, type DaySeason } from './skyPresets';
 
 export type AppThemePreference = 'auto' | 'light' | 'dark';
 
@@ -58,9 +58,12 @@ const DAWN_DUSK_TOP = '#1f1844';
 const DAWN_DUSK_MID = '#742e56';
 const DAWN_DUSK_BOT = '#e06242';
 
-export function resolveSkyCycleState(now: Date = new Date()): SkyCycleState {
+export function resolveSkyCycleState(
+  now: Date = new Date(),
+  forcedSeason?: DaySeason
+): SkyCycleState {
   const minutesOfDay = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-  const seasonPreset = getDaySkyPreset(now, false);
+  const seasonPreset = getDaySkyPreset(now, false, forcedSeason);
   const DAY_TOP = seasonPreset.skyTop;
   const DAY_MID = seasonPreset.skyMid;
   const DAY_BOT = seasonPreset.skyBottom;

@@ -12,6 +12,11 @@ import {
   pickFireworkPalette,
   pickFireworkShape,
 } from '../utils/fireworkShapes';
+import {
+  getBonfireAnchorX,
+  getDailySnowSeed,
+  getSnowSurfaceY,
+} from '../backdrop/snowContour';
 
 interface Props {
   theme: SeasonThemeId;
@@ -20,6 +25,7 @@ interface Props {
   snowGroundActive?: boolean;
   snowDriftEnabled?: boolean;
   christmasTreesActive?: boolean;
+  bonfireActive?: boolean;
   isDarkMode: boolean;
   enabled?: boolean;
   referenceDate?: Date;
@@ -520,27 +526,21 @@ function drawDaySnowGroundAndGlow(
 ) {
   ctx.save();
 
-  const groundY = getGroundY(height, isMobile);
-  const key = `${referenceDate.getFullYear()}-${referenceDate.getMonth() + 1}-${referenceDate.getDate()}`;
-  let seed = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    seed ^= key.charCodeAt(i);
-    seed = Math.imul(seed, 16777619);
-  }
-  const u = (n: number) => {
-    const x = Math.sin((seed >>> 0) * 0.0001 + n * 19.37) * 43758.5453;
-    return x - Math.floor(x);
-  };
+  const seed = getDailySnowSeed(referenceDate);
+  const step = isMobile ? 12 : 8;
 
-  const baseHeight = (isMobile ? 16 : 24) + u(1) * (isMobile ? 10 : 16);
-  const ampA = (isMobile ? 5 : 8) + u(2) * (isMobile ? 6 : 10);
-  const ampB = (isMobile ? 3 : 5) + u(3) * (isMobile ? 4 : 6);
-  const freqA = 0.003 + u(2) * 0.004;
-  const freqB = 0.008 + u(3) * 0.007;
-  const phase = u(4) * Math.PI * 2;
+  const samplePoints: Array<{ x: number; y: number }> = [];
+  let minTopY = height;
+  for (let x = 0; x <= width + step; x += step) {
+    const cx = Math.min(width, x);
+    const topY = getSnowSurfaceY(cx, width, height, referenceDate);
+    if (topY < minTopY) minTopY = topY;
+    samplePoints.push({ x: cx, y: topY });
+    if (cx === width) break;
+  }
 
   // Sanfter bläulicher Glow entlang der Schneekante (besonders klar bei Tag)
-  const glowTop = groundY - (baseHeight + ampA + ampB + (isDaylight ? 36 : 24));
+  const glowTop = Math.max(0, minTopY - (isDaylight ? 38 : 26));
   const blueGlow = ctx.createLinearGradient(0, glowTop, 0, height);
   if (isDaylight || !isDarkMode) {
     blueGlow.addColorStop(0, 'rgba(125, 211, 252, 0)');
@@ -554,8 +554,8 @@ function drawDaySnowGroundAndGlow(
   ctx.fillStyle = blueGlow;
   ctx.fillRect(0, glowTop, width, height - glowTop);
 
-  // Klares Schneeweiß ohne Orange-Stich
-  const snowGrad = ctx.createLinearGradient(0, groundY - baseHeight - ampA - ampB, 0, height);
+  // Klares Schneeweiß exakt entlang getSnowSurfaceY
+  const snowGrad = ctx.createLinearGradient(0, minTopY, 0, height);
   snowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
   snowGrad.addColorStop(0.65, 'rgba(248, 250, 252, 0.98)');
   snowGrad.addColorStop(1, 'rgba(224, 242, 254, 1)');
@@ -563,16 +563,9 @@ function drawDaySnowGroundAndGlow(
   ctx.fillStyle = snowGrad;
   ctx.beginPath();
   ctx.moveTo(0, height);
-
-  const step = isMobile ? 14 : 10;
-  for (let x = 0; x <= width + step; x += step) {
-    const hWave =
-      Math.sin(x * freqA + phase) * ampA +
-      Math.cos(x * freqB - phase * 0.7) * ampB;
-    const topY = groundY - Math.max(8, baseHeight + hWave);
-    ctx.lineTo(x, topY);
+  for (let i = 0; i < samplePoints.length; i++) {
+    ctx.lineTo(samplePoints[i].x, samplePoints[i].y);
   }
-
   ctx.lineTo(width, height);
   ctx.closePath();
   ctx.fill();
@@ -581,17 +574,14 @@ function drawDaySnowGroundAndGlow(
   ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
   ctx.lineWidth = 1.25;
   ctx.beginPath();
-  for (let x = 0; x <= width + step; x += step) {
-    const hWave =
-      Math.sin(x * freqA + phase) * ampA +
-      Math.cos(x * freqB - phase * 0.7) * ampB;
-    const topY = groundY - Math.max(8, baseHeight + hWave);
-    if (x === 0) ctx.moveTo(x, topY);
-    else ctx.lineTo(x, topY);
+  for (let i = 0; i < samplePoints.length; i++) {
+    const pt = samplePoints[i];
+    if (i === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
   }
   ctx.stroke();
 
-  // Optional: Leichte flache Schnee-Verwehungen direkt über der Schneedecke (ohne Wellen-Wabern)
+  // Optional: Leichte flache Schnee-Verwehungen entlang der Schneekante
   if (snowDriftEnabled) {
     const streakCount = isMobile ? 6 : 12;
     ctx.fillStyle = isDarkMode
@@ -601,7 +591,7 @@ function drawDaySnowGroundAndGlow(
       const sRand = seededRand(seed + 100 + i * 13);
       const speed = 0.6 + sRand * 1.1;
       const sx = ((i * 211 + t * speed) % (width + 140)) - 70;
-      const sy = groundY - (baseHeight * 0.55 + sRand * 10);
+      const sy = getSnowSurfaceY(sx, width, height, referenceDate) + 10 + sRand * 18;
       const w = 18 + sRand * 28;
       const h = 2 + sRand * 2.5;
       ctx.beginPath();
@@ -742,7 +732,8 @@ export function drawChristmasTreesEnhanced(
   snowflakes: SnowflakeParticle[],
   treeStates: TreeSnowState[],
   referenceDate: Date = new Date(),
-  textures?: LoadedChristmasTextures
+  textures?: LoadedChristmasTextures,
+  bonfireActive = false
 ) {
   ctx.save();
   const { needlesPattern, trunkPattern } = getChristmasPatterns(ctx, textures);
@@ -760,8 +751,9 @@ export function drawChristmasTreesEnhanced(
     treeStates.length = treeCount;
   }
 
-  const groundY = getGroundY(height, isMobile, isMobile ? 14 : 20);
-  const snowFloorY = getGroundY(height, isMobile);
+  const fireX = getBonfireAnchorX(width);
+  const minClearance = bonfireActive ? (isMobile ? 96 : 165) : 0;
+  const sinkOffset = isMobile ? 5 : 7;
   const ornamentColors = ['#ef4444', '#facc15', '#38bdf8', '#f472b6'];
 
   for (let i = 0; i < treeCount; i++) {
@@ -772,6 +764,13 @@ export function drawChristmasTreesEnhanced(
 
     const slotWidth = width / treeCount;
     const tx = (i + 0.2 + uPos * 0.6) * slotWidth;
+
+    // Abstand zum Sonnenwendfeuer einhalten, damit das Feuer nicht in einen Baum schneidet
+    if (bonfireActive && Math.abs(tx - fireX) < minClearance) {
+      continue;
+    }
+
+    const groundY = getSnowSurfaceY(tx, width, height, referenceDate) + sinkOffset;
 
     // 150 % Größe der bisherigen Bäume
     const treeHeight = ((isMobile ? 58 : 85) + uHeight * (isMobile ? 48 : 72)) * 1.5;
@@ -1108,7 +1107,8 @@ export function drawChristmasTreesEnhanced(
       ctx.fill();
 
       // Wenn unten in der Schneedecke angekommen, entfernen
-      if (drop.y >= snowFloorY - 4) {
+      const dropFloorY = getSnowSurfaceY(drop.x, width, height, referenceDate) + 2;
+      if (drop.y >= dropFloorY) {
         state.slidingSnow.splice(sIdx, 1);
       }
     }
@@ -1436,6 +1436,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   snowGroundActive = false,
   snowDriftEnabled = true,
   christmasTreesActive = theme === 'christmas',
+  bonfireActive = false,
   isDarkMode,
   enabled = true,
   referenceDate,
@@ -2780,7 +2781,8 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
           snowFlakesForTrees,
           treeStatesRef.current,
           referenceDateRef.current,
-          christmasTexturesRef.current
+          christmasTexturesRef.current,
+          bonfireActive
         );
 
         if (t > 0 && snowFlakesForTrees.length < snowBindings.length) {
@@ -2855,7 +2857,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       window.visualViewport?.removeEventListener('resize', handleResize);
       motionQuery?.removeEventListener?.('change', onMotionChange);
     };
-  }, [theme, dateKey, isDaylight, snowGroundActive, snowDriftEnabled, christmasTreesActive, isDarkMode, enabled]);
+  }, [theme, dateKey, isDaylight, snowGroundActive, snowDriftEnabled, christmasTreesActive, bonfireActive, isDarkMode, enabled]);
 
   return (
     <>

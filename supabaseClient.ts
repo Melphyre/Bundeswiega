@@ -73,8 +73,8 @@ export const isSupabaseConfigured = (): boolean => {
 };
 
 export const supabase = createClient(
-  supabaseUrl || '',
-  supabaseKey || '',
+  supabaseUrl && supabaseUrl.includes('supabase.co') ? supabaseUrl : 'https://placeholder.supabase.co',
+  supabaseKey || 'placeholder-anon-key',
   {
     auth: {
       persistSession: true,

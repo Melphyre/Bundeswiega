@@ -5,7 +5,8 @@ import VerticalText from './VerticalText';
 import { PlayerNameTag } from './PlayerNameTag';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import PlayerAvatar from './PlayerAvatar';
-import { getColumnThemeClass } from '../constants/cosmeticsConfig';
+import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
+import { SurfaceUnlockContext, resolveEffectiveSurfaceDesign } from '../utils/surfaceUnlockUtils';
 import { ActiveQuest, ActiveEffect } from '../types/worldOfWiegen';
 import { getQuestById } from '../constants/worldOfWiegenQuests';
 
@@ -30,6 +31,8 @@ interface GameTableProps {
   getPlayerNameGlow?: (playerNameOrId?: string, playerObj?: Player) => string | undefined;
   getPlayerAvatarFrame?: (playerNameOrId?: string, playerObj?: Player) => string | undefined;
   getPlayerColumnTheme?: (playerNameOrId?: string, playerObj?: Player) => string | undefined;
+  currentUserId?: string;
+  currentUserUnlockCtx?: SurfaceUnlockContext | null;
   worldOfWiegenActive?: boolean;
   activeQuests?: ActiveQuest[];
   activeEffects?: ActiveEffect[];
@@ -52,6 +55,8 @@ export const GameTable: React.FC<GameTableProps> = ({
   getPlayerNameGlow,
   getPlayerAvatarFrame,
   getPlayerColumnTheme,
+  currentUserId,
+  currentUserUnlockCtx,
   worldOfWiegenActive = false,
   activeQuests = [],
   activeEffects = [],
@@ -60,6 +65,40 @@ export const GameTable: React.FC<GameTableProps> = ({
   onSelectScaleTargetPlayer,
   onScaleInputFocusChange
 }) => {
+  const resolveColumnDesign = (p: Player) => {
+    const accountLink = playerAccountLinks?.[p.id];
+    const pUserId = p.userId || accountLink?.userId;
+    const rawTheme =
+      (getPlayerColumnTheme
+        ? getPlayerColumnTheme(pUserId || p.id, p) || getPlayerColumnTheme(p.name, p)
+        : undefined) ||
+      (p as any).ingame_column_theme ||
+      accountLink?.ingame_column_theme;
+
+    const isCurrentUser = Boolean(
+      currentUserId &&
+        currentUserUnlockCtx &&
+        (pUserId === currentUserId || p.id === currentUserId)
+    );
+    const unlockCtx = isCurrentUser ? currentUserUnlockCtx : null;
+    const resolved = resolveEffectiveSurfaceDesign('column', rawTheme, unlockCtx);
+    const hasColTheme = resolved.parsedEffective.isActive;
+    const colBorderStyle = hasColTheme
+      ? getSurfaceContainerBorderStyle(resolved.effectiveKey, 'column', darkMode)
+      : undefined;
+    return {
+      accountLink,
+      pUserId,
+      designKey: resolved.effectiveKey,
+      hasColTheme,
+      colBorderStyle,
+      unlockCtx,
+    };
+  };
+
+  const headBorderCls = darkMode ? 'border-b border-white/20' : 'border-b border-gray-700/20';
+  const rowBorderCls = darkMode ? 'border-b border-white/10' : 'border-b border-gray-700/10';
+
   return (
     <div className={`p-2 md:p-4 rounded-3xl ${darkMode ? 'bg-slate-900/85 border-black text-white' : 'bg-white/90 border-black text-gray-900'} backdrop-blur-md border-2 shadow-lg overflow-x-auto w-full mb-6`}>
       {/* World of Wiegen Live Status Banner */}
@@ -91,20 +130,17 @@ export const GameTable: React.FC<GameTableProps> = ({
         </div>
       )}
 
-      <table className={`w-full text-[10px] md:text-xs text-left border-collapse min-w-[320px] ${darkMode ? 'text-white' : 'text-gray-900'}`}>
+      <table className={`w-full text-[10px] md:text-xs text-left border-separate border-spacing-0 min-w-[320px] ${darkMode ? 'text-white' : 'text-gray-900'}`}>
         <thead>
-          <tr className={`border-b ${darkMode ? 'border-white/20' : 'border-gray-700/20'} font-black`}>
-            <th className="py-2 px-1 align-bottom">RND</th>
+          <tr className="font-black">
+            <th className={`py-2 px-1 align-bottom ${headBorderCls}`}>RND</th>
             {players.map((p, idx) => {
-              const accountLink = playerAccountLinks?.[p.id];
-              const pUserId = p.userId || accountLink?.userId;
+              const { accountLink, pUserId, designKey, hasColTheme, colBorderStyle, unlockCtx } = resolveColumnDesign(p);
               const avatarUrl = p.avatar_url || p.imageUrl || accountLink?.imageUrl || (accountLink as any)?.avatar_url;
               const resolvedTitle = (getPlayerTitle ? (getPlayerTitle(pUserId || p.id, p) || getPlayerTitle(p.name, p)) : undefined) || p.title || undefined;
               const resolvedNameBg = (getPlayerNameBgColor ? (getPlayerNameBgColor(pUserId || p.id, p) || getPlayerNameBgColor(p.name, p)) : undefined) || p.name_bg_color || accountLink?.name_bg_color;
               const resolvedNameGlow = (getPlayerNameGlow ? (getPlayerNameGlow(pUserId || p.id, p) || getPlayerNameGlow(p.name, p)) : undefined) || p.name_glow || accountLink?.name_glow;
               const resolvedAvatarFrame = (getPlayerAvatarFrame ? (getPlayerAvatarFrame(pUserId || p.id, p) || getPlayerAvatarFrame(p.name, p)) : undefined) || (p as any).avatar_frame || accountLink?.avatar_frame;
-              const resolvedColumnTheme = (getPlayerColumnTheme ? (getPlayerColumnTheme(pUserId || p.id, p) || getPlayerColumnTheme(p.name, p)) : undefined) || (p as any).ingame_column_theme || accountLink?.ingame_column_theme;
-              const colThemeClass = getColumnThemeClass(resolvedColumnTheme);
 
               const isScaleTarget = showInputs && !p.isDisqualified && scaleActivePlayerIndex === idx;
               const canSelectScale = Boolean(showInputs && onSelectScaleTargetPlayer && !p.isDisqualified);
@@ -116,7 +152,8 @@ export const GameTable: React.FC<GameTableProps> = ({
                     if (canSelectScale) onSelectScaleTargetPlayer?.(idx);
                   }}
                   title={canSelectScale ? `Waagenziel auf ${p.name} setzen` : p.name}
-                  className={`text-center p-1.5 align-top transition-all rounded-t-xl ${colThemeClass} ${
+                  style={hasColTheme ? colBorderStyle : undefined}
+                  className={`relative text-center p-1.5 align-top transition-all rounded-t-xl ${headBorderCls} ${
                     canSelectScale ? 'cursor-pointer select-none' : ''
                   } ${
                     isScaleTarget
@@ -126,7 +163,15 @@ export const GameTable: React.FC<GameTableProps> = ({
                       : ''
                   }`}
                 >
-                  <div className="flex flex-col items-center space-y-1.5 min-w-[66px] max-w-[92px] md:max-w-[112px] mx-auto overflow-visible">
+                  {hasColTheme && (
+                    <SurfaceBackgroundLayer
+                      designKey={designKey}
+                      surface="column"
+                      darkMode={darkMode}
+                      unlockContext={unlockCtx}
+                    />
+                  )}
+                  <div className="relative z-10 flex flex-col items-center space-y-1.5 min-w-[66px] max-w-[92px] md:max-w-[112px] mx-auto overflow-visible">
                     {isScaleTarget && (
                       <span className="text-[9px] font-black uppercase tracking-wider text-teal-600 dark:text-teal-300 whitespace-nowrap">
                         ⚖️ Ziel
@@ -141,13 +186,6 @@ export const GameTable: React.FC<GameTableProps> = ({
                           showIcon={true}
                           className="text-[9px] py-0.5 px-1 max-w-[82px] justify-center shadow-sm"
                         />
-                      </div>
-                    )}
-
-                    {/* Exklusive Diamant-Krone bei entsprechendem Theme (Level 20) */}
-                    {resolvedColumnTheme === 'diamond_crown' && (
-                      <div className="text-sm -mb-2 z-10 animate-bounce select-none" title="Diamant-Krone">
-                        👑
                       </div>
                     )}
 
@@ -216,41 +254,52 @@ export const GameTable: React.FC<GameTableProps> = ({
                 </th>
               );
             })}
-            <th className="py-2 text-right px-1 align-bottom">ZIEL</th>
+            <th className={`py-2 text-right px-1 align-bottom ${headBorderCls}`}>ZIEL</th>
           </tr>
         </thead>
         <tbody>
           {rounds.map((r, i) => (
-            <tr key={i} className={`border-b ${darkMode ? 'border-white/10' : 'border-gray-700/10'}`}>
-              <td className="py-2 px-1 opacity-70 font-bold">#{i+1}</td>
+            <tr key={i}>
+              <td className={`py-2 px-1 opacity-70 font-bold ${rowBorderCls}`}>#{i+1}</td>
               {players.map(p => {
-                const accountLink = playerAccountLinks?.[p.id];
-                const resolvedColumnTheme = (getPlayerColumnTheme ? (getPlayerColumnTheme(p.id, p) || getPlayerColumnTheme(p.name, p)) : undefined) || (p as any).ingame_column_theme || accountLink?.ingame_column_theme;
-                const colThemeClass = getColumnThemeClass(resolvedColumnTheme);
+                const { designKey, hasColTheme, colBorderStyle, unlockCtx } = resolveColumnDesign(p);
                 const v = r.results[p.id];
                 const tg = r.isFinal ? r.individualTargets?.[p.id] : r.targetWeight;
                 const dist = v !== undefined && tg !== undefined ? Math.abs(v - tg) : null;
+                const isLastRow = !showInputs && i === rounds.length - 1;
                 return (
-                  <td key={p.id} className={`text-center py-2 transition-all ${colThemeClass}`}>
-                    <div className="font-bold">{v !== undefined ? `${v}g` : '-'}</div>
-                    {dist !== null && (
-                      <div className={`text-[8px] md:text-[10px] ${dist === 0 ? 'text-emerald-500 font-black' : dist > 50 ? 'text-red-500 font-black' : (darkMode ? 'text-white/40' : 'text-black/40')}`}>
-                        {dist === 0 ? '🎯' : `+${dist}`}
-                      </div>
+                  <td
+                    key={p.id}
+                    style={hasColTheme ? colBorderStyle : undefined}
+                    className={`relative overflow-hidden text-center py-2 transition-all ${rowBorderCls} ${isLastRow ? 'rounded-b-xl' : ''}`}
+                  >
+                    {hasColTheme && (
+                      <SurfaceBackgroundLayer
+                        designKey={designKey}
+                        surface="column"
+                        darkMode={darkMode}
+                        unlockContext={unlockCtx}
+                      />
                     )}
+                    <div className="relative z-10">
+                      <div className="font-bold">{v !== undefined ? `${v}g` : '-'}</div>
+                      {dist !== null && (
+                        <div className={`text-[8px] md:text-[10px] ${dist === 0 ? 'text-emerald-500 font-black' : dist > 50 ? 'text-red-500 font-black' : (darkMode ? 'text-white/40' : 'text-black/40')}`}>
+                          {dist === 0 ? '🎯' : `+${dist}`}
+                        </div>
+                      )}
+                    </div>
                   </td>
                 );
               })}
-              <td className="py-2 text-right font-black px-1">{r.isFinal ? 'FIN' : `${r.targetWeight}g`}</td>
+              <td className={`py-2 text-right font-black px-1 ${rowBorderCls}`}>{r.isFinal ? 'FIN' : `${r.targetWeight}g`}</td>
             </tr>
           ))}
           {showInputs && (
             <tr className={`${darkMode ? 'bg-brand/20' : 'bg-brand/5'}`}>
               <td className="py-3 font-bold text-brand italic px-1">Akt.</td>
               {players.map((p, idx) => {
-                const accountLink = playerAccountLinks?.[p.id];
-                const resolvedColumnTheme = (getPlayerColumnTheme ? (getPlayerColumnTheme(p.id, p) || getPlayerColumnTheme(p.name, p)) : undefined) || (p as any).ingame_column_theme || accountLink?.ingame_column_theme;
-                const colThemeClass = getColumnThemeClass(resolvedColumnTheme);
+                const { designKey, hasColTheme, colBorderStyle, unlockCtx } = resolveColumnDesign(p);
                 const isScaleTarget = !p.isDisqualified && scaleActivePlayerIndex === idx;
                 return (
                   <td
@@ -260,7 +309,8 @@ export const GameTable: React.FC<GameTableProps> = ({
                         onSelectScaleTargetPlayer(idx);
                       }
                     }}
-                    className={`text-center p-1 ${colThemeClass} ${
+                    style={hasColTheme ? colBorderStyle : undefined}
+                    className={`relative overflow-hidden rounded-b-xl text-center p-1 ${
                       isScaleTarget
                         ? darkMode
                           ? 'bg-teal-500/15'
@@ -268,32 +318,42 @@ export const GameTable: React.FC<GameTableProps> = ({
                         : ''
                     }`}
                   >
-                    {!p.isDisqualified ? (
-                      <input 
-                        type="number" 
-                        min="0"
-                        value={currentRoundResults[p.id] || ''} 
-                        onFocus={() => {
-                          onSelectScaleTargetPlayer?.(idx);
-                          onScaleInputFocusChange?.(true);
-                        }}
-                        onBlur={() => onScaleInputFocusChange?.(false)}
-                        onClick={() => onSelectScaleTargetPlayer?.(idx)}
-                        onChange={e => setCurrentRoundResults({...currentRoundResults, [p.id]: e.target.value})}
-                        className={`w-12 md:w-16 p-1 rounded border-2 ${
-                          isScaleTarget
-                            ? darkMode
-                              ? 'border-teal-400 bg-slate-800 text-white ring-2 ring-teal-400/50'
-                              : 'border-teal-600 bg-white text-black ring-2 ring-teal-500/40'
-                            : darkMode
-                            ? 'border-brand/60 bg-slate-800 text-white'
-                            : 'border-brand/40 bg-white text-black'
-                        } text-center font-black tabular-nums`}
-                        placeholder="g"
+                    {hasColTheme && (
+                      <SurfaceBackgroundLayer
+                        designKey={designKey}
+                        surface="column"
+                        darkMode={darkMode}
+                        unlockContext={unlockCtx}
                       />
-                    ) : (
-                      <div className="text-center opacity-30">💀</div>
                     )}
+                    <div className="relative z-10">
+                      {!p.isDisqualified ? (
+                        <input 
+                          type="number" 
+                          min="0"
+                          value={currentRoundResults[p.id] || ''} 
+                          onFocus={() => {
+                            onSelectScaleTargetPlayer?.(idx);
+                            onScaleInputFocusChange?.(true);
+                          }}
+                          onBlur={() => onScaleInputFocusChange?.(false)}
+                          onClick={() => onSelectScaleTargetPlayer?.(idx)}
+                          onChange={e => setCurrentRoundResults({...currentRoundResults, [p.id]: e.target.value})}
+                          className={`w-12 md:w-16 p-1 rounded border-2 ${
+                            isScaleTarget
+                              ? darkMode
+                                ? 'border-teal-400 bg-slate-800 text-white ring-2 ring-teal-400/50'
+                                : 'border-teal-600 bg-white text-black ring-2 ring-teal-500/40'
+                              : darkMode
+                              ? 'border-brand/60 bg-slate-800 text-white'
+                              : 'border-brand/40 bg-white text-black'
+                          } text-center font-black tabular-nums`}
+                          placeholder="g"
+                        />
+                      ) : (
+                        <div className="text-center opacity-30">💀</div>
+                      )}
+                    </div>
                   </td>
                 );
               })}

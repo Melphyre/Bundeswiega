@@ -1,4 +1,6 @@
 import React, { useId } from 'react';
+import MonthAchievementBadge from './MonthAchievementBadge';
+import { parseMonthlyStandardWinMonth } from '../achievements/monthlyStandardWins';
 
 export type BadgeRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
@@ -6,6 +8,7 @@ export interface AchievementBadgeProps {
   achievementId?: string;
   rarity?: BadgeRarity | string;
   isNew?: boolean;
+  unlocked?: boolean;
   className?: string;
   fallbackEmoji?: string;
 }
@@ -1146,10 +1149,22 @@ export const AchievementBadge: React.FC<AchievementBadgeProps> = ({
   achievementId = '',
   rarity = 'common',
   isNew = false,
+  unlocked = true,
   className = 'w-12 h-12',
   fallbackEmoji = '🏆'
 }) => {
   const uid = useId().replace(/:/g, '');
+  const monthlyMonth = parseMonthlyStandardWinMonth(achievementId);
+  if (monthlyMonth !== null) {
+    return (
+      <MonthAchievementBadge
+        month={monthlyMonth}
+        unlocked={unlocked}
+        isNew={isNew}
+        className={className}
+      />
+    );
+  }
   const resolvedRarity = normalizeRarity(rarity);
   const style = RARITY_STYLES[resolvedRarity];
   const artworkRenderer = achievementId ? BADGE_ARTWORKS[achievementId] : undefined;

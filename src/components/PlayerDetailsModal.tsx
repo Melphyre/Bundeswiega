@@ -13,6 +13,7 @@ import { MASTER_ACHIEVEMENTS_DEFINITIONS } from '../achievementsData';
 import AchievementBadge from './AchievementBadge';
 import { groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
 import { sendFriendRequest, acceptFriendRequest } from '../services/friendService';
+import { isTestRoleUser } from '../utils/roleUtils';
 
 export type GameModeContextTab = 'Standard' | 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen';
 
@@ -35,6 +36,7 @@ export interface PlayerDetailsModalProps {
   getPlayerLevel: (name: string) => number;
   isPlayerGuest: (name: string) => boolean;
   getPlayerXp: (name: string) => number;
+  isAdmin?: boolean;
   onSelectPlayer?: (name: string) => void;
   onFriendStatusChanged?: () => void;
 }
@@ -73,6 +75,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   getPlayerLevel,
   isPlayerGuest,
   getPlayerXp,
+  isAdmin = false,
   onSelectPlayer,
   onFriendStatusChanged
 }) => {
@@ -103,7 +106,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   const [dbAchievementsLoaded, setDbAchievementsLoaded] = useState<boolean>(false);
   const [selectedAchRarity, setSelectedAchRarity] = useState<string>('all');
   const [achSearchQuery, setAchSearchQuery] = useState<string>('');
-  const [resolvedTargetProfile, setResolvedTargetProfile] = useState<{ id: string; username: string } | null>(null);
+  const [resolvedTargetProfile, setResolvedTargetProfile] = useState<{ id: string; username: string; role?: string; isTestUser?: boolean } | null>(null);
   const [relationStatus, setRelationStatus] = useState<'none' | 'accepted' | 'outgoing_pending' | 'incoming_pending'>('none');
   const [incomingFriendshipId, setIncomingFriendshipId] = useState<string | null>(null);
   const [friendActionLoading, setFriendActionLoading] = useState<boolean>(false);
@@ -129,10 +132,12 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       // 1. user_id lokal aus vorhandenen Account-Listen ermitteln
       let uid: string | null = null;
       let resolvedUsername = cleanName;
+      let resolvedRole = '';
 
       if (supabaseUser?.id && ((supabaseUser.user_metadata?.username || '').trim().toLowerCase() === targetLower || (supabaseUser.email || '').trim().toLowerCase() === targetLower)) {
         uid = supabaseUser.id;
         resolvedUsername = (supabaseUser.user_metadata?.username || cleanName).trim();
+        resolvedRole = typeof supabaseUser.profileRole === 'string' ? supabaseUser.profileRole : '';
       } else {
         const clerkMatch = clerkUsers.find(
           (u: any) =>
@@ -142,6 +147,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
         if (clerkMatch?.id) {
           uid = clerkMatch.id;
           resolvedUsername = (clerkMatch.username || clerkMatch.name || cleanName).trim();
+          resolvedRole = typeof clerkMatch.role === 'string' ? clerkMatch.role : '';
         } else {
           const friendMatch = friends.find(
             (f) => f?.name?.trim().toLowerCase() === targetLower || f?.id === targetLower
@@ -149,29 +155,45 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
           if (friendMatch?.id) {
             uid = friendMatch.id;
             resolvedUsername = friendMatch.name || cleanName;
+            resolvedRole = friendMatch.isTestUser ? 'test' : (friendMatch.role || '');
           }
         }
       }
 
-      // 2. Fallback: direkt in profiles nach aktuellem username suchen
-      if (!uid) {
+      // 2. Fallback / Rollenprüfung: direkt in profiles nach aktuellem username oder id suchen
+      if (!uid || !resolvedRole) {
         try {
-          const { data: profData } = await supabase
+          const profQuery = supabase
             .from('profiles')
-            .select('id, username')
-            .ilike('username', cleanName)
-            .maybeSingle();
+            .select('id, username, role');
+          const { data: profData } = uid
+            ? await profQuery.eq('id', uid).maybeSingle()
+            : await profQuery.ilike('username', cleanName).maybeSingle();
           if (profData?.id) {
             uid = profData.id;
             resolvedUsername = profData.username || cleanName;
+            if (typeof profData.role === 'string') {
+              resolvedRole = profData.role;
+            }
           }
         } catch (err) {
           console.warn('Could not resolve profile id for player:', err);
         }
       }
 
+      const targetIsTest = isTestRoleUser(resolvedRole);
       if (isMounted) {
-        setResolvedTargetProfile(uid ? { id: uid, username: resolvedUsername } : null);
+        setResolvedTargetProfile(uid ? { id: uid, username: resolvedUsername, role: resolvedRole, isTestUser: targetIsTest } : null);
+      }
+
+      // Test-Profile für reguläre Nicht-Admin-Nutzer (außer eigenes Profil) nicht mit Daten befüllen
+      if (targetIsTest && !isAdmin && uid !== supabaseUser?.id) {
+        if (isMounted) {
+          setDbAchievements([]);
+          setDbAchievementsLoaded(true);
+          setDbPlayerGames([]);
+        }
+        return;
       }
 
       // 3. Achievements & Spielhistorie anhand user_id abrufen (Gast-Einträge ohne user_id über player_name; earned_with wird ignoriert)
@@ -263,7 +285,7 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
 
     resolveUserIdAndLoadData();
     return () => { isMounted = false; };
-  }, [isOpen, playerName, supabaseUser, clerkUsers, friends]);
+  }, [isOpen, playerName, supabaseUser, clerkUsers, friends, isAdmin]);
 
   // Freundschaftsstatus (inkl. offener ausgehender/eingehender Anfragen) für Ziel-Profil laden
   useEffect(() => {
@@ -621,22 +643,28 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
           .from('teamwiegen_players')
           .select('game_id, user_id');
 
-        // 3. Profiles für Username- und Avatar-Lookup
+        // 3. Profiles für Username-, Rollen- und Avatar-Lookup
         const { data: profiles } = await supabase
           .from('profiles')
-          .select('id, username, avatar_url, avatar_frame, level, title, name_bg_color');
+          .select('id, username, avatar_url, avatar_frame, level, title, name_bg_color, role');
 
         const profileById: Record<string, any> = {};
         const profileByName: Record<string, any> = {};
+        const testUserIds = new Set<string>();
         (profiles || []).forEach(p => {
+          if (isTestRoleUser(p)) {
+            if (p.id) testUserIds.add(p.id);
+            return;
+          }
           if (p.id) profileById[p.id] = p;
           if (p.username) profileByName[p.username.trim().toLowerCase()] = p;
         });
 
         const resolvedProfileForTarget = profileByName[targetClean];
 
-        // Alle Team-Spiele für dieses Team bzw. diesen Spieler (ID-basiert + Teamname-Fallback)
+        // Alle Team-Spiele für dieses Team bzw. diesen Spieler (ID-basiert + Teamname-Fallback), ohne Test-Accounts
         const gamesForTeam = (teamGames || []).filter(g => {
+          if (g.user_id && testUserIds.has(g.user_id)) return false;
           const tName = (g.team_name || '').trim().toLowerCase();
           const pName = (g.player_name || '').trim().toLowerCase();
           const matchesByUid = !!(resolvedProfileForTarget?.id && g.user_id === resolvedProfileForTarget.id);
@@ -848,16 +876,18 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       (resolvedTargetProfile?.id === supabaseUser.id ||
         (supabaseUser.user_metadata?.username || '').trim().toLowerCase() === playerName.trim().toLowerCase())
   );
+  const targetIsTestUser = Boolean(resolvedTargetProfile?.isTestUser);
+  const isBlockedTestProfileForViewer = targetIsTestUser && !isAdmin && !isOwnProfile;
   const effectiveIsFriend = isFriend || relationStatus === 'accepted';
-  const canShowFriendAction = Boolean(supabaseUser?.id) && !isOwnProfile && !isGuest && Boolean(resolvedTargetProfile?.id);
+  const canShowFriendAction = Boolean(supabaseUser?.id) && !isOwnProfile && !isGuest && !isBlockedTestProfileForViewer && Boolean(resolvedTargetProfile?.id);
 
   const handleSendFriendRequestFromModal = async () => {
-    if (!supabaseUser?.id || !resolvedTargetProfile?.id || friendActionLoading) return;
+    if (!supabaseUser?.id || !resolvedTargetProfile?.id || friendActionLoading || isBlockedTestProfileForViewer) return;
     setFriendActionLoading(true);
     setFriendActionFeedback(null);
     try {
       const targetQuery = resolvedTargetProfile.username || playerName;
-      const res = await sendFriendRequest(supabaseUser.id, targetQuery);
+      const res = await sendFriendRequest(supabaseUser.id, targetQuery, { viewerIsAdmin: isAdmin });
       if (res.success) {
         setRelationStatus('outgoing_pending');
         setFriendActionFeedback({ type: 'success', text: res.message || 'Freundschaftsanfrage gesendet!' });
@@ -1001,6 +1031,11 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
             <div className="flex-1 w-full text-center sm:text-left space-y-2">
               <div className="flex items-center justify-center sm:justify-start space-x-2 flex-wrap gap-y-1">
                 <PlayerNameTag name={playerName} colorKey={getPlayerNameBgColor(playerName)} className="text-sm px-2.5 py-0.5" />
+                {isAdmin && targetIsTestUser && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40 text-[10px] font-black tracking-wider">
+                    [TEST]
+                  </span>
+                )}
                 <PlayerLevelBadge level={lvlInfo.level} isGuest={isGuest} size="md" />
                 {getPlayerTitle(playerName) && (
                   <PlayerTitleBadge title={getPlayerTitle(playerName)} size="md" />
@@ -1039,6 +1074,11 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                   )
                 ) : null}
               </div>
+              {isBlockedTestProfileForViewer && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-500 text-xs font-bold">
+                  Dieses Testprofil ist für reguläre Konten ausgeblendet.
+                </div>
+              )}
               {friendActionFeedback && (
                 <div
                   className={`text-[11px] font-bold px-2.5 py-1 rounded-lg inline-flex items-center space-x-1.5 ${

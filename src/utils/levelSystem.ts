@@ -105,8 +105,8 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 5,
     xpRequiredForLevel: 400,
     cumulativeXp: 1000,
-    rewardTitle: 'Titel "Eichen-Eichmeister", Profilbild-Rahmen & Bronze-Spalte',
-    rewardDescription: 'Titel "Eichen-Eichmeister" + Profilbild-Rahmen-Quests + Spielspalte "Bronze Highlight"',
+    rewardTitle: 'Titel "Eichen-Eichmeister", Avatar-Rahmen & Spielspalten',
+    rewardDescription: 'Titel "Eichen-Eichmeister" + Profilbild-Rahmen-Quests + Individuelle Spielspalten-Farben (Blau, Gelb, Grün, Rot) & erste Spalten-Quests',
     rewardType: 'cosmetic',
     icon: '🪵',
     badgeText: 'Meilenstein 1'
@@ -115,8 +115,8 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 6,
     xpRequiredForLevel: 500,
     cumulativeXp: 1500,
-    rewardTitle: 'Titel "Prozent-Gott" & Namenshintergrund Neon-Mint',
-    rewardDescription: 'Titel "Prozent-Gott" + Neuer leuchtender Namenshintergrund "Neon-Mint"',
+    rewardTitle: 'Titel "Prozent-Gott", Neon-Mint & Spalten-Farben',
+    rewardDescription: 'Titel "Prozent-Gott" + Namenshintergrund "Neon-Mint" + Spielspalten-Farben Türkis & Königsblau + neue Spalten-Quests',
     rewardType: 'cosmetic',
     icon: '🌿',
     badgeText: 'Titel & Farbe'
@@ -125,139 +125,139 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 7,
     xpRequiredForLevel: 600,
     cumulativeXp: 2100,
-    rewardTitle: 'Titel "Präzisions-Junkie" & Ranglisten-Design Carbon',
-    rewardDescription: 'Titel "Präzisions-Junkie" + Ranglisten-Zeilendesign "Carbon-Faser"',
+    rewardTitle: 'Titel "Präzisions-Junkie" & Tabellen-Hintergründe',
+    rewardDescription: 'Titel "Präzisions-Junkie" + Individuelle Ranglisten-Farben (Blau, Gelb, Grün, Rot), Tabellen-Quests & Spalten-Farben Schwarz/Weiß',
     rewardType: 'cosmetic',
-    icon: '⬛',
+    icon: '📊',
     badgeText: 'Titel & Rangliste'
   },
   {
     level: 8,
     xpRequiredForLevel: 700,
     cumulativeXp: 2800,
-    rewardTitle: 'Titel "Schwankungsfrei"',
-    rewardDescription: 'Neuer Spielertitel "Schwankungsfrei" (Stufe 8)',
-    rewardType: 'title',
+    rewardTitle: 'Titel "Schwankungsfrei" & neue Farb-/Quest-Stufen',
+    rewardDescription: 'Spielertitel "Schwankungsfrei" + Spalten-Farben Purpur/Rosa + Tabellen-Farben Türkis/Königsblau + neue Design-Quests',
+    rewardType: 'cosmetic',
     icon: '💜',
-    badgeText: 'Titel'
+    badgeText: 'Titel & Designs'
   },
   {
     level: 9,
     xpRequiredForLevel: 800,
     cumulativeXp: 3600,
-    rewardTitle: 'Titel "Auge wie \'n Luchs" & Farbverlauf-Header',
-    rewardDescription: 'Titel "Auge wie \'n Luchs" + Spielspalten-Design "Farbverlauf-Header"',
+    rewardTitle: 'Titel "Auge wie \'n Luchs" & Neon-Farbstufe',
+    rewardDescription: 'Titel "Auge wie \'n Luchs" + Spalten-Farben Giftgrün/Neon-Orange + Tabellen-Farben Schwarz/Weiß + Elementar-Tabellen-Quests',
     rewardType: 'cosmetic',
     icon: '👁️',
-    badgeText: 'Titel & Spalte'
+    badgeText: 'Titel & Designs'
   },
   {
     level: 10,
     xpRequiredForLevel: 900,
     cumulativeXp: 4500,
-    rewardTitle: 'Titel "Tares-Experte" & Silber-Rangliste',
-    rewardDescription: 'Titel "Tares-Experte" + Ranglisten-Zeile "Silber-Kontur"',
+    rewardTitle: 'Titel "Tares-Experte", Gold-Spalte & Tabellen-Quests',
+    rewardDescription: 'Titel "Tares-Experte" + Spalten-Farbe Gold + Tabellen-Farben Purpur/Rosa + finale Tabellen-Quests (Kirschblüte & Kürbis)',
     rewardType: 'cosmetic',
-    icon: '🥈',
-    badgeText: 'Silber-Meilenstein'
+    icon: '🥇',
+    badgeText: 'Gold-Meilenstein'
   },
   {
     level: 11,
     xpRequiredForLevel: 1000,
     cumulativeXp: 5500,
-    rewardTitle: 'Titel "Gramm-Chirurg" & Cyberpunk Namenshintergrund',
-    rewardDescription: 'Titel "Gramm-Chirurg" + Namenshintergrund "Cyberpunk Pink/Gelb"',
+    rewardTitle: 'Titel "Gramm-Chirurg" & Cyberpunk Pink/Gelb',
+    rewardDescription: 'Titel "Gramm-Chirurg" + Spezial-Design "Cyberpunk Pink/Gelb" (Namenskärtchen & Spielspalte) + Spalte Neon-Mint + Tabelle Giftgrün/Neon-Orange',
     rewardType: 'cosmetic',
     icon: '🧬',
-    badgeText: 'Titel & Farbe'
+    badgeText: 'Spezial-Design'
   },
   {
     level: 12,
     xpRequiredForLevel: 1100,
     cumulativeXp: 6600,
-    rewardTitle: 'Titel "Blind-Wieger" & Blitz-Gewitter Spielspalte',
-    rewardDescription: 'Titel "Blind-Wieger" + Spielspalte "Blitz-Effekt" mit dezenten Animationen',
+    rewardTitle: 'Titel "Blind-Wieger" & Cyberpunk-Tabelle',
+    rewardDescription: 'Titel "Blind-Wieger" + Spezial-Design "Cyberpunk Pink/Gelb" für Ranglisten-Zeilen + Tabellen-Farbe Gold',
     rewardType: 'cosmetic',
     icon: '⚡',
-    badgeText: 'Titel & Spalte'
+    badgeText: 'Titel & Tabelle'
   },
   {
     level: 13,
     xpRequiredForLevel: 1200,
     cumulativeXp: 7800,
-    rewardTitle: 'Titel "Schwergewicht"',
-    rewardDescription: 'Neuer Spielertitel "Schwergewicht" (Stufe 13)',
-    rewardType: 'title',
+    rewardTitle: 'Titel "Schwergewicht" & Tabelle Neon-Mint',
+    rewardDescription: 'Spielertitel "Schwergewicht" + Tabellen-Farbe "Neon-Mint"',
+    rewardType: 'cosmetic',
     icon: '🔥',
-    badgeText: 'Titel'
+    badgeText: 'Titel & Tabelle'
   },
   {
     level: 14,
     xpRequiredForLevel: 1300,
     cumulativeXp: 9100,
-    rewardTitle: 'Titel "Meister der Toleranz" & Edelstahl-Rangliste',
-    rewardDescription: 'Titel "Meister der Toleranz" + Ranglisten-Zeile "Gebürsteter Edelstahl"',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Meister der Toleranz"',
+    rewardDescription: 'Neuer Spielertitel "Meister der Toleranz" (Stufe 14)',
+    rewardType: 'title',
     icon: '🛡️',
-    badgeText: 'Titel & Rangliste'
+    badgeText: 'Titel'
   },
   {
     level: 15,
     xpRequiredForLevel: 1400,
     cumulativeXp: 10500,
     rewardTitle: 'Titel "Bundeswiega-Legende" & Aurora Komplett-Set',
-    rewardDescription: 'Titel "Bundeswiega-Legende" + Aurora Namenshintergrund + Goldene Spielspalte + Gold-Glow Ranglisten-Zeile',
+    rewardDescription: 'Titel "Bundeswiega-Legende" + Aurora Polarlichter (Namenskärtchen, Spielspalte & Ranglisten-Zeile)',
     rewardType: 'cosmetic',
     icon: '🌌',
-    badgeText: 'Gold-Meilenstein & Aurora'
+    badgeText: 'Aurora Komplett-Set'
   },
   {
     level: 16,
     xpRequiredForLevel: 1500,
     cumulativeXp: 12000,
-    rewardTitle: 'Titel "Nicht von dieser Welt" & Galaxie Namenshintergrund',
-    rewardDescription: 'Titel "Nicht von dieser Welt" + Namenshintergrund "Galaxie & Sterne"',
+    rewardTitle: 'Titel "Nicht von dieser Welt" & Galaxie-Design',
+    rewardDescription: 'Titel "Nicht von dieser Welt" + Spezial-Design "Galaxie & Sterne" (Namenskärtchen & Spielspalte)',
     rewardType: 'cosmetic',
     icon: '🪐',
-    badgeText: 'Titel & Farbe'
+    badgeText: 'Spezial-Design'
   },
   {
     level: 17,
     xpRequiredForLevel: 1600,
     cumulativeXp: 13600,
-    rewardTitle: 'Titel "Null-Komma-Null"',
-    rewardDescription: 'Neuer Spielertitel "Null-Komma-Null" (Stufe 17)',
-    rewardType: 'title',
+    rewardTitle: 'Titel "Null-Komma-Null" & Galaxie-Tabelle',
+    rewardDescription: 'Titel "Null-Komma-Null" + Spezial-Design "Galaxie & Sterne" für Ranglisten-Zeilen',
+    rewardType: 'cosmetic',
     icon: '💚',
-    badgeText: 'Titel'
+    badgeText: 'Titel & Tabelle'
   },
   {
     level: 18,
     xpRequiredForLevel: 1700,
     cumulativeXp: 15300,
-    rewardTitle: 'Titel "Unanfechtbar" & Königsblau/Gold Rangliste',
-    rewardDescription: 'Titel "Unanfechtbar" + Ranglisten-Zeile "Königsblau & Gold"',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Unanfechtbar"',
+    rewardDescription: 'Neuer Spielertitel "Unanfechtbar" (Stufe 18)',
+    rewardType: 'title',
     icon: '👑',
-    badgeText: 'Titel & Rangliste'
+    badgeText: 'Titel'
   },
   {
     level: 19,
     xpRequiredForLevel: 1800,
     cumulativeXp: 17100,
-    rewardTitle: 'Titel "Eichamt-Schreck" & Plasma-Welle Spielspalte',
-    rewardDescription: 'Titel "Eichamt-Schreck" + Spielspalte "Plasma-Welle" mit pulsierender Energiewelle',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Eichamt-Schreck"',
+    rewardDescription: 'Neuer Spielertitel "Eichamt-Schreck" (Stufe 19)',
+    rewardType: 'title',
     icon: '🌊',
-    badgeText: 'Titel & Spalte'
+    badgeText: 'Titel'
   },
   {
     level: 20,
     xpRequiredForLevel: 1900,
     cumulativeXp: 19000,
-    rewardTitle: 'Titel "Gott der Gravitation" & Diamant-Gott Set',
-    rewardDescription: 'Titel "Gott der Gravitation" + Rainbow-Polarlichter Rangliste + Diamant-Krone Spielspalte',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Gott der Gravitation"',
+    rewardDescription: 'Max-Level Status mit Titel "Gott der Gravitation"',
+    rewardType: 'title',
     icon: '💎',
     badgeText: 'Max-Level Gott-Status'
   }
@@ -326,8 +326,8 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 5:
       unlockedTitle = 'Eichen-Eichmeister';
       unlockedTitles = ['Eichen-Eichmeister'];
-      ingameColumnTheme = 'bronze_highlight';
-      ingameColumnThemeLabel = 'Bronze Highlight';
+      ingameColumnTheme = 'blue:none';
+      ingameColumnThemeLabel = 'Spielspalten-Farben (Grundfarben)';
       break;
     case 6:
       unlockedTitle = 'Prozent-Gott';
@@ -338,8 +338,8 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 7:
       unlockedTitle = 'Präzisions-Junkie';
       unlockedTitles = ['Präzisions-Junkie'];
-      leaderboardRowTheme = 'carbon_fiber';
-      leaderboardRowThemeLabel = 'Carbon-Faser';
+      leaderboardRowTheme = 'blue:none';
+      leaderboardRowThemeLabel = 'Ranglisten-Farben (Grundfarben)';
       break;
     case 8:
       unlockedTitle = 'Schwankungsfrei';
@@ -348,36 +348,36 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 9:
       unlockedTitle = "Auge wie 'n Luchs";
       unlockedTitles = ["Auge wie 'n Luchs"];
-      ingameColumnTheme = 'gradient_header';
-      ingameColumnThemeLabel = 'Farbverlauf-Header';
       break;
     case 10:
       unlockedTitle = 'Tares-Experte';
       unlockedTitles = ['Tares-Experte'];
-      leaderboardRowTheme = 'silver_contour';
-      leaderboardRowThemeLabel = 'Silber-Kontur';
+      ingameColumnTheme = 'gold_solid:none';
+      ingameColumnThemeLabel = 'Goldene Spielspalte';
       break;
     case 11:
       unlockedTitle = 'Gramm-Chirurg';
       unlockedTitles = ['Gramm-Chirurg'];
       nameBgColor = 'cyberpunk_pink_yellow';
       nameBgColorLabel = 'Cyberpunk Pink/Gelb';
+      ingameColumnTheme = 'cyberpunk_pink_yellow';
+      ingameColumnThemeLabel = 'Cyberpunk Pink/Gelb (Spalte)';
       break;
     case 12:
       unlockedTitle = 'Blind-Wieger';
       unlockedTitles = ['Blind-Wieger'];
-      ingameColumnTheme = 'lightning_bolts';
-      ingameColumnThemeLabel = 'Blitz-Gewitter';
+      leaderboardRowTheme = 'cyberpunk_pink_yellow';
+      leaderboardRowThemeLabel = 'Cyberpunk Pink/Gelb (Tabelle)';
       break;
     case 13:
       unlockedTitle = 'Schwergewicht';
       unlockedTitles = ['Schwergewicht'];
+      leaderboardRowTheme = 'neon_mint:none';
+      leaderboardRowThemeLabel = 'Neon-Mint (Tabelle)';
       break;
     case 14:
       unlockedTitle = 'Meister der Toleranz';
       unlockedTitles = ['Meister der Toleranz'];
-      leaderboardRowTheme = 'brushed_steel';
-      leaderboardRowThemeLabel = 'Gebürsteter Edelstahl';
       break;
     case 15:
       unlockedTitle = 'Bundeswiega-Legende';
@@ -385,39 +385,35 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
       nameBgColor = 'aurora_name_glow';
       nameBgColorLabel = 'Aurora Polarlichter';
       ingameColumnTheme = 'gold_column';
-      ingameColumnThemeLabel = 'Goldene Spielspalte';
+      ingameColumnThemeLabel = 'Aurora / Goldene Spielspalte';
       leaderboardRowTheme = 'gold_glow';
-      leaderboardRowThemeLabel = 'Gold-Glow';
+      leaderboardRowThemeLabel = 'Aurora / Gold-Glow';
       break;
     case 16:
       unlockedTitle = 'Nicht von dieser Welt';
       unlockedTitles = ['Nicht von dieser Welt'];
       nameBgColor = 'galaxy_pattern';
       nameBgColorLabel = 'Galaxie & Sterne';
+      ingameColumnTheme = 'galaxy_pattern';
+      ingameColumnThemeLabel = 'Galaxie & Sterne (Spalte)';
       break;
     case 17:
       unlockedTitle = 'Null-Komma-Null';
       unlockedTitles = ['Null-Komma-Null'];
+      leaderboardRowTheme = 'galaxy_pattern';
+      leaderboardRowThemeLabel = 'Galaxie & Sterne (Tabelle)';
       break;
     case 18:
       unlockedTitle = 'Unanfechtbar';
       unlockedTitles = ['Unanfechtbar'];
-      leaderboardRowTheme = 'royal_blue_gold';
-      leaderboardRowThemeLabel = 'Königsblau & Gold';
       break;
     case 19:
       unlockedTitle = 'Eichamt-Schreck';
       unlockedTitles = ['Eichamt-Schreck'];
-      ingameColumnTheme = 'plasma_wave';
-      ingameColumnThemeLabel = 'Plasma-Welle';
       break;
     case 20:
       unlockedTitle = 'Gott der Gravitation';
       unlockedTitles = ['Gott der Gravitation'];
-      leaderboardRowTheme = 'rainbow_aurora';
-      leaderboardRowThemeLabel = 'Rainbow-Polarlichter';
-      ingameColumnTheme = 'diamond_crown';
-      ingameColumnThemeLabel = 'Diamant-Krone';
       break;
   }
 

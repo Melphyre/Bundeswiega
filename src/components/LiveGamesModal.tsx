@@ -54,7 +54,7 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
     try {
       // 30-Minuten-Löschung für beendete / inaktive Spiele ausführen
       await cleanupFinishedActiveGames();
-      const active = await fetchFriendsActiveGames(currentUserId);
+      const active = await fetchFriendsActiveGames(currentUserId, { viewerIsAdmin: isAdmin });
       setGames(active);
     } catch (e) {
       console.error('Error loading friends active games:', e);
@@ -113,7 +113,7 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isOpen, currentUserId]);
+  }, [isOpen, currentUserId, isAdmin]);
 
   if (!isOpen) return null;
 
@@ -345,6 +345,11 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
                           <span className="font-black text-base truncate">
                             {host?.username || 'Freund'}
                           </span>
+                          {isAdmin && host?.isTestUser && (
+                            <span className="text-[10px] font-black tracking-wider px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40">
+                              [TEST]
+                            </span>
+                          )}
                           <span className="text-[10px] font-bold uppercase tracking-wider text-teal-400 bg-teal-500/10 px-2 py-0.5 rounded-full border border-teal-500/20">
                             Host
                           </span>

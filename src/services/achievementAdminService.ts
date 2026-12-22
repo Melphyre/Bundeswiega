@@ -114,6 +114,18 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   standard_11_meter: { category: 'result', condition: 'end_of_game && !isDisqualified && exists_other(other.avg == my.avg && other.schnaepse != my.schnaepse)' },
   standard_golden_goal: { category: 'result', condition: 'end_of_game && !isDisqualified && exists_other(other.avg == my.avg && other.schnaepse == my.schnaepse)' },
   standard_ballkuenstler: { category: 'result', condition: 'end_of_game && !isDisqualified && exists_other(other.total == my.total && other.avg != my.avg && other.schnaepse != my.schnaepse)' },
+  monthly_standard_win_01: { category: 'result', condition: 'mode == standard && isWin && month == 01 (Europe/Berlin)' },
+  monthly_standard_win_02: { category: 'result', condition: 'mode == standard && isWin && month == 02 (Europe/Berlin)' },
+  monthly_standard_win_03: { category: 'result', condition: 'mode == standard && isWin && month == 03 (Europe/Berlin)' },
+  monthly_standard_win_04: { category: 'result', condition: 'mode == standard && isWin && month == 04 (Europe/Berlin)' },
+  monthly_standard_win_05: { category: 'result', condition: 'mode == standard && isWin && month == 05 (Europe/Berlin)' },
+  monthly_standard_win_06: { category: 'result', condition: 'mode == standard && isWin && month == 06 (Europe/Berlin)' },
+  monthly_standard_win_07: { category: 'result', condition: 'mode == standard && isWin && month == 07 (Europe/Berlin)' },
+  monthly_standard_win_08: { category: 'result', condition: 'mode == standard && isWin && month == 08 (Europe/Berlin)' },
+  monthly_standard_win_09: { category: 'result', condition: 'mode == standard && isWin && month == 09 (Europe/Berlin)' },
+  monthly_standard_win_10: { category: 'result', condition: 'mode == standard && isWin && month == 10 (Europe/Berlin)' },
+  monthly_standard_win_11: { category: 'result', condition: 'mode == standard && isWin && month == 11 (Europe/Berlin)' },
+  monthly_standard_win_12: { category: 'result', condition: 'mode == standard && isWin && month == 12 (Europe/Berlin)' },
 
   // --- Ansage-Achievements ---
   prophet: { category: 'announcement', condition: 'is_announcer && !isFinal && abs(weight - target) == 0g' },

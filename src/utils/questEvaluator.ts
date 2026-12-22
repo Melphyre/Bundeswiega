@@ -1,16 +1,19 @@
 import { calculateLevelFromXp } from './levelSystem';
 import { supabase as defaultClient } from '../supabaseClient';
 import { normalizeGameMode } from './gameModeUtils';
+import { isActiveSurfaceTheme } from './surfaceUnlockUtils';
 
 export interface QuestDefinition {
   id: string;
   level: number;
   title: string;
+  description?: string;
   xpReward: number;
   titleReward?: string;
   colorReward?: string;
   animationReward?: string; // Neu: Entkoppelte Animation (Namenskärtchen)
-  rewardTargetType?: 'nametag_frame' | 'avatar_frame' | 'both_frames';
+  rewardTargetType?: 'nametag_frame' | 'avatar_frame' | 'both_frames' | 'column_bg' | 'table_row_bg';
+  surfaceAnimationReward?: string; // z. B. '#carbon' für Spalte/Tabelle (ohne Nametag-Leak)
   nametagFrameReward?: string;
   avatarFrameReward?: string;
   rewardDescription?: string;
@@ -50,10 +53,13 @@ export interface QuestDefinition {
     | 'standard_3_bullseyes_game_count'
     | 'game_3_special_weights_count'
     | 'full_cosmetic_setup_count'
+    | 'full_col_cosmetic_setup_count'
+    | 'win_with_table_theme_count'
     | 'standard_night_0_3_count'
     | 'daily_xp_gt_25_count'
     | 'consecutive_top3_3_count'
     | 'unique_login_days_count'
+    | 'spectate_friend_games_count'
     | 'halloween_games_count';
   targetValue: number;
   gameMode?: string;
@@ -74,6 +80,26 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
   { id: 'l1_3x_standard_total_lt11', level: 1, title: 'Erziele 3x ein Total < 11g im Standardspiel', xpReward: 10, metric: 'total_less_than', targetValue: 11, threshold: 11, targetCount: 3, gameMode: 'Standardspiel' },
   { id: 'l1_3x_standard_avg_lt6', level: 1, title: 'Erziele 3x einen Durchschnitt < 6g im Standardspiel', xpReward: 10, metric: 'avg_less_than', targetValue: 6, threshold: 6, targetCount: 3, gameMode: 'Standardspiel' },
   { id: 'l1_3x_speed_score_lt19', level: 1, title: 'Erziele 3x einen Score < 19 im Speedwiegen', xpReward: 10, metric: 'score_less_than', targetValue: 19, threshold: 19, targetCount: 3, gameMode: 'Speedwiegen' },
+  {
+    id: 'quest_login_14_days',
+    level: 1,
+    title: 'Treuer Gast',
+    description: 'Logge dich an 14 verschiedenen Tagen in Bundeswiega ein.',
+    xpReward: 10,
+    metric: 'unique_login_days_count',
+    targetValue: 14,
+    targetCount: 14
+  },
+  {
+    id: 'quest_spectate_3_friend_games',
+    level: 1,
+    title: 'Beobachter',
+    description: 'Nutze den Livestream und schaue 3 verschiedenen Spielen deiner Freunde zu.',
+    xpReward: 10,
+    metric: 'spectate_friend_games_count',
+    targetValue: 3,
+    targetCount: 3
+  },
 
   // --- LEVEL 2 ---
   { id: 'l2_10_standard', level: 2, title: 'Spiele 10 Standardspiele', xpReward: 10, metric: 'games_count', targetValue: 10, targetCount: 10, gameMode: 'Standardspiel' },
@@ -591,7 +617,35 @@ export const LEVEL_QUESTS: QuestDefinition[] = [
   { id: 'l10_teamwiegen_40', level: 10, title: 'Nimm an 40 Teamwiegen teil', xpReward: 70, metric: 'teamwiegen_count', targetValue: 40, targetCount: 40 },
   { id: 'l10_tournament_25', level: 10, title: 'Nimm an 25 Turnieren teil', xpReward: 75, titleReward: 'Turnier-Gott', metric: 'tournament_count', targetValue: 25, targetCount: 25 },
   { id: 'l10_legend_avg', level: 10, title: 'Legendreifer Durchschnitt unter 0,8 Gramm', xpReward: 100, titleReward: 'Unantastbar', metric: 'avg_less_than', targetValue: 0.8, threshold: 0.8, targetCount: 1 },
-  { id: 'l10_20x_zero_schnaepse', level: 10, title: 'Absolviere 20 Spiele völlig ohne Schnäpse', xpReward: 80, titleReward: 'Fehlerfrei', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 20 }
+  { id: 'l10_20x_zero_schnaepse', level: 10, title: 'Absolviere 20 Spiele völlig ohne Schnäpse', xpReward: 80, titleReward: 'Fehlerfrei', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 20 },
+
+  // --- SPALTEN-HINTERGRÜNDE (Live-Spieltabelle, ab Level 5, Zähler erst ab Aktivierung) ---
+  { id: 'col_carbon_30_games', level: 5, title: 'Spalte Carbon: Absolviere 30 Spiele', xpReward: 20, metric: 'games_count', targetValue: 30, targetCount: 30, rewardTargetType: 'column_bg', surfaceAnimationReward: '#carbon', rewardDescription: 'Spalten-Muster: Carbon' },
+  { id: 'col_flag_8_team', level: 5, title: 'Spalte Fahne: Nimm an 8 Teamwiegen teil', xpReward: 20, metric: 'teamwiegen_count', targetValue: 8, targetCount: 8, rewardTargetType: 'column_bg', surfaceAnimationReward: '#flag', rewardDescription: 'Spalten-Muster: Fahne' },
+  { id: 'col_tartan_75_ach', level: 5, title: 'Spalte Schottenmuster: Sammle 75 Achievements', xpReward: 20, metric: 'achievements_count', targetValue: 75, targetCount: 75, rewardTargetType: 'column_bg', surfaceAnimationReward: '#tartan', rewardDescription: 'Spalten-Muster: Schottenmuster' },
+  { id: 'col_matrix_15_speed', level: 6, title: 'Spalte Matrix: Spiele 15 Speedwiegen', xpReward: 25, metric: 'games_count', targetValue: 15, targetCount: 15, gameMode: 'Speedwiegen', rewardTargetType: 'column_bg', surfaceAnimationReward: '#matrix', rewardDescription: 'Spalten-Animation: Matrix' },
+  { id: 'col_cyberpunk_8_avg5', level: 6, title: 'Spalte Cyberpunk: 8x Ø unter 5,0g', xpReward: 25, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 8, rewardTargetType: 'column_bg', surfaceAnimationReward: '#cyberpunk', rewardDescription: 'Spalten-Animation: Cyberpunk' },
+  { id: 'col_glitter_12_team', level: 6, title: 'Spalte Glitzer: Nimm an 12 Teamwiegen teil', xpReward: 25, metric: 'teamwiegen_count', targetValue: 12, targetCount: 12, rewardTargetType: 'column_bg', surfaceAnimationReward: '#glitter', rewardDescription: 'Spalten-Animation: Glitzer' },
+  { id: 'col_lightning_15_schnaps', level: 7, title: 'Spalte Blitze: Triff 15x eine Schnapszahl', xpReward: 30, metric: 'schnapszahl_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#lightning', rewardDescription: 'Spalten-Animation: Blitze' },
+  { id: 'col_fire_15_bullseye', level: 7, title: 'Spalte Feuer: Lande 15 Volltreffer (0g)', xpReward: 30, metric: 'perfect_hits_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#fire', rewardDescription: 'Spalten-Animation: Feuer' },
+  { id: 'col_snow_15_tie', level: 7, title: 'Spalte Schnee: 15x gleiches Gewicht wie Mitspieler', xpReward: 30, metric: 'same_weight_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#snow', rewardDescription: 'Spalten-Animation: Schnee' },
+  { id: 'col_waves_15_hundred', level: 7, title: 'Spalte Wellen: Triff 15x eine glatte Hunderterzahl', xpReward: 30, metric: 'hundreds_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#waves', rewardDescription: 'Spalten-Animation: Wellen' },
+  { id: 'col_sakura_setup', level: 8, title: 'Spalte Kirschblüte: Volles Setup inkl. aktiver Spaltenfarbe/-design', xpReward: 35, metric: 'full_col_cosmetic_setup_count', targetValue: 1, targetCount: 1, rewardTargetType: 'column_bg', surfaceAnimationReward: '#sakura-branches', rewardDescription: 'Spalten-Animation: Kirschblütenzweige' },
+  { id: 'col_pumpkin_3_night', level: 8, title: 'Spalte Kürbis: 3 Standardspiele zwischen 00 und 03 Uhr', xpReward: 35, metric: 'standard_night_0_3_count', targetValue: 3, targetCount: 3, gameMode: 'Standardspiel', rewardTargetType: 'column_bg', surfaceAnimationReward: '#pumpkin-spook', rewardDescription: 'Spalten-Animation: Kürbis-Spuk' },
+
+  // --- TABELLENZEILEN-HINTERGRÜNDE (Championswieg / Rangliste, ab Level 7, Zähler erst ab Aktivierung) ---
+  { id: 'tbl_carbon_50_games', level: 7, title: 'Tabelle Carbon: Absolviere 50 Spiele', xpReward: 30, metric: 'games_count', targetValue: 50, targetCount: 50, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#carbon', rewardDescription: 'Tabellen-Muster: Carbon' },
+  { id: 'tbl_flag_12_team', level: 7, title: 'Tabelle Fahne: Nimm an 12 Teamwiegen teil', xpReward: 30, metric: 'teamwiegen_count', targetValue: 12, targetCount: 12, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#flag', rewardDescription: 'Tabellen-Muster: Fahne' },
+  { id: 'tbl_tartan_100_ach', level: 7, title: 'Tabelle Schottenmuster: Sammle 100 Achievements', xpReward: 30, metric: 'achievements_count', targetValue: 100, targetCount: 100, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#tartan', rewardDescription: 'Tabellen-Muster: Schottenmuster' },
+  { id: 'tbl_matrix_25_speed', level: 8, title: 'Tabelle Matrix: Spiele 25 Speedwiegen', xpReward: 35, metric: 'games_count', targetValue: 25, targetCount: 25, gameMode: 'Speedwiegen', rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#matrix', rewardDescription: 'Tabellen-Animation: Matrix' },
+  { id: 'tbl_cyberpunk_12_avg5', level: 8, title: 'Tabelle Cyberpunk: 12x Ø unter 5,0g', xpReward: 35, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 12, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#cyberpunk', rewardDescription: 'Tabellen-Animation: Cyberpunk' },
+  { id: 'tbl_glitter_20_team', level: 8, title: 'Tabelle Glitzer: Nimm an 20 Teamwiegen teil', xpReward: 35, metric: 'teamwiegen_count', targetValue: 20, targetCount: 20, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#glitter', rewardDescription: 'Tabellen-Animation: Glitzer' },
+  { id: 'tbl_lightning_25_schnaps', level: 9, title: 'Tabelle Blitze: Triff 25x eine Schnapszahl', xpReward: 40, metric: 'schnapszahl_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#lightning', rewardDescription: 'Tabellen-Animation: Blitze' },
+  { id: 'tbl_fire_25_bullseye', level: 9, title: 'Tabelle Feuer: Lande 25 Volltreffer (0g)', xpReward: 40, metric: 'perfect_hits_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#fire', rewardDescription: 'Tabellen-Animation: Feuer' },
+  { id: 'tbl_snow_25_tie', level: 9, title: 'Tabelle Schnee: 25x gleiches Gewicht wie Mitspieler', xpReward: 40, metric: 'same_weight_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#snow', rewardDescription: 'Tabellen-Animation: Schnee' },
+  { id: 'tbl_waves_25_hundred', level: 9, title: 'Tabelle Wellen: Triff 25x eine glatte Hunderterzahl', xpReward: 40, metric: 'hundreds_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#waves', rewardDescription: 'Tabellen-Animation: Wellen' },
+  { id: 'tbl_sakura_win', level: 10, title: 'Tabelle Kirschblüte: Gewinne 1 Spiel mit aktivem Tabellen-Design', xpReward: 45, metric: 'win_with_table_theme_count', targetValue: 1, targetCount: 1, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#sakura-branches', rewardDescription: 'Tabellen-Animation: Kirschblütenzweige' },
+  { id: 'tbl_pumpkin_5_night', level: 10, title: 'Tabelle Kürbis: 5 Standardspiele zwischen 00 und 03 Uhr', xpReward: 45, metric: 'standard_night_0_3_count', targetValue: 5, targetCount: 5, gameMode: 'Standardspiel', rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#pumpkin-spook', rewardDescription: 'Tabellen-Animation: Kürbis-Spuk' }
 ];
 
 /**
@@ -804,10 +858,13 @@ export type QuestStatMetric =
   | 'standard_3_bullseyes_game_count'
   | 'game_3_special_weights_count'
   | 'full_cosmetic_setup_count'
+  | 'full_col_cosmetic_setup_count'
+  | 'win_with_table_theme_count'
   | 'standard_night_0_3_count'
   | 'daily_xp_gt_25_count'
   | 'consecutive_top3_3_count'
   | 'unique_login_days_count'
+  | 'spectate_friend_games_count'
   | 'halloween_games_count';
 
 interface TimestampedQuestEvent {
@@ -899,6 +956,11 @@ export function hasFullCosmeticSetup(profile: any, effectiveAvatarUrl?: string):
   return hasAvatar && hasBg && hasGlow && hasAvatarFrame;
 }
 
+export function hasFullColumnCosmeticSetup(profile: any, effectiveAvatarUrl?: string): boolean {
+  if (!hasFullCosmeticSetup(profile, effectiveAvatarUrl)) return false;
+  return isActiveSurfaceTheme(profile?.ingame_column_theme, 'column');
+}
+
 export function recordDailyLoginClient(userId: string): void {
   if (!userId) return;
   try {
@@ -916,7 +978,7 @@ export function recordDailyLoginClient(userId: string): void {
   } catch {}
 }
 
-export function getStoredLoginDaysCount(userId: string, sinceMs: number): number {
+export function getStoredLoginDaysCount(userId: string, sinceMs?: number): number {
   if (!userId) return 0;
   try {
     const raw = localStorage.getItem(`bundeswiega_login_days_${userId}`);
@@ -924,12 +986,64 @@ export function getStoredLoginDaysCount(userId: string, sinceMs: number): number
     const list: Array<{ day: string; ts: number }> = JSON.parse(raw);
     if (!Array.isArray(list)) return 0;
     const uniqueDays = new Set<string>();
+    const minTs = typeof sinceMs === 'number' && !isNaN(sinceMs) ? sinceMs : 0;
     for (const item of list) {
-      if (item && item.day && typeof item.ts === 'number' && item.ts >= sinceMs) {
+      if (item && item.day && (minTs <= 0 || (typeof item.ts === 'number' && item.ts >= minTs))) {
         uniqueDays.add(item.day);
       }
     }
     return uniqueDays.size;
+  } catch {
+    return 0;
+  }
+}
+
+export function recordSpectatedFriendGameClient(
+  userId: string,
+  gameId: string
+): { added: boolean; count: number } {
+  if (!userId || !gameId) return { added: false, count: 0 };
+  const normalizedGameId = String(gameId).trim();
+  if (!normalizedGameId) return { added: false, count: 0 };
+  try {
+    const now = Date.now();
+    const key = `bundeswiega_spectated_friend_games_${userId}`;
+    const raw = localStorage.getItem(key);
+    const list: Array<{ gameId: string; ts: number }> = raw ? JSON.parse(raw) : [];
+    const safeList = Array.isArray(list) ? list : [];
+    const existingIds = new Set(
+      safeList
+        .filter(entry => entry && typeof entry.gameId === 'string' && entry.gameId.trim())
+        .map(entry => entry.gameId.trim())
+    );
+    if (existingIds.has(normalizedGameId)) {
+      return { added: false, count: existingIds.size };
+    }
+    safeList.push({ gameId: normalizedGameId, ts: now });
+    const trimmed = safeList.length > 200 ? safeList.slice(safeList.length - 200) : safeList;
+    localStorage.setItem(key, JSON.stringify(trimmed));
+    return { added: true, count: existingIds.size + 1 };
+  } catch {
+    return { added: false, count: 0 };
+  }
+}
+
+export function getStoredSpectatedFriendGamesCount(userId: string, sinceMs?: number): number {
+  if (!userId) return 0;
+  try {
+    const raw = localStorage.getItem(`bundeswiega_spectated_friend_games_${userId}`);
+    if (!raw) return 0;
+    const list: Array<{ gameId: string; ts: number }> = JSON.parse(raw);
+    if (!Array.isArray(list)) return 0;
+    const uniqueGameIds = new Set<string>();
+    const minTs = typeof sinceMs === 'number' && !isNaN(sinceMs) ? sinceMs : 0;
+    for (const item of list) {
+      const gid = typeof item?.gameId === 'string' ? item.gameId.trim() : '';
+      if (gid && (minTs <= 0 || (typeof item.ts === 'number' && item.ts >= minTs))) {
+        uniqueGameIds.add(gid);
+      }
+    }
+    return uniqueGameIds.size;
   } catch {
     return 0;
   }
@@ -1088,6 +1202,7 @@ export interface UserQuestCounters {
   daily_xp_gt_25: number;
   consecutive_top3_3: number;
   unique_login_days: number;
+  spectate_friend_games?: number;
   halloween_games: number;
 }
 
@@ -1378,11 +1493,20 @@ export function getUserQuestCounters(
 
   // 15. unique_login_days: 14 verschiedene Login-Tage (target: 14)
   const unique_login_days = getEffectiveCounterForQuests(
-    ['l7_frame_sakura_rain'],
+    ['l7_frame_sakura_rain', 'quest_login_14_days'],
     14,
     questProgresses,
     directUserQuests?.unique_login_days,
     (startMs) => (userId ? getStoredLoginDaysCount(userId, startMs) : 0)
+  );
+
+  // 15b. spectate_friend_games: 3 verschiedene Freundes-Spiele im Livestream (target: 3)
+  const spectate_friend_games = getEffectiveCounterForQuests(
+    ['quest_spectate_3_friend_games'],
+    3,
+    questProgresses,
+    directUserQuests?.spectate_friend_games,
+    () => (userId ? getStoredSpectatedFriendGamesCount(userId) : 0)
   );
 
   // 16. halloween_games: 3 Spiele 22-03 Uhr oder im Oktober (target: 3)
@@ -1420,6 +1544,7 @@ export function getUserQuestCounters(
     daily_xp_gt_25,
     consecutive_top3_3,
     unique_login_days,
+    spectate_friend_games,
     halloween_games
   };
 }
@@ -2049,6 +2174,27 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
           break;
         }
 
+        case 'full_col_cosmetic_setup_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'full_col_cosmetic_setup_count', startMs);
+          const isFullCol = hasFullColumnCosmeticSetup(profile, effectiveAvatarUrl);
+          progress = Math.max(currentStored, evCount, isFullCol ? 1 : 0);
+          break;
+        }
+
+        case 'win_with_table_theme_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'win_with_table_theme_count', startMs);
+          const hasActiveTable = isActiveSurfaceTheme(profile?.leaderboard_row_theme, 'tableRow');
+          const winMatches = hasActiveTable
+            ? filteredResults.filter(r => {
+                const isWin = r.is_winner === true || r.rank === 1 || r.won === true;
+                const isDisq = Boolean(r.disqualified || r.isDisqualified);
+                return isWin && !isDisq;
+              }).length
+            : 0;
+          progress = Math.max(currentStored, evCount, winMatches);
+          break;
+        }
+
         case 'standard_night_0_3_count': {
           const evCount = getStoredQuestEventsCount(userId, 'standard_night_0_3_count', startMs);
           const nightMatches = filteredResults.filter(r => {
@@ -2078,8 +2224,21 @@ export async function processQuestsForUser(userId: string, customClient?: any) {
 
         case 'unique_login_days_count': {
           const evCount = getStoredQuestEventsCount(userId, 'unique_login_days_count', startMs);
-          const loginDays = getStoredLoginDaysCount(userId, startMs);
+          const loginDays =
+            q.id === 'quest_login_14_days'
+              ? getStoredLoginDaysCount(userId)
+              : getStoredLoginDaysCount(userId, startMs);
           progress = Math.max(currentStored, evCount, loginDays);
+          break;
+        }
+
+        case 'spectate_friend_games_count': {
+          const evCount = getStoredQuestEventsCount(userId, 'spectate_friend_games_count', startMs);
+          const spectatedCount =
+            q.id === 'quest_spectate_3_friend_games'
+              ? getStoredSpectatedFriendGamesCount(userId)
+              : getStoredSpectatedFriendGamesCount(userId, startMs);
+          progress = Math.max(currentStored, evCount, spectatedCount);
           break;
         }
 

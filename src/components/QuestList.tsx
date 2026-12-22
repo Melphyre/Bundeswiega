@@ -177,7 +177,21 @@ export const QuestList: React.FC<QuestListProps> = ({
                             <p className={`font-bold text-sm ${darkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                               {quest.title}
                             </p>
+                            {quest.description && (
+                              <p className={`text-xs leading-snug ${darkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                                {quest.description}
+                              </p>
+                            )}
                             <div className="flex items-center gap-2 flex-wrap text-xs">
+                              <span
+                                className={`px-2 py-0.5 rounded font-bold border ${
+                                  darkMode
+                                    ? 'bg-slate-500/20 text-slate-300 border-slate-500/30'
+                                    : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                                }`}
+                              >
+                                Level {quest.level}
+                              </span>
                               <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 font-bold">
                                 +{quest.xpReward} XP
                               </span>
@@ -197,6 +211,12 @@ export const QuestList: React.FC<QuestListProps> = ({
                                 <span className="px-2 py-0.5 rounded bg-pink-500/15 text-pink-400 font-bold flex items-center gap-1">
                                   <span>✨</span>
                                   <span>{quest.rewardDescription || `Animation: ${quest.animationReward}`}</span>
+                                </span>
+                              )}
+                              {quest.surfaceAnimationReward && (
+                                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 font-bold flex items-center gap-1">
+                                  <span>{quest.rewardTargetType === 'table_row_bg' ? '📊' : '🏛️'}</span>
+                                  <span>{quest.rewardDescription || quest.surfaceAnimationReward}</span>
                                 </span>
                               )}
                             </div>
@@ -327,6 +347,9 @@ export const QuestList: React.FC<QuestListProps> = ({
                           )}
                           {quest.animationReward && (
                             <span>• ✨ {quest.rewardDescription || `Animation: ${quest.animationReward}`}</span>
+                          )}
+                          {quest.surfaceAnimationReward && (
+                            <span>• {quest.rewardTargetType === 'table_row_bg' ? '📊' : '🏛️'} {quest.rewardDescription || quest.surfaceAnimationReward}</span>
                           )}
                         </div>
                       </div>

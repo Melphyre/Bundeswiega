@@ -40,6 +40,7 @@ export interface FriendsModalProps {
   supabaseUser?: any;
   darkMode?: boolean;
   brandColor?: string;
+  isAdmin?: boolean;
   onSelectPlayer?: (playerName: string) => void;
 }
 
@@ -50,6 +51,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   supabaseUser,
   darkMode = true,
   brandColor = '#238183',
+  isAdmin = false,
   onSelectPlayer
 }) => {
   // Robuste Ermittlung der Benutzer-ID: Funktioniert sowohl mit currentUserId={user?.id} als auch mit supabaseUser={user}
@@ -82,7 +84,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     try {
       setIsLoading(true);
       const { friends: loadedFriends, pendingRequests: loadedPending } =
-        await fetchFriendsAndRequests(currentUserId);
+        await fetchFriendsAndRequests(currentUserId, { viewerIsAdmin: isAdmin });
       setFriends(loadedFriends);
       setPendingRequests(loadedPending);
     } catch (err) {
@@ -92,7 +94,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [currentUserId]);
+  }, [currentUserId, isAdmin]);
 
   // Initiales Laden bei Öffnen des Modals
   useEffect(() => {
@@ -148,7 +150,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
     try {
       setIsSearching(true);
-      const res = await sendFriendRequest(currentUserId, query);
+      const res = await sendFriendRequest(currentUserId, query, { viewerIsAdmin: isAdmin });
       if (res.success) {
         setFriendRequestSuccess(res.message || 'Anfrage gesendet!');
         setFriendSearchQuery('');
@@ -327,6 +329,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                     <div className="flex items-center space-x-2 font-bold text-xs flex-wrap gap-y-1">
                       <i className="fas fa-user-clock text-amber-400"></i>
                       <span>{req.requesterName}</span>
+                      {isAdmin && req.isTestUser && (
+                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40 text-[9px] font-black tracking-wider">
+                          [TEST]
+                        </span>
+                      )}
                       {req.title && <PlayerTitleBadge title={req.title} size="sm" />}
                     </div>
                     <div className="flex space-x-2">
@@ -423,6 +430,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                       >
                         <div className="font-black text-xs truncate flex items-center gap-1.5 flex-wrap">
                           <span className="hover:underline">{f.name}</span>
+                          {isAdmin && f.isTestUser && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40 text-[9px] font-black tracking-wider">
+                              [TEST]
+                            </span>
+                          )}
                           <PlayerLevelBadge level={f.level || 1} size="sm" />
                           {f.title && <PlayerTitleBadge title={f.title} size="sm" />}
                         </div>

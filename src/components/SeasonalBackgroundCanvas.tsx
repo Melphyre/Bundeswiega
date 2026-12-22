@@ -20,6 +20,7 @@ import {
 import { resolveWeatherSkyMood } from '../backdrop/weatherMood';
 import { resolveOceanWaveProfile } from '../backdrop/stormWaves';
 import { resolveSummerBackdropConfig } from '../backdrop/summerThemeConfig';
+import { drawSnowman } from '../backdrop/drawSnowman';
 
 interface Props {
   theme: SeasonThemeId;
@@ -3123,6 +3124,54 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         }
       } else if (treeStatesRef.current.length > 0) {
         treeStatesRef.current = [];
+      }
+
+      if (snowGroundActive) {
+        const isChristmasEvent = Boolean(christmasTreesActive || theme === 'christmas');
+        const activeDate = referenceDateRef.current;
+        const sampleSlopeTilt = (cx: number): number => {
+          const sampleHalfSpan = 14;
+          return Math.max(
+            -0.08,
+            Math.min(
+              0.08,
+              Math.atan2(
+                getSnowSurfaceY(cx + sampleHalfSpan, width, height, activeDate) -
+                  getSnowSurfaceY(cx - sampleHalfSpan, width, height, activeDate),
+                sampleHalfSpan * 2
+              )
+            )
+          );
+        };
+
+        // Haupt-Schneemann rechts (Desktop größer, sauber an Schneekontur verankert)
+        const primaryX = width * (isMobile ? 0.82 : 0.84);
+        const primaryGroundY = getSnowSurfaceY(primaryX, width, height, activeDate);
+        drawSnowman(gCtx, {
+          x: primaryX,
+          groundY: primaryGroundY + (isMobile ? 3 : 5),
+          scale: isMobile ? 0.78 : width >= 1200 ? 1.35 : 1.25,
+          scarfColor: '#1B7F79',
+          isChristmas: isChristmasEvent,
+          tilt: sampleSlopeTilt(primaryX),
+        });
+
+        // Zweiter, etwas kleinerer Schneemann links (nur bei ausreichend Breite)
+        if (width >= 960) {
+          const fireX = getBonfireAnchorX(width);
+          const secondaryX = bonfireActive
+            ? Math.min(width * 0.28, fireX + 165)
+            : width * 0.16;
+          const secondaryGroundY = getSnowSurfaceY(secondaryX, width, height, activeDate);
+          drawSnowman(gCtx, {
+            x: secondaryX,
+            groundY: secondaryGroundY + 4,
+            scale: 0.95,
+            scarfColor: isChristmasEvent ? '#166534' : '#26A69A',
+            isChristmas: isChristmasEvent,
+            tilt: sampleSlopeTilt(secondaryX),
+          });
+        }
       }
     };
 

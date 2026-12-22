@@ -5,6 +5,7 @@ import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import { playButtonSound } from './FriendsModal';
 import { supabase } from '../supabaseClient';
+import { isTestRoleUser } from '../utils/roleUtils';
 import {
   calculateGuildLevelAndXP,
   getGuildCosmetics,
@@ -19,6 +20,7 @@ interface WiegschaftenTabProps {
   username?: string;
   onRefreshProfile?: () => void;
   isTestUser?: boolean;
+  isAdmin?: boolean;
 }
 
 interface GuildMember {
@@ -88,7 +90,8 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
   userId,
   darkMode,
   username,
-  isTestUser = false
+  isTestUser = false,
+  isAdmin = false
 }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -266,23 +269,31 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
         if (memberUserIds.length > 0) {
           const { data: profiles } = await supabase
             .from('profiles')
-            .select('id, username, avatar_url, selected_title, xp, level, name_bg_color')
+            .select('id, username, avatar_url, selected_title, xp, level, name_bg_color, role')
             .in('id', memberUserIds);
 
           if (profiles && profiles.length > 0) {
             const profileMap = new Map(profiles.map(p => [p.id, p]));
-            json.members = json.members.map((m: any) => {
-              const p = profileMap.get(m.user_id);
-              return {
-                ...m,
-                username: p?.username || m.username || 'Spieler',
-                avatar_url: p?.avatar_url || m.avatar_url || '',
-                title: p?.selected_title || m.title || '',
-                xp: p?.xp ?? m.xp ?? 0,
-                level: p?.level ?? m.level ?? 1,
-                name_bg_color: p?.name_bg_color || m.name_bg_color
-              };
-            });
+            json.members = json.members
+              .filter((m: any) => {
+                const p = profileMap.get(m.user_id);
+                if (!isTestRoleUser(p)) return true;
+                return isAdmin || m.user_id === userId;
+              })
+              .map((m: any) => {
+                const p = profileMap.get(m.user_id);
+                const memberIsTest = isTestRoleUser(p);
+                return {
+                  ...m,
+                  username: p?.username || m.username || 'Spieler',
+                  avatar_url: p?.avatar_url || m.avatar_url || '',
+                  title: p?.selected_title || m.title || '',
+                  xp: p?.xp ?? m.xp ?? 0,
+                  level: p?.level ?? m.level ?? 1,
+                  name_bg_color: p?.name_bg_color || m.name_bg_color,
+                  ...(memberIsTest && (isAdmin || m.user_id === userId) ? { isTestUser: true } : {})
+                };
+              });
           }
         }
       }
@@ -294,10 +305,20 @@ export const WiegschaftenTab: React.FC<WiegschaftenTabProps> = ({
           setFreeStats(json.freePlayersStats || json.stats);
         } else {
           try {
-            const { data: allMembers } = await supabase.from('guild_members').select('user_id');
+            const [{ data: allMembers }, { data: allGames }, { data: allProfiles }] = await Promise.all([
+              supabase.from('guild_members').select('user_id'),
+              supabase.from('game_results').select('user_id, game_mode, avg, schnaepse, total'),
+              supabase.from('profiles').select('id, role')
+            ]);
+            const testUserIds = new Set(
+              (allProfiles || [])
+                .filter((p: any) => isTestRoleUser(p))
+                .map((p: any) => p.id)
+                .filter(Boolean)
+            );
             const guildMemberIds = new Set((allMembers || []).map((m: any) => m.user_id).filter(Boolean));
-            const { data: allGames } = await supabase.from('game_results').select('user_id, game_mode, avg, schnaepse, total');
             const freeGames = (allGames || []).filter((g: any) => {
+              if (g.user_id && testUserIds.has(g.user_id)) return false;
               if (g.user_id && guildMemberIds.has(g.user_id)) return false;
               const mode = (g.game_mode || '').toLowerCase();
               if (mode.includes('speed') || mode.includes('team') || mode.includes('0,3') || mode.includes('0.3') || mode.includes('330')) return false;

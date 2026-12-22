@@ -3,6 +3,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../supabaseClient';
 import { BRAND_COLOR, matchesGameMode, normalizeGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS } from '../constants';
 import AchievementBadge from './AchievementBadge';
+import MonthAchievementBadge from './MonthAchievementBadge';
+import { MONTHLY_STANDARD_ACHIEVEMENTS } from '../achievements/monthlyStandardWins';
 import { getUnlockedTitles, getAllCatalogTitles, PLAYER_TITLES, extractProfileStats } from '../constants/titlesConfig';
 import { isTestRoleUser } from '../utils/roleUtils';
 import PlayerTitleBadge from './PlayerTitleBadge';
@@ -28,15 +30,12 @@ import {
   hasUnlockedAnyRowTheme,
   hasUnlockedAnyNameBg,
   getUnlockedAvatarFrames,
-  getUnlockedColumnThemes,
-  getUnlockedRowThemes,
   getAvatarFrameOption,
-  getColumnThemeOption,
-  getRowThemeOption,
-  getAvatarFrameClass,
-  getColumnThemeClass,
-  getRowThemeClass
+  getAvatarFrameClass
 } from '../constants/cosmeticsConfig';
+import { SurfaceBgSelector } from './SurfaceBgSelector';
+import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
+import { buildSurfaceUnlockContextFromProgress, mapLegacySurfaceTheme, parseSurfaceDesign, resolveEffectiveSurfaceDesign } from '../utils/surfaceUnlockUtils';
 import { sanitizeSerializedFrame } from '../constants/frameStylesConfig';
 import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -314,7 +313,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         return;
       }
 
-      const result = await fetchFriendsAndRequests(currentUserId);
+      const result = await fetchFriendsAndRequests(currentUserId, { viewerIsAdmin: isAdmin });
       setLocalFriends(result.friends);
       setLocalPendingRequests(result.pendingRequests);
     } catch (err) {
@@ -322,7 +321,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     } finally {
       setFriendsLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   const reloadGuildInfo = useCallback(async () => {
     if (!effectiveUserId) {
@@ -377,7 +376,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         return;
       }
 
-      const res = await apiSendFriendRequest(currentUserId, searchQuery);
+      const res = await apiSendFriendRequest(currentUserId, searchQuery, { viewerIsAdmin: isAdmin });
       if (res.success) {
         setLocalSuccess(res.message || 'Anfrage gesendet!');
         setFriendSearchQuery('');
@@ -542,18 +541,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     const colTheme = supabaseUser?.user_metadata?.ingame_column_theme || (profileStats as any)?.ingame_column_theme;
     if (colTheme) {
-      setSelectedColumnTheme(colTheme);
+      setSelectedColumnTheme(mapLegacySurfaceTheme(colTheme, 'column').key);
     } else if (supabaseUser?.id) {
       const stored = localStorage.getItem(`bundeswiega_user_col_theme_${supabaseUser.id}`);
-      if (stored) setSelectedColumnTheme(stored);
+      if (stored) setSelectedColumnTheme(mapLegacySurfaceTheme(stored, 'column').key);
     }
 
     const rowTheme = supabaseUser?.user_metadata?.leaderboard_row_theme || (profileStats as any)?.leaderboard_row_theme;
     if (rowTheme) {
-      setSelectedRowTheme(rowTheme);
+      setSelectedRowTheme(mapLegacySurfaceTheme(rowTheme, 'tableRow').key);
     } else if (supabaseUser?.id) {
       const stored = localStorage.getItem(`bundeswiega_user_row_theme_${supabaseUser.id}`);
-      if (stored) setSelectedRowTheme(stored);
+      if (stored) setSelectedRowTheme(mapLegacySurfaceTheme(stored, 'tableRow').key);
     }
   }, [supabaseUser, showProfileModal, profileStats]);
 
@@ -876,8 +875,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         });
       } catch {}
 
-      const opt = getColumnThemeOption(newTheme);
-      setColumnThemeMessage(newTheme === 'none' ? '✅ Standard-Spalte ausgewählt.' : `✅ Spielspalten-Design "${opt.label}" aktiviert!`);
+      const parsedCol = parseSurfaceDesign(newTheme, 'column');
+      setColumnThemeMessage(!parsedCol.isActive ? '✅ Standard-Spalte ausgewählt.' : `✅ Spielspalten-Design „${parsedCol.label}“ aktiviert!`);
       if (refreshUserData) await refreshUserData();
     } catch (e: any) {
       console.error('Fehler beim Aktualisieren des Spalten-Designs:', e);
@@ -922,8 +921,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         });
       } catch {}
 
-      const opt = getRowThemeOption(newTheme);
-      setRowThemeMessage(newTheme === 'none' ? '✅ Standard-Ranglistenzeile ausgewählt.' : `✅ Ranglisten-Design "${opt.label}" aktiviert!`);
+      const parsedRow = parseSurfaceDesign(newTheme, 'tableRow');
+      setRowThemeMessage(!parsedRow.isActive ? '✅ Standard-Ranglistenzeile ausgewählt.' : `✅ Ranglisten-Design „${parsedRow.label}“ aktiviert!`);
       if (refreshUserData) await refreshUserData();
     } catch (e: any) {
       console.error('Fehler beim Aktualisieren des Ranglisten-Designs:', e);
@@ -1759,9 +1758,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     completedQuestIds.push('l4_orange_poker_face');
                   }
 
-                  const unlockedColumnThemes = getUnlockedColumnThemes(levelInfo.level, effectiveIsTestUser);
-                  const unlockedRowThemes = getUnlockedRowThemes(levelInfo.level, effectiveIsTestUser);
-
                   const showAvatarFrames = hasUnlockedAnyAvatarFrame(levelInfo.level, effectiveIsTestUser);
                   const showColumnThemes = hasUnlockedAnyColumnTheme(levelInfo.level, effectiveIsTestUser);
                   const showRowThemes = hasUnlockedAnyRowTheme(levelInfo.level, effectiveIsTestUser);
@@ -1940,98 +1936,34 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                         {/* Kategorie 4: Spielspalten-Design (ab Level 5 oder Test-Vollzugriff sichtbar) */}
                         {showColumnThemes && (
-                          <div className="space-y-2 p-3.5 rounded-xl border border-blue-500/30 bg-blue-500/5 animate-in fade-in">
-                            <div className="flex items-center justify-between flex-wrap gap-1">
-                              <label className="block text-xs font-black uppercase tracking-wider text-blue-500 dark:text-blue-400 flex items-center space-x-1.5">
-                                <i className="fas fa-columns"></i>
-                                <span>🏛️ Spielspalten-Design:</span>
-                              </label>
-                              <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-500 dark:text-blue-400 border border-blue-500/40">
-                                {effectiveIsTestUser && levelInfo.level < 5 ? '🧪 Test-Vollzugriff' : 'Ab Level 5 freigeschaltet'}
-                              </span>
-                            </div>
-
-                            <p className="text-[11px] opacity-70">
-                              Lass deine eigene Spalte in der Live-Spieltabelle hervorstechen:
-                            </p>
-
-                            <select
-                              value={selectedColumnTheme || 'none'}
-                              onChange={(e) => handleColumnThemeChange(e.target.value)}
-                              disabled={columnThemeLoading}
-                              className={`w-full p-3 rounded-xl border-2 font-bold text-sm cursor-pointer transition-all ${
-                                darkMode ? 'border-blue-500/40 bg-slate-900 text-white' : 'border-blue-300 bg-white text-black'
-                              }`}
-                            >
-                              {unlockedColumnThemes.map((opt) => (
-                                <option key={opt.id} value={opt.id}>
-                                  {opt.icon} {opt.label} {opt.requiredLevel > 0 ? `(Level ${opt.requiredLevel})` : ''}
-                                </option>
-                              ))}
-                            </select>
-
-                            {/* Info zum Spalten-Design */}
-                            {selectedColumnTheme && selectedColumnTheme !== 'none' && (
-                              <div className="text-[11px] text-blue-600 dark:text-blue-400 font-medium px-1 flex items-center space-x-1">
-                                <span>ℹ️</span>
-                                <span>{getColumnThemeOption(selectedColumnTheme).description}</span>
-                              </div>
-                            )}
-
-                            {columnThemeMessage && (
-                              <p className={`text-xs font-bold animate-in fade-in ${columnThemeMessage.startsWith('✅') ? 'text-emerald-500' : 'text-red-500'}`}>
-                                {columnThemeMessage}
-                              </p>
-                            )}
-                          </div>
+                          <SurfaceBgSelector
+                            target="column"
+                            currentValue={selectedColumnTheme}
+                            userLevel={levelInfo.level}
+                            questProgresses={questProgresses}
+                            isTestUser={effectiveIsTestUser}
+                            darkMode={darkMode}
+                            disabled={columnThemeLoading}
+                            onSave={handleColumnThemeChange}
+                            message={columnThemeMessage}
+                            playerName={currentName}
+                          />
                         )}
 
                         {/* Kategorie 5: Ranglisten-Design (ab Level 7 oder Test-Vollzugriff sichtbar) */}
                         {showRowThemes && (
-                          <div className="space-y-2 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 animate-in fade-in">
-                            <div className="flex items-center justify-between flex-wrap gap-1">
-                              <label className="block text-xs font-black uppercase tracking-wider text-emerald-500 dark:text-emerald-400 flex items-center space-x-1.5">
-                                <i className="fas fa-list-ol"></i>
-                                <span>📊 Ranglisten-Design:</span>
-                              </label>
-                              <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 border border-emerald-500/40">
-                                {effectiveIsTestUser && levelInfo.level < 7 ? '🧪 Test-Vollzugriff' : 'Ab Level 7 freigeschaltet'}
-                              </span>
-                            </div>
-
-                            <p className="text-[11px] opacity-70">
-                              Exklusiver Hintergrund & Kontur für deine Zeilen in Ranglisten & Rekorden:
-                            </p>
-
-                            <select
-                              value={selectedRowTheme || 'none'}
-                              onChange={(e) => handleRowThemeChange(e.target.value)}
-                              disabled={rowThemeLoading}
-                              className={`w-full p-3 rounded-xl border-2 font-bold text-sm cursor-pointer transition-all ${
-                                darkMode ? 'border-emerald-500/40 bg-slate-900 text-white' : 'border-emerald-300 bg-white text-black'
-                              }`}
-                            >
-                              {unlockedRowThemes.map((opt) => (
-                                <option key={opt.id} value={opt.id}>
-                                  {opt.icon} {opt.label} {opt.requiredLevel > 0 ? `(Level ${opt.requiredLevel})` : ''}
-                                </option>
-                              ))}
-                            </select>
-
-                            {/* Info zum Ranglisten-Design */}
-                            {selectedRowTheme && selectedRowTheme !== 'none' && (
-                              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium px-1 flex items-center space-x-1">
-                                <span>ℹ️</span>
-                                <span>{getRowThemeOption(selectedRowTheme).description}</span>
-                              </div>
-                            )}
-
-                            {rowThemeMessage && (
-                              <p className={`text-xs font-bold animate-in fade-in ${rowThemeMessage.startsWith('✅') ? 'text-emerald-500' : 'text-red-500'}`}>
-                                {rowThemeMessage}
-                              </p>
-                            )}
-                          </div>
+                          <SurfaceBgSelector
+                            target="tableRow"
+                            currentValue={selectedRowTheme}
+                            userLevel={levelInfo.level}
+                            questProgresses={questProgresses}
+                            isTestUser={effectiveIsTestUser}
+                            darkMode={darkMode}
+                            disabled={rowThemeLoading}
+                            onSave={handleRowThemeChange}
+                            message={rowThemeMessage}
+                            playerName={currentName}
+                          />
                         )}
 
                         {/* Live-Vorschau aller aktiven Designs */}
@@ -2070,34 +2002,65 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           </div>
 
                           {/* Vorschau Spielspalte (falls freigeschaltet) */}
-                          {showColumnThemes && (
-                            <div className="space-y-1">
-                              <span className="text-[10px] font-bold opacity-60">Vorschau Spieltabelle-Spalte:</span>
-                              <div className={`p-2 rounded-xl text-center max-w-[130px] border ${getColumnThemeClass(selectedColumnTheme)}`}>
-                                {selectedColumnTheme === 'diamond_crown' && (
-                                  <div className="text-xs -mb-1 animate-bounce select-none">👑</div>
-                                )}
-                                <div className="text-[10px] font-black opacity-70">RUNDE 1</div>
-                                <div className="font-black text-sm my-0.5">250g</div>
-                                <div className="text-[9px] text-emerald-500 font-bold">🎯 Ziel 250g</div>
+                          {showColumnThemes && (() => {
+                            const colUnlockCtx = buildSurfaceUnlockContextFromProgress(levelInfo.level, questProgresses, {
+                              isTestUser: effectiveIsTestUser,
+                              legacyEquippedId: selectedColumnTheme
+                            });
+                            const colEffective = resolveEffectiveSurfaceDesign('column', selectedColumnTheme, colUnlockCtx);
+                            return (
+                              <div className="space-y-1">
+                                <span className="text-[10px] font-bold opacity-60">Vorschau Spieltabelle-Spalte:</span>
+                                <div
+                                  className="relative overflow-hidden isolate p-2 rounded-xl text-center max-w-[130px] border border-gray-200 dark:border-slate-700"
+                                  style={getSurfaceContainerBorderStyle(colEffective.effectiveKey, 'column', darkMode)}
+                                >
+                                  <SurfaceBackgroundLayer
+                                    designKey={selectedColumnTheme}
+                                    surface="column"
+                                    darkMode={darkMode}
+                                    unlockContext={colUnlockCtx}
+                                  />
+                                  <div className="relative z-10">
+                                    <div className="text-[10px] font-black opacity-70">RUNDE 1</div>
+                                    <div className="font-black text-sm my-0.5">250g</div>
+                                    <div className="text-[9px] text-emerald-500 font-bold">🎯 Ziel 250g</div>
+                                  </div>
+                                </div>
                               </div>
-                            </div>
-                          )}
+                            );
+                          })()}
 
                           {/* Vorschau Ranglisten-Zeile (falls freigeschaltet) */}
-                          {showRowThemes && (
-                            <div className="space-y-1">
-                              <span className="text-[10px] font-bold opacity-60">Vorschau Ranglisten-Eintrag:</span>
-                              <div className={`p-2.5 rounded-xl flex items-center justify-between text-xs font-bold ${getRowThemeClass(selectedRowTheme)}`}>
-                                <div className="flex items-center space-x-2">
-                                  <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black">#1</span>
-                                  <PlayerAvatar url={currentAvatarUrl} avatar_frame={selectedAvatarFrame} name={currentName} showPodium={false} className="w-6 h-6 border" />
-                                  <span>{currentName}</span>
+                          {showRowThemes && (() => {
+                            const rowUnlockCtx = buildSurfaceUnlockContextFromProgress(levelInfo.level, questProgresses, {
+                              isTestUser: effectiveIsTestUser,
+                              legacyEquippedId: selectedRowTheme
+                            });
+                            const rowEffective = resolveEffectiveSurfaceDesign('tableRow', selectedRowTheme, rowUnlockCtx);
+                            return (
+                              <div className="space-y-1">
+                                <span className="text-[10px] font-bold opacity-60">Vorschau Ranglisten-Eintrag:</span>
+                                <div
+                                  className="relative overflow-hidden isolate p-2.5 rounded-xl flex items-center justify-between text-xs font-bold border border-gray-200 dark:border-slate-700"
+                                  style={getSurfaceContainerBorderStyle(rowEffective.effectiveKey, 'tableRow', darkMode)}
+                                >
+                                  <SurfaceBackgroundLayer
+                                    designKey={selectedRowTheme}
+                                    surface="tableRow"
+                                    darkMode={darkMode}
+                                    unlockContext={rowUnlockCtx}
+                                  />
+                                  <div className="relative z-10 flex items-center space-x-2">
+                                    <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black">#1</span>
+                                    <PlayerAvatar url={currentAvatarUrl} avatar_frame={selectedAvatarFrame} name={currentName} showPodium={false} className="w-6 h-6 border" />
+                                    <span>{currentName}</span>
+                                  </div>
+                                  <span className="relative z-10 font-mono text-emerald-500 font-black">1.250 XP</span>
                                 </div>
-                                <span className="font-mono text-emerald-500 font-black">1.250 XP</span>
                               </div>
-                            </div>
-                          )}
+                            );
+                          })()}
                         </div>
                       </div>
                       )}
@@ -2624,6 +2587,47 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 </div>
 
+                {/* Monats-Siege (12x Common, Standardspiel) */}
+                {(() => {
+                  const unlockedMonthlyIds = new Set<string>(
+                    groupedBadges.map((b) => String(b.key || '').trim())
+                  );
+                  const unlockedCount = MONTHLY_STANDARD_ACHIEVEMENTS.filter((m) =>
+                    unlockedMonthlyIds.has(m.id)
+                  ).length;
+                  return (
+                    <div className={`p-3 rounded-xl border space-y-2.5 ${darkMode ? 'bg-slate-800/70 border-slate-700/80' : 'bg-gray-50 border-gray-200'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5 text-[#26A69A]">
+                          <i className="fas fa-calendar-check"></i>
+                          <span>Monatssiege (Standardspiel)</span>
+                        </h4>
+                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-[#1B7F79]/20 text-[#26A69A] border border-[#26A69A]/35">
+                          {unlockedCount} / 12
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-6 sm:grid-cols-12 gap-2 place-items-center">
+                        {MONTHLY_STANDARD_ACHIEVEMENTS.map((m) => {
+                          const isUnlocked = unlockedMonthlyIds.has(m.id);
+                          return (
+                            <div
+                              key={m.id}
+                              className="flex flex-col items-center gap-0.5"
+                              title={isUnlocked ? `${m.title} — freigeschaltet` : `${m.title}: ${m.description}`}
+                            >
+                              <MonthAchievementBadge
+                                month={m.month}
+                                unlocked={isUnlocked}
+                                className="w-10 h-10"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Anzeige aller errungenen Achievements mit Häufigkeit & Datum */}
                 <div className="space-y-3 pt-2">
                   <h4 className="font-black text-sm uppercase flex items-center gap-2 text-purple-400">
@@ -2687,6 +2691,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 darkMode={darkMode}
                 username={profileUsername || supabaseUser?.user_metadata?.username}
                 onRefreshProfile={refreshUserData}
+                isAdmin={isAdmin}
                 isTestUser={!(isGuest || !supabaseUser?.id) && Boolean(isTestUser || isTestRoleUser(supabaseUser) || isTestRoleUser(profileStats))}
               />
             )}
@@ -2737,7 +2742,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <div className="space-y-2">
                       {pendingRequests.map(req => (
                         <div key={req.id} className={`p-3 rounded-xl border flex items-center justify-between ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-gray-50 border-gray-200'}`}>
-                          <span className="font-bold text-sm">{req.requesterName}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-sm">{req.requesterName}</span>
+                            {isAdmin && req.isTestUser && (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40 text-[9px] font-black tracking-wider">
+                                [TEST]
+                              </span>
+                            )}
+                          </div>
                           <div className="flex gap-2">
                             <button
                               onClick={() => onAcceptFriendRequest(req.id)}
@@ -2801,6 +2813,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             >
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-bold text-sm hover:underline">{f.name}</span>
+                                {isAdmin && f.isTestUser && (
+                                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-400/40 text-[9px] font-black tracking-wider">
+                                    [TEST]
+                                  </span>
+                                )}
                                 <PlayerLevelBadge level={f.level || 1} size="sm" />
                                 {f.title && <PlayerTitleBadge title={f.title} size="sm" />}
                               </div>

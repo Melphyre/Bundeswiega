@@ -45,6 +45,11 @@ import PlayerBadges from './src/components/PlayerBadges';
 import ExpandableDates from './src/components/ExpandableDates';
 import VerticalText from './src/components/VerticalText';
 import AchievementBadge from './src/components/AchievementBadge';
+import MonthAchievementBadge from './src/components/MonthAchievementBadge';
+import {
+  MONTHLY_STANDARD_ACHIEVEMENTS,
+  isMonthlyStandardWinAchievementId,
+} from './src/achievements/monthlyStandardWins';
 import { PlayerUserIcon, ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './src/components/MetricIcons';
 import GameTable from './src/components/GameTable';
 import { useScale, ScaleTarget } from './src/scale/useScale';
@@ -57,6 +62,7 @@ import AdminAchievementsModal from './src/components/AdminAchievementsModal';
 import ProfileModal from './src/components/ProfileModal';
 import PlayerDetailsModal from './src/components/PlayerDetailsModal';
 import FriendsModal from './src/components/FriendsModal';
+import NameAutocompleteInput, { NameSuggestionItem } from './src/components/NameAutocompleteInput';
 import AuthModal from './src/components/AuthModal';
 import PlayerTitleBadge from './src/components/PlayerTitleBadge';
 import PlayerLevelBadge from './src/components/PlayerLevelBadge';
@@ -92,7 +98,8 @@ import {
   recordTop3OutcomeClient,
   getBerlinTimeParts
 } from './src/utils/questEvaluator';
-import { getColumnThemeClass, getRowThemeClass, getAvatarFrameClass } from './src/constants/cosmeticsConfig';
+import { getAvatarFrameClass } from './src/constants/cosmeticsConfig';
+import { mapLegacySurfaceTheme } from './src/utils/surfaceUnlockUtils';
 import { sanitizeSerializedFrame } from './src/constants/frameStylesConfig';
 import { GuildsLeaderboardView } from './src/components/GuildsLeaderboardView';
 import {
@@ -134,7 +141,8 @@ import {
   ActiveQuest,
   ActiveEffect,
   WorldOfWiegenPool,
-  EffectDefinition
+  EffectDefinition,
+  WorldOfWiegenDebugOverrides
 } from './src/types/worldOfWiegen';
 import {
   selectEligibleQuest,
@@ -268,7 +276,7 @@ const App: React.FC = () => {
     const uid = supabaseUser?.id;
     if (!uid) return;
     const todayBerlin = getBerlinTimeParts(Date.now()).dateKey;
-    const pingKey = `bundeswiega_last_login_ping_${uid}`;
+    const pingKey = `bundeswiega_last_login_ping_v2_${uid}`;
     try {
       if (localStorage.getItem(pingKey) === todayBerlin) return;
     } catch {}
@@ -790,31 +798,61 @@ const App: React.FC = () => {
 
   // Spielspalten-Design-Lookup für Spieleranzeigen im gesamten System
   const getPlayerColumnTheme = (playerNameOrId?: string, playerObj?: Player): string | undefined => {
-    if ((playerObj as any)?.ingame_column_theme && (playerObj as any).ingame_column_theme !== 'none') return (playerObj as any).ingame_column_theme;
-    if (!playerNameOrId) return undefined;
-    const target = playerNameOrId.trim().toLowerCase();
-
-    // 0. Direkter Match in players-Liste
-    const foundInPlayers = players.find(p => p.id === playerNameOrId || p.name?.trim().toLowerCase() === target);
-    if ((foundInPlayers as any)?.ingame_column_theme && (foundInPlayers as any).ingame_column_theme !== 'none') return (foundInPlayers as any).ingame_column_theme;
-
-    // 1. Eingeloggter Benutzer
-    const currentName = (supabaseUser?.user_metadata?.username || '').trim().toLowerCase();
+    const rawTarget = playerNameOrId || playerObj?.userId || playerObj?.id || playerObj?.name;
+    const target = rawTarget ? rawTarget.trim().toLowerCase() : '';
     const currentId = supabaseUser?.id;
-    if ((currentName && currentName === target) || (currentId && currentId === playerNameOrId)) {
-      const colTheme = userColumnTheme || supabaseUser?.user_metadata?.ingame_column_theme;
-      if (colTheme && colTheme !== 'none') return colTheme;
+    const currentNames = new Set(
+      [
+        supabaseUser?.user_metadata?.username,
+        profileUsername,
+      ]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map(v => v.trim().toLowerCase())
+    );
+
+    // 1. Eingeloggter Benutzer hat immer Vorrang (verhindert veralteten playerObj-Cache nach Design-Wechsel)
+    const objMatchesSelf = Boolean(
+      currentId && (playerObj?.userId === currentId || playerObj?.id === currentId)
+    );
+    const keyMatchesSelf = Boolean(
+      (currentId && playerNameOrId === currentId) ||
+        (target && currentNames.has(target)) ||
+        (playerObj?.name && currentNames.has(playerObj.name.trim().toLowerCase()))
+    );
+    if (objMatchesSelf || keyMatchesSelf) {
+      const liveSelfTheme =
+        userColumnTheme && userColumnTheme !== 'none' && userColumnTheme !== 'none:none'
+          ? userColumnTheme
+          : supabaseUser?.user_metadata?.ingame_column_theme;
+      if (liveSelfTheme && liveSelfTheme !== 'none' && liveSelfTheme !== 'none:none') {
+        return mapLegacySurfaceTheme(liveSelfTheme, 'column').key;
+      }
+      if (userColumnTheme === 'none' || userColumnTheme === 'none:none') {
+        return undefined;
+      }
     }
 
-    // 2. Verknüpfte Spieler-Accounts per Player-ID oder Name
-    const directLinked = (playerAccountLinks as any)[playerNameOrId];
+    // 2. Direkter Match in aktuellem playerObj (z. B. aus active_games für Zuschauer)
+    if ((playerObj as any)?.ingame_column_theme && (playerObj as any).ingame_column_theme !== 'none' && (playerObj as any).ingame_column_theme !== 'none:none') {
+      return mapLegacySurfaceTheme((playerObj as any).ingame_column_theme, 'column').key;
+    }
+    if (!target) return undefined;
+
+    // 3. Direkter Match in players-Liste
+    const foundInPlayers = players.find(p => p.id === playerNameOrId || p.userId === playerNameOrId || p.name?.trim().toLowerCase() === target);
+    if ((foundInPlayers as any)?.ingame_column_theme && (foundInPlayers as any).ingame_column_theme !== 'none' && (foundInPlayers as any).ingame_column_theme !== 'none:none') {
+      return mapLegacySurfaceTheme((foundInPlayers as any).ingame_column_theme, 'column').key;
+    }
+
+    // 4. Verknüpfte Spieler-Accounts per Player-ID oder Name
+    const directLinked = playerNameOrId ? (playerAccountLinks as any)[playerNameOrId] : undefined;
     if (directLinked) {
-      if (directLinked.ingame_column_theme && directLinked.ingame_column_theme !== 'none') return directLinked.ingame_column_theme;
+      if (directLinked.ingame_column_theme && directLinked.ingame_column_theme !== 'none') return mapLegacySurfaceTheme(directLinked.ingame_column_theme, 'column').key;
       const match = clerkUsers.find(u => u.id === directLinked.userId);
-      if ((match as any)?.ingame_column_theme && (match as any).ingame_column_theme !== 'none') return (match as any).ingame_column_theme;
+      if ((match as any)?.ingame_column_theme && (match as any).ingame_column_theme !== 'none') return mapLegacySurfaceTheme((match as any).ingame_column_theme, 'column').key;
       try {
         const stored = localStorage.getItem(`bundeswiega_user_col_theme_${directLinked.userId}`);
-        if (stored && stored !== 'none') return stored;
+        if (stored && stored !== 'none') return mapLegacySurfaceTheme(stored, 'column').key;
       } catch {}
     }
 
@@ -822,25 +860,27 @@ const App: React.FC = () => {
       l => l.userName?.trim().toLowerCase() === target || l.userId === playerNameOrId
     );
     if (linked) {
-      if (linked.ingame_column_theme && linked.ingame_column_theme !== 'none') return linked.ingame_column_theme;
+      if (linked.ingame_column_theme && linked.ingame_column_theme !== 'none') return mapLegacySurfaceTheme(linked.ingame_column_theme, 'column').key;
       const match = clerkUsers.find(u => u.id === linked.userId);
-      if ((match as any)?.ingame_column_theme && (match as any).ingame_column_theme !== 'none') return (match as any).ingame_column_theme;
+      if ((match as any)?.ingame_column_theme && (match as any).ingame_column_theme !== 'none') return mapLegacySurfaceTheme((match as any).ingame_column_theme, 'column').key;
       try {
         const stored = localStorage.getItem(`bundeswiega_user_col_theme_${linked.userId}`);
-        if (stored && stored !== 'none') return stored;
+        if (stored && stored !== 'none') return mapLegacySurfaceTheme(stored, 'column').key;
       } catch {}
     }
 
-    // 3. Benutzer-Liste aus Supabase/Backend
+    // 5. Benutzer-Liste aus Supabase/Backend
     const matchUser = clerkUsers.find(
       u => u.id === playerNameOrId || u.name?.trim().toLowerCase() === target || (u as any).username?.trim().toLowerCase() === target
     );
-    if ((matchUser as any)?.ingame_column_theme && (matchUser as any).ingame_column_theme !== 'none') return (matchUser as any).ingame_column_theme;
+    if ((matchUser as any)?.ingame_column_theme && (matchUser as any).ingame_column_theme !== 'none') {
+      return mapLegacySurfaceTheme((matchUser as any).ingame_column_theme, 'column').key;
+    }
 
-    // 4. LocalStorage Fallback
+    // 6. LocalStorage Fallback
     try {
-      const stored = localStorage.getItem(`bundeswiega_user_col_theme_${playerNameOrId}`) || localStorage.getItem(`bundeswiega_user_col_theme_${target}`);
-      if (stored && stored !== 'none') return stored;
+      const stored = (playerNameOrId && localStorage.getItem(`bundeswiega_user_col_theme_${playerNameOrId}`)) || localStorage.getItem(`bundeswiega_user_col_theme_${target}`);
+      if (stored && stored !== 'none') return mapLegacySurfaceTheme(stored, 'column').key;
     } catch {}
 
     return undefined;
@@ -848,31 +888,59 @@ const App: React.FC = () => {
 
   // Ranglisten-Zeilendesign-Lookup für Spieleranzeigen im gesamten System
   const getPlayerRowTheme = (playerNameOrId?: string, playerObj?: Player): string | undefined => {
-    if ((playerObj as any)?.leaderboard_row_theme && (playerObj as any).leaderboard_row_theme !== 'none') return (playerObj as any).leaderboard_row_theme;
-    if (!playerNameOrId) return undefined;
-    const target = playerNameOrId.trim().toLowerCase();
+    const rawTarget = playerNameOrId || playerObj?.userId || playerObj?.id || playerObj?.name;
+    const target = rawTarget ? rawTarget.trim().toLowerCase() : '';
+    const currentId = supabaseUser?.id;
+    const currentNames = new Set(
+      [
+        supabaseUser?.user_metadata?.username,
+        profileUsername,
+      ]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map(v => v.trim().toLowerCase())
+    );
+
+    const objMatchesSelf = Boolean(
+      currentId && (playerObj?.userId === currentId || playerObj?.id === currentId)
+    );
+    const keyMatchesSelf = Boolean(
+      (currentId && playerNameOrId === currentId) ||
+        (target && currentNames.has(target)) ||
+        (playerObj?.name && currentNames.has(playerObj.name.trim().toLowerCase()))
+    );
+    if (objMatchesSelf || keyMatchesSelf) {
+      const liveSelfTheme =
+        userRowTheme && userRowTheme !== 'none' && userRowTheme !== 'none:none'
+          ? userRowTheme
+          : supabaseUser?.user_metadata?.leaderboard_row_theme;
+      if (liveSelfTheme && liveSelfTheme !== 'none' && liveSelfTheme !== 'none:none') {
+        return mapLegacySurfaceTheme(liveSelfTheme, 'tableRow').key;
+      }
+      if (userRowTheme === 'none' || userRowTheme === 'none:none') {
+        return undefined;
+      }
+    }
+
+    if ((playerObj as any)?.leaderboard_row_theme && (playerObj as any).leaderboard_row_theme !== 'none' && (playerObj as any).leaderboard_row_theme !== 'none:none') {
+      return mapLegacySurfaceTheme((playerObj as any).leaderboard_row_theme, 'tableRow').key;
+    }
+    if (!target) return undefined;
 
     // 0. Direkter Match in players-Liste
-    const foundInPlayers = players.find(p => p.id === playerNameOrId || p.name?.trim().toLowerCase() === target);
-    if ((foundInPlayers as any)?.leaderboard_row_theme && (foundInPlayers as any).leaderboard_row_theme !== 'none') return (foundInPlayers as any).leaderboard_row_theme;
-
-    // 1. Eingeloggter Benutzer
-    const currentName = (supabaseUser?.user_metadata?.username || '').trim().toLowerCase();
-    const currentId = supabaseUser?.id;
-    if ((currentName && currentName === target) || (currentId && currentId === playerNameOrId)) {
-      const rowTheme = userRowTheme || supabaseUser?.user_metadata?.leaderboard_row_theme;
-      if (rowTheme && rowTheme !== 'none') return rowTheme;
+    const foundInPlayers = players.find(p => p.id === playerNameOrId || p.userId === playerNameOrId || p.name?.trim().toLowerCase() === target);
+    if ((foundInPlayers as any)?.leaderboard_row_theme && (foundInPlayers as any).leaderboard_row_theme !== 'none' && (foundInPlayers as any).leaderboard_row_theme !== 'none:none') {
+      return mapLegacySurfaceTheme((foundInPlayers as any).leaderboard_row_theme, 'tableRow').key;
     }
 
     // 2. Verknüpfte Spieler-Accounts per Player-ID oder Name
-    const directLinked = (playerAccountLinks as any)[playerNameOrId];
+    const directLinked = playerNameOrId ? (playerAccountLinks as any)[playerNameOrId] : undefined;
     if (directLinked) {
-      if (directLinked.leaderboard_row_theme && directLinked.leaderboard_row_theme !== 'none') return directLinked.leaderboard_row_theme;
+      if (directLinked.leaderboard_row_theme && directLinked.leaderboard_row_theme !== 'none') return mapLegacySurfaceTheme(directLinked.leaderboard_row_theme, 'tableRow').key;
       const match = clerkUsers.find(u => u.id === directLinked.userId);
-      if ((match as any)?.leaderboard_row_theme && (match as any).leaderboard_row_theme !== 'none') return (match as any).leaderboard_row_theme;
+      if ((match as any)?.leaderboard_row_theme && (match as any).leaderboard_row_theme !== 'none') return mapLegacySurfaceTheme((match as any).leaderboard_row_theme, 'tableRow').key;
       try {
         const stored = localStorage.getItem(`bundeswiega_user_row_theme_${directLinked.userId}`);
-        if (stored && stored !== 'none') return stored;
+        if (stored && stored !== 'none') return mapLegacySurfaceTheme(stored, 'tableRow').key;
       } catch {}
     }
 
@@ -880,12 +948,12 @@ const App: React.FC = () => {
       l => l.userName?.trim().toLowerCase() === target || l.userId === playerNameOrId
     );
     if (linked) {
-      if (linked.leaderboard_row_theme && linked.leaderboard_row_theme !== 'none') return linked.leaderboard_row_theme;
+      if (linked.leaderboard_row_theme && linked.leaderboard_row_theme !== 'none') return mapLegacySurfaceTheme(linked.leaderboard_row_theme, 'tableRow').key;
       const match = clerkUsers.find(u => u.id === linked.userId);
-      if ((match as any)?.leaderboard_row_theme && (match as any).leaderboard_row_theme !== 'none') return (match as any).leaderboard_row_theme;
+      if ((match as any)?.leaderboard_row_theme && (match as any).leaderboard_row_theme !== 'none') return mapLegacySurfaceTheme((match as any).leaderboard_row_theme, 'tableRow').key;
       try {
         const stored = localStorage.getItem(`bundeswiega_user_row_theme_${linked.userId}`);
-        if (stored && stored !== 'none') return stored;
+        if (stored && stored !== 'none') return mapLegacySurfaceTheme(stored, 'tableRow').key;
       } catch {}
     }
 
@@ -893,12 +961,14 @@ const App: React.FC = () => {
     const matchUser = clerkUsers.find(
       u => u.id === playerNameOrId || u.name?.trim().toLowerCase() === target || (u as any).username?.trim().toLowerCase() === target
     );
-    if ((matchUser as any)?.leaderboard_row_theme && (matchUser as any).leaderboard_row_theme !== 'none') return (matchUser as any).leaderboard_row_theme;
+    if ((matchUser as any)?.leaderboard_row_theme && (matchUser as any).leaderboard_row_theme !== 'none') {
+      return mapLegacySurfaceTheme((matchUser as any).leaderboard_row_theme, 'tableRow').key;
+    }
 
     // 4. LocalStorage Fallback
     try {
-      const stored = localStorage.getItem(`bundeswiega_user_row_theme_${playerNameOrId}`) || localStorage.getItem(`bundeswiega_user_row_theme_${target}`);
-      if (stored && stored !== 'none') return stored;
+      const stored = (playerNameOrId && localStorage.getItem(`bundeswiega_user_row_theme_${playerNameOrId}`)) || localStorage.getItem(`bundeswiega_user_row_theme_${target}`);
+      if (stored && stored !== 'none') return mapLegacySurfaceTheme(stored, 'tableRow').key;
     } catch {}
 
     return undefined;
@@ -1308,9 +1378,9 @@ const App: React.FC = () => {
         );
         setUserAvatarFrame(activeFrame);
         const activeColTheme = prof.ingame_column_theme || supabaseUser?.user_metadata?.ingame_column_theme || localStorage.getItem(`bundeswiega_user_col_theme_${currentUserId}`) || 'none';
-        setUserColumnTheme(activeColTheme);
+        setUserColumnTheme(mapLegacySurfaceTheme(activeColTheme, 'column').key);
         const activeRowTheme = prof.leaderboard_row_theme || supabaseUser?.user_metadata?.leaderboard_row_theme || localStorage.getItem(`bundeswiega_user_row_theme_${currentUserId}`) || 'none';
-        setUserRowTheme(activeRowTheme);
+        setUserRowTheme(mapLegacySurfaceTheme(activeRowTheme, 'tableRow').key);
         const xp = Number(prof.xp) || 0;
         const calculatedLvl = calculateLevelFromXp(xp).level;
         const lvl = Math.max(Number(prof.level) || 1, calculatedLvl);
@@ -1680,7 +1750,7 @@ const App: React.FC = () => {
 
     try {
       const { friends: loadedFriends, pendingRequests: loadedPending } =
-        await fetchFriendsAndRequests(currentUserId);
+        await fetchFriendsAndRequests(currentUserId, { viewerIsAdmin: isAdmin });
       setFriends(loadedFriends);
       setPendingRequests(loadedPending);
     } catch (err) {
@@ -1757,7 +1827,7 @@ const App: React.FC = () => {
         return;
       }
 
-      const res = await apiSendFriendRequest(currentUserId, query);
+      const res = await apiSendFriendRequest(currentUserId, query, { viewerIsAdmin: isAdmin });
       if (res.success) {
         setFriendRequestSuccess(res.message || 'Anfrage gesendet!');
         setFriendSearchQuery('');
@@ -2352,11 +2422,11 @@ const App: React.FC = () => {
   useEffect(() => {
     cleanupFinishedActiveGames();
     if (isSignedIn && supabaseUser?.id && gameState === GameState.START) {
-      fetchFriendsActiveGames(supabaseUser.id)
+      fetchFriendsActiveGames(supabaseUser.id, { viewerIsAdmin: isAdmin })
         .then(games => setActiveFriendsGamesCount(games.length))
         .catch(() => {});
     }
-  }, [isSignedIn, supabaseUser?.id, gameState]);
+  }, [isSignedIn, supabaseUser?.id, gameState, isAdmin]);
 
   // Spielabbruch beim Verlassen/Schließen der App (aktiviert den 30-Minuten Löschtimer für das Spiel)
   useEffect(() => {
@@ -2447,6 +2517,16 @@ const App: React.FC = () => {
   const [showWorldOfWiegenInfo, setShowWorldOfWiegenInfo] = useState(false);
   const [showWorldOfWiegenQuestlog, setShowWorldOfWiegenQuestlog] = useState(false);
   const [showAdminWorldOfWiegen, setShowAdminWorldOfWiegen] = useState(false);
+  const canUseWowOverrides = isTestUser || isAdmin;
+  const [wowDebugOverrides, setWowDebugOverrides] = useState<WorldOfWiegenDebugOverrides>({
+    forcedQuestId: null,
+    forcedEffectCode: null
+  });
+  useEffect(() => {
+    if (!canUseWowOverrides && (wowDebugOverrides.forcedQuestId || wowDebugOverrides.forcedEffectCode)) {
+      setWowDebugOverrides({ forcedQuestId: null, forcedEffectCode: null });
+    }
+  }, [canUseWowOverrides, wowDebugOverrides.forcedQuestId, wowDebugOverrides.forcedEffectCode]);
   const [activeQuests, setActiveQuests] = useState<ActiveQuest[]>([]);
   const [questHistory, setQuestHistory] = useState<ActiveQuest[]>([]);
   const [activeEffects, setActiveEffects] = useState<ActiveEffect[]>([]);
@@ -2473,7 +2553,8 @@ const App: React.FC = () => {
       playerRanks,
       playerAverages,
       chosenPool,
-      existingQuestIds
+      existingQuestIds,
+      canUseWowOverrides ? wowDebugOverrides.forcedQuestId : null
     );
 
     if (selection) {
@@ -3056,7 +3137,7 @@ const App: React.FC = () => {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, username, email, avatar_url, title, level, xp, name_bg_color, name_glow, avatar_frame, ingame_column_theme, leaderboard_row_theme')
+          .select('id, username, email, role, avatar_url, title, level, xp, name_bg_color, name_glow, avatar_frame, ingame_column_theme, leaderboard_row_theme')
           .order('username', { ascending: true });
         if (!error && data && data.length > 0) {
           setClerkUsers(data.map((p: any) => ({
@@ -3434,6 +3515,59 @@ const App: React.FC = () => {
     setShowJoinTableModal(true);
   };
 
+  const [extraSavedTeamNames, setExtraSavedTeamNames] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (gameState !== GameState.TEAM_NAMES || !isSupabaseConfigured()) return;
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from('game_results')
+          .select('team_name, user_id')
+          .not('team_name', 'is', null)
+          .limit(1000);
+        if (!active || !Array.isArray(data)) return;
+        const testUserIds = new Set(
+          clerkUsers.filter(u => isTestRoleUser(u)).map(u => u.id)
+        );
+        const names = new Set<string>();
+        data.forEach((row: any) => {
+          if (!isAdmin && row?.user_id && testUserIds.has(row.user_id)) return;
+          const clean = String(row?.team_name || '').trim();
+          if (clean) names.add(clean);
+        });
+        setExtraSavedTeamNames(Array.from(names));
+      } catch {
+        // Fallback auf bereits geladene allDbGameResults
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [gameState, clerkUsers, isAdmin]);
+
+  const savedTeamNameSuggestions = useMemo<NameSuggestionItem[]>(() => {
+    const seen = new Map<string, string>();
+    const addTeam = (raw?: string | null) => {
+      const clean = String(raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) seen.set(key, clean);
+    };
+
+    allDbGameResults.forEach((row: any) => addTeam(row?.team_name));
+    extraSavedTeamNames.forEach(addTeam);
+
+    return Array.from(seen.entries())
+      .map(([key, name]) => ({
+        id: `team_${key}`,
+        name,
+        kind: 'team' as const
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
+  }, [allDbGameResults, extraSavedTeamNames]);
+
   const getAvailableAccountsForDropdown = (currentAssignedId?: string) => {
     const usedIds = [
       ...(Object.values(playerAccountLinks) as Array<{ userId: string }>).map(l => l.userId),
@@ -3442,7 +3576,7 @@ const App: React.FC = () => {
     const friendUserIds = new Set(friends.map(f => f.id));
 
     return clerkUsers
-      .filter(u => !usedIds.includes(u.id) || u.id === currentAssignedId)
+      .filter(u => (!usedIds.includes(u.id) || u.id === currentAssignedId) && (isAdmin || !isTestRoleUser(u)))
       .sort((a, b) => {
         const aIsFriend = friendUserIds.has(a.id);
         const bIsFriend = friendUserIds.has(b.id);
@@ -3452,6 +3586,22 @@ const App: React.FC = () => {
         // Alphabetisch sortiert
         return (a.name || '').localeCompare(b.name || '', 'de', { sensitivity: 'base' });
       });
+  };
+
+  const getUserNameSuggestions = (currentAssignedId?: string, includeUsed = false): NameSuggestionItem[] => {
+    const friendUserIds = new Set(friends.map(f => f.id));
+    const source = includeUsed
+      ? clerkUsers.filter(u => isAdmin || !isTestRoleUser(u))
+      : getAvailableAccountsForDropdown(currentAssignedId);
+    return source.map(u => ({
+      id: u.id,
+      name: (u.name || u.username || '').trim(),
+      avatarUrl: u.imageUrl || (u as any).avatar_url || null,
+      level: u.level,
+      isFriend: friendUserIds.has(u.id),
+      isTestUser: isAdmin && isTestRoleUser(u),
+      kind: 'user' as const
+    })).filter(item => item.name.length > 0);
   };
 
   const findRegisteredUserByName = (rawName?: string | null) => {
@@ -5581,6 +5731,27 @@ const App: React.FC = () => {
           })();
       setRoundHistory(nextRoundHistory);
 
+      const achModeRound = (selectedTournamentName && activeTournamentTableId)
+        ? 'tournament'
+        : (teams.length > 0 ? 'team' : 'standard');
+      const existingMonthlyByPlayerRound: Record<string, ReadonlySet<string>> = {};
+      updatedPlayers.forEach(p => {
+        const uid = resolvePlayerTargetUserId(p, updatedPlayers);
+        const pLower = String(p.name || '').trim().toLowerCase();
+        const unlockedSet = new Set<string>();
+        (allDbAchievements || []).forEach((dbAch: any) => {
+          const aid = String(dbAch?.achievement_id || dbAch?.id || '').trim();
+          if (!isMonthlyStandardWinAchievementId(aid)) return;
+          if (uid && dbAch?.user_id === uid) {
+            unlockedSet.add(aid);
+          } else if (!dbAch?.user_id && String(dbAch?.player_name || '').trim().toLowerCase() === pLower) {
+            unlockedSet.add(aid);
+          }
+        });
+        existingMonthlyByPlayerRound[p.id] = unlockedSet;
+        if (pLower) existingMonthlyByPlayerRound[pLower] = unlockedSet;
+      });
+
       const newAch = checkAchievements(
         updatedPlayers,
         updatedRounds,
@@ -5589,7 +5760,9 @@ const App: React.FC = () => {
         earnedAchievements,
         nextRoundHistory,
         gameBaseTimestampRef.current,
-        tournamentMode
+        tournamentMode,
+        achModeRound,
+        existingMonthlyByPlayerRound
       );
       if (newAch && newAch.length > 0) {
         setNewlyEarnedAchievements(newAch);
@@ -5765,7 +5938,8 @@ const App: React.FC = () => {
             updatedPlayers,
             q.pool || 'kreiswiega',
             currentRoundIdx + 1,
-            activeEffects
+            activeEffects,
+            canUseWowOverrides ? wowDebugOverrides.forcedEffectCode : null
           );
 
           updatedQ.rewardEffectId = reward.effect.code;
@@ -5894,6 +6068,27 @@ const App: React.FC = () => {
         finishActiveGame(activeGameIdRef.current);
       }
       if (teams.length === 0 && gameState !== GameState.SPEED_RESULT && gameState !== GameState.SPEED_GAMEPLAY) {
+        const achModeFinal = (selectedTournamentName && activeTournamentTableId)
+          ? 'tournament'
+          : (teams.length > 0 ? 'team' : 'standard');
+        const existingMonthlyByPlayerFinal: Record<string, ReadonlySet<string>> = {};
+        players.forEach(p => {
+          const uid = resolvePlayerTargetUserId(p, players);
+          const pLower = String(p.name || '').trim().toLowerCase();
+          const unlockedSet = new Set<string>();
+          (allDbAchievements || []).forEach((dbAch: any) => {
+            const aid = String(dbAch?.achievement_id || dbAch?.id || '').trim();
+            if (!isMonthlyStandardWinAchievementId(aid)) return;
+            if (uid && dbAch?.user_id === uid) {
+              unlockedSet.add(aid);
+            } else if (!dbAch?.user_id && String(dbAch?.player_name || '').trim().toLowerCase() === pLower) {
+              unlockedSet.add(aid);
+            }
+          });
+          existingMonthlyByPlayerFinal[p.id] = unlockedSet;
+          if (pLower) existingMonthlyByPlayerFinal[pLower] = unlockedSet;
+        });
+
         const finalAch = checkAchievements(
           players,
           rounds,
@@ -5902,7 +6097,9 @@ const App: React.FC = () => {
           earnedAchievements,
           roundHistory,
           gameBaseTimestampRef.current,
-          tournamentMode
+          tournamentMode,
+          achModeFinal,
+          existingMonthlyByPlayerFinal
         );
         if (finalAch && finalAch.length > 0) {
           setNewlyEarnedAchievements(finalAch);
@@ -7260,11 +7457,15 @@ const App: React.FC = () => {
             if (p && p.id) profileMap[p.id] = p;
           });
 
-          // Aufbereitete game_results für die Achievement-Spielzuordnung speichern
+          // Aufbereitete game_results für die Achievement-Spielzuordnung speichern (ohne Test-Accounts)
           const resolvedDbGames = safeResults
             .filter(r => {
               if (!r) return false;
-              if (r.user_id && profileMap[r.user_id]?.show_records === false) return false;
+              if (r.user_id) {
+                const profile = profileMap[r.user_id];
+                if (isTestRoleUser(profile)) return false;
+                if (profile?.show_records === false) return false;
+              }
               return true;
             })
             .map(r => {
@@ -7277,7 +7478,7 @@ const App: React.FC = () => {
             });
           setAllDbGameResults(resolvedDbGames);
 
-          // Direkte Achievements-Liste mit aktuellem Profilnamen für den Achievements-Tab aufbereiten
+          // Direkte Achievements-Liste mit aktuellem Profilnamen für den Achievements-Tab aufbereiten (ohne Test-Accounts)
           const seenAchIds = new Set<string>();
           const resolvedDbAchs = safeAchs
             .filter(a => {
@@ -7287,7 +7488,11 @@ const App: React.FC = () => {
                 if (seenAchIds.has(aidStr)) return false;
                 seenAchIds.add(aidStr);
               }
-              if (a.user_id && profileMap[a.user_id]?.show_records === false) return false;
+              if (a.user_id) {
+                const profile = profileMap[a.user_id];
+                if (isTestRoleUser(profile)) return false;
+                if (profile?.show_records === false) return false;
+              }
               return true;
             })
             .map(a => {
@@ -7308,6 +7513,7 @@ const App: React.FC = () => {
               if (r.user_id) {
                 const profile = profileMap[r.user_id];
                 if (profile) {
+                  if (isTestRoleUser(profile)) return false;
                   if (profile.show_records === false) return false;
                   if (r.game_mode?.includes('Standardspiel') && profile.show_standardspiel === false) return false;
                   if (r.game_mode?.includes('Speedwiegen') && profile.show_speedwiegen === false) return false;
@@ -8014,13 +8220,16 @@ const App: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
               {players.map((p, i) => (
                 <div key={p.id} className="flex flex-col space-y-2 p-3 rounded-2xl border bg-black/5 dark:bg-white/5 border-gray-500/20">
-                  <input
-                    type="text"
+                  <NameAutocompleteInput
                     value={p.name}
-                    onChange={e => handlePlayerNameInputChange(p.id, e.target.value)}
+                    onChange={val => handlePlayerNameInputChange(p.id, val)}
+                    onSelectSuggestion={item => assignAccountToPlayer(p.id, item.id)}
+                    suggestions={getUserNameSuggestions(playerAccountLinks[p.id]?.userId)}
                     placeholder={`Spieler ${i+1} (Gast)`}
                     className={`w-full p-3 rounded-xl border-2 bg-transparent font-bold ${darkMode ? 'text-white border-white/20' : 'text-black border-black/20'}`}
                     style={{ borderColor: p.name ? BRAND_COLOR : '' }}
+                    darkMode={darkMode}
+                    hideWhenExactMatch={Boolean(playerAccountLinks[p.id])}
                   />
                   {!playerAccountLinks[p.id] ? (
                     <div className="flex space-x-2">
@@ -8317,19 +8526,33 @@ const App: React.FC = () => {
             <div className="space-y-8">
               {teams.map((t, tIdx) => (
                 <div key={t.id} className="p-4 rounded-2xl bg-black/10 border-l-4" style={{ borderColor: PLAYER_COLORS[tIdx % PLAYER_COLORS.length] }}>
-                  <input type="text" value={t.name} onChange={e => setTeams(teams.map(x => x.id === t.id ? {...x, name: e.target.value} : x))} className="w-full text-xl font-black bg-transparent mb-4 border-b border-white/20 placeholder:text-gray-400 placeholder:font-bold" placeholder={`z.B. Team ${tIdx + 1}`} />
+                  <div className="mb-4">
+                    <NameAutocompleteInput
+                      value={t.name}
+                      onChange={val => setTeams(teams.map(x => x.id === t.id ? { ...x, name: val } : x))}
+                      onSelectSuggestion={item => setTeams(prev => prev.map(x => x.id === t.id ? { ...x, name: item.name } : x))}
+                      suggestions={savedTeamNameSuggestions}
+                      className="w-full text-xl font-black bg-transparent border-b border-white/20 placeholder:text-gray-400 placeholder:font-bold"
+                      placeholder={`z.B. Team ${tIdx + 1}`}
+                      darkMode={darkMode}
+                      hideWhenExactMatch={true}
+                    />
+                  </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {t.playerIds.map(pid => {
                       const p = players.find(px => px.id === pid);
                       return (
                         <div key={pid} className="flex flex-col space-y-2 p-3 rounded-2xl border bg-black/5 dark:bg-white/5 border-gray-500/20">
-                          <input
-                            type="text"
+                          <NameAutocompleteInput
                             value={p?.name || ''}
-                            onChange={e => handleTeamMemberNameInputChange(pid, e.target.value)}
+                            onChange={val => handleTeamMemberNameInputChange(pid, val)}
+                            onSelectSuggestion={item => assignAccountToTeamMember(t.id, pid, item.id)}
+                            suggestions={getUserNameSuggestions(teamMemberAccountLinks[pid]?.userId)}
                             className="w-full p-2.5 rounded-xl border-2 bg-transparent font-bold text-sm"
                             placeholder="Spieler Name (Gast)"
                             style={{ borderColor: p?.name ? BRAND_COLOR : '' }}
+                            darkMode={darkMode}
+                            hideWhenExactMatch={Boolean(teamMemberAccountLinks[pid])}
                           />
                           {!teamMemberAccountLinks[pid] ? (
                             <div className="flex space-x-2">
@@ -8851,17 +9074,20 @@ const App: React.FC = () => {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <input
-                    type="text"
+                  <NameAutocompleteInput
                     value={speedPlayerName}
-                    onChange={e => {
+                    onChange={val => {
                       setSpeedAccountTouched(true);
                       setSpeedGuestOverride(false);
-                      setSpeedPlayerName(e.target.value);
+                      setSpeedPlayerName(val);
                     }}
+                    onSelectSuggestion={item => assignAccountToSpeedPlayer(item.id)}
+                    suggestions={getUserNameSuggestions(undefined, true)}
                     className="w-full p-3.5 rounded-xl border-2 bg-transparent font-bold text-center"
                     placeholder="Name oder Gastname eingeben"
                     style={{ borderColor: speedPlayerName.trim() ? BRAND_COLOR : '' }}
+                    darkMode={darkMode}
+                    hideWhenExactMatch={Boolean(speedUserId || findRegisteredUserByName(speedPlayerName))}
                   />
                   {(() => {
                     const matchedTypedSpeed = findRegisteredUserByName(speedPlayerName);
@@ -11089,6 +11315,62 @@ const App: React.FC = () => {
                           </div>
                         </div>
 
+                        {/* Monats-Siege Übersicht (12x Common) im Standardspiel-Tab */}
+                        {activeAchSubTab === 'Standardspiel' && (() => {
+                          const unlockedMonthlyMap = new Map<string, number>();
+                          filteredGroups.forEach(g => {
+                            if (isMonthlyStandardWinAchievementId(g.id) && g.awards.length > 0) {
+                              unlockedMonthlyMap.set(g.id, g.awards.length);
+                            }
+                          });
+                          return (
+                            <div
+                              className={`mb-5 p-4 rounded-2xl border ${
+                                darkMode
+                                  ? 'bg-slate-900/80 border-[#1B7F79]/40'
+                                  : 'bg-gray-50 border-[#1B7F79]/25'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                                <div>
+                                  <h4 className="font-black text-sm uppercase tracking-wider text-[#26A69A] flex items-center gap-2">
+                                    <i className="fas fa-calendar-check"></i>
+                                    <span>Monats-Achievements (Standardspiel)</span>
+                                  </h4>
+                                  <p className="text-[11px] opacity-65 mt-0.5">
+                                    Gewinne ein Standardspiel im jeweiligen Monat (Januar–Dezember).
+                                  </p>
+                                </div>
+                                <span className="text-xs font-black px-2.5 py-1 rounded-full bg-[#1B7F79]/20 text-[#26A69A] border border-[#26A69A]/35">
+                                  {unlockedMonthlyMap.size} / 12 freigeschaltet
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-3 place-items-center">
+                                {MONTHLY_STANDARD_ACHIEVEMENTS.map((m) => {
+                                  const count = unlockedMonthlyMap.get(m.id) || 0;
+                                  const isUnlocked = count > 0;
+                                  return (
+                                    <div
+                                      key={m.id}
+                                      className="flex flex-col items-center gap-1"
+                                      title={isUnlocked ? `${m.title} (${count}×)` : `${m.title}: ${m.description}`}
+                                    >
+                                      <MonthAchievementBadge
+                                        month={m.month}
+                                        unlocked={isUnlocked}
+                                        className="w-12 h-12"
+                                      />
+                                      <span className={`text-[10px] font-bold leading-none ${isUnlocked ? 'opacity-90' : 'opacity-45'}`}>
+                                        {isUnlocked ? `${count}×` : '—'}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         {/* Achievements Grid */}
                         {sortedUnlockedGroups.length === 0 ? (
                           <div className="p-12 text-center opacity-60">
@@ -12084,6 +12366,7 @@ const App: React.FC = () => {
                                         avatarFrame={getPlayerAvatarFrame(p.name)}
                                         nameBgColor={getPlayerNameBgColor(p.name)}
                                         nameGlow={getPlayerNameGlow(p.name)}
+                                        leaderboardRowTheme={getPlayerRowTheme(p.name)}
                                         playerLevel={getPlayerLevel(p.name)}
                                         playerTitle={getPlayerTitle(p.name)}
                                         isGuest={isPlayerGuest(p.name)}
@@ -12111,6 +12394,7 @@ const App: React.FC = () => {
                                         avatarFrame={getPlayerAvatarFrame(p.playerName)}
                                         nameBgColor={getPlayerNameBgColor(p.playerName)}
                                         nameGlow={getPlayerNameGlow(p.playerName)}
+                                        leaderboardRowTheme={getPlayerRowTheme(p.playerName)}
                                         playerLevel={getPlayerLevel(p.playerName)}
                                         playerTitle={getPlayerTitle(p.playerName)}
                                         isGuest={isPlayerGuest(p.playerName)}
@@ -12338,6 +12622,7 @@ const App: React.FC = () => {
                                         avatarFrame={getPlayerAvatarFrame(p.name)}
                                         nameBgColor={getPlayerNameBgColor(p.name)}
                                         nameGlow={getPlayerNameGlow(p.name)}
+                                        leaderboardRowTheme={getPlayerRowTheme(p.name)}
                                         playerLevel={getPlayerLevel(p.name)}
                                         playerTitle={getPlayerTitle(p.name)}
                                         isGuest={isPlayerGuest(p.name)}
@@ -12365,6 +12650,7 @@ const App: React.FC = () => {
                                         avatarFrame={getPlayerAvatarFrame(p.playerName)}
                                         nameBgColor={getPlayerNameBgColor(p.playerName)}
                                         nameGlow={getPlayerNameGlow(p.playerName)}
+                                        leaderboardRowTheme={getPlayerRowTheme(p.playerName)}
                                         playerLevel={getPlayerLevel(p.playerName)}
                                         playerTitle={getPlayerTitle(p.playerName)}
                                         isGuest={isPlayerGuest(p.playerName)}
@@ -12602,6 +12888,7 @@ const App: React.FC = () => {
                                           avatarFrame={getPlayerAvatarFrame(p.name)}
                                           nameBgColor={getPlayerNameBgColor(p.name)}
                                           nameGlow={getPlayerNameGlow(p.name)}
+                                          leaderboardRowTheme={getPlayerRowTheme(p.name)}
                                           playerLevel={getPlayerLevel(p.name)}
                                           playerTitle={getPlayerTitle(p.name)}
                                           isGuest={isPlayerGuest(p.name)}
@@ -12630,6 +12917,7 @@ const App: React.FC = () => {
                                         avatarFrame={getPlayerAvatarFrame(p.playerName)}
                                         nameBgColor={getPlayerNameBgColor(p.playerName)}
                                         nameGlow={getPlayerNameGlow(p.playerName)}
+                                        leaderboardRowTheme={getPlayerRowTheme(p.playerName)}
                                         playerLevel={getPlayerLevel(p.playerName)}
                                         playerTitle={getPlayerTitle(p.playerName)}
                                         isGuest={isPlayerGuest(p.playerName)}
@@ -12846,6 +13134,7 @@ const App: React.FC = () => {
                                   avatarFrame={getPlayerAvatarFrame(p.playerName)}
                                   nameBgColor={getPlayerNameBgColor(p.playerName)}
                                   nameGlow={getPlayerNameGlow(p.playerName)}
+                                  leaderboardRowTheme={getPlayerRowTheme(p.playerName)}
                                   playerLevel={getPlayerLevel(p.playerName)}
                                   playerTitle={getPlayerTitle(p.playerName)}
                                   isGuest={isPlayerGuest(p.playerName)}
@@ -12920,6 +13209,7 @@ const App: React.FC = () => {
                                     avatarFrame={getPlayerAvatarFrame(p.name)}
                                     nameBgColor={getPlayerNameBgColor(p.name)}
                                     nameGlow={getPlayerNameGlow(p.name)}
+                                    leaderboardRowTheme={getPlayerRowTheme(p.name)}
                                     playerLevel={getPlayerLevel(p.name)}
                                     playerTitle={getPlayerTitle(p.name)}
                                     isGuest={isPlayerGuest(p.name)}
@@ -13003,6 +13293,7 @@ const App: React.FC = () => {
                                     avatarFrame={getPlayerAvatarFrame(p.playerName)}
                                     nameBgColor={getPlayerNameBgColor(p.playerName)}
                                     nameGlow={getPlayerNameGlow(p.playerName)}
+                                    leaderboardRowTheme={getPlayerRowTheme(p.playerName)}
                                     playerLevel={getPlayerLevel(p.playerName)}
                                     playerTitle={getPlayerTitle(p.playerName)}
                                     isGuest={isPlayerGuest(p.playerName)}
@@ -13516,6 +13807,7 @@ const App: React.FC = () => {
         getPlayerLevel={getPlayerLevel}
         isPlayerGuest={isPlayerGuest}
         getPlayerXp={getPlayerXp}
+        isAdmin={isAdmin}
         onSelectPlayer={(name) => setSelectedPlayerForDetails(name)}
         onFriendStatusChanged={() => {
           if (supabaseUser?.id) {
@@ -15931,6 +16223,7 @@ const App: React.FC = () => {
         supabaseUser={supabaseUser}
         darkMode={darkMode}
         brandColor={BRAND_COLOR}
+        isAdmin={isAdmin}
         onSelectPlayer={(name) => {
           setSelectedPlayerForDetails(name);
           if (!recordsData) fetchRecords();
@@ -16057,6 +16350,9 @@ const App: React.FC = () => {
             }}
             onClose={() => setSpectatingGame(null)}
             darkMode={darkMode}
+            accessToken={supabaseSession?.access_token}
+            isAdmin={isAdmin}
+            friendIds={friends.map(f => f.id)}
           />
         </div>
       )}
@@ -16125,6 +16421,20 @@ const App: React.FC = () => {
         isOpen={showAdminWorldOfWiegen}
         onClose={() => setShowAdminWorldOfWiegen(false)}
         darkMode={darkMode}
+        isAdmin={isAdmin}
+        isTestUser={isTestUser}
+        canUseOverrides={canUseWowOverrides}
+        forcedQuestId={wowDebugOverrides.forcedQuestId}
+        forcedEffectCode={wowDebugOverrides.forcedEffectCode}
+        onChangeForcedQuest={(questId) =>
+          setWowDebugOverrides(prev => ({ ...prev, forcedQuestId: questId }))
+        }
+        onChangeForcedEffect={(effectCode) =>
+          setWowDebugOverrides(prev => ({ ...prev, forcedEffectCode: effectCode }))
+        }
+        onResetOverrides={() =>
+          setWowDebugOverrides({ forcedQuestId: null, forcedEffectCode: null })
+        }
       />
 
       {/* 🔔 PUSH-BENACHRICHTIGUNGEN MODAL (für Gäste & eingeloggte Nutzer) */}

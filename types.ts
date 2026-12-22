@@ -72,6 +72,8 @@ export interface Friend {
   avatar_frame?: string;
   name_bg_color?: string;
   name_glow?: string;
+  role?: string;
+  isTestUser?: boolean;
 }
 
 export interface PendingFriendRequest {
@@ -80,6 +82,8 @@ export interface PendingFriendRequest {
   requesterName: string;
   title?: string;
   level?: number;
+  role?: string;
+  isTestUser?: boolean;
 }
 
 export interface RecordItem {

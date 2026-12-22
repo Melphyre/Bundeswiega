@@ -114,6 +114,11 @@ export interface ActiveEffect {
   extraData?: Record<string, any>;
 }
 
+export interface WorldOfWiegenDebugOverrides {
+  forcedQuestId: QuestId | null;
+  forcedEffectCode: EffectCode | null;
+}
+
 export interface WorldOfWiegenState {
   enabled: boolean;
   pool: WorldOfWiegenPool;
@@ -127,4 +132,5 @@ export interface WorldOfWiegenState {
     effect: EffectDefinition;
     activeEffect: ActiveEffect;
   } | null;
+  debugOverrides?: WorldOfWiegenDebugOverrides;
 }

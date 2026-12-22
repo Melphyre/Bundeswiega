@@ -4,6 +4,8 @@ import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
 import { ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './MetricIcons';
+import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
+import { isActiveSurfaceTheme } from '../utils/surfaceUnlockUtils';
 
 export interface LeaderboardStats {
   schnaepse?: number | string | null;
@@ -24,6 +26,7 @@ export interface LeaderboardCardProps {
   avatarFrame?: string | null;
   nameBgColor?: string | null;
   nameGlow?: string | null;
+  leaderboardRowTheme?: string | null;
   playerLevel?: number;
   playerTitle?: string | null;
   isGuest?: boolean;
@@ -269,6 +272,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
   avatarFrame,
   nameBgColor,
   nameGlow,
+  leaderboardRowTheme,
   playerLevel,
   playerTitle,
   isGuest = false,
@@ -283,7 +287,10 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
   onClickPlayer,
   darkMode = true,
 }) => {
-  const isTop3 = rank <= 3;
+  const hasRowTheme = !isGuest && isActiveSurfaceTheme(leaderboardRowTheme, 'tableRow');
+  const rowBorderStyle = hasRowTheme
+    ? getSurfaceContainerBorderStyle(leaderboardRowTheme, 'tableRow', darkMode)
+    : undefined;
   const rankStyle =
     rank === 1
       ? 'text-amber-400 bg-amber-500/20 border-amber-500/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
@@ -298,14 +305,22 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
 
   return (
     <div
-      className={`flex gap-3 p-3 mb-2 rounded-xl border shadow-md transition-all duration-200 ${
+      style={rowBorderStyle}
+      className={`relative overflow-hidden isolate flex gap-3 p-3 mb-2 rounded-xl border shadow-md transition-all duration-200 ${
         darkMode
           ? 'bg-slate-900/95 hover:bg-slate-900 border-slate-800 hover:border-amber-500/30 text-white'
           : 'bg-white/95 hover:bg-white border-slate-200 hover:border-amber-500/30 text-gray-900'
       }`}
     >
+      {hasRowTheme && (
+        <SurfaceBackgroundLayer
+          designKey={leaderboardRowTheme}
+          surface="tableRow"
+          darkMode={darkMode}
+        />
+      )}
       {/* Linker Bereich (wirkt über beide Zeilen): Rang & Avatar */}
-      <div className="flex items-center gap-2.5 shrink-0 self-center">
+      <div className="relative z-10 flex items-center gap-2.5 shrink-0 self-center">
         {/* Rang Badge */}
         <div
           className={`flex items-center justify-center w-7 h-7 rounded-lg text-xs font-bold border shrink-0 select-none ${rankStyle}`}
@@ -338,7 +353,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
       </div>
 
       {/* Rechter Bereich: Zweizeiliges Layout */}
-      <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between gap-1.5">
         {/* ERSTE ZEILE (Oben): Vollständiges Namensschild mit allen Effekten */}
         <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar py-1 px-0.5">
           <button

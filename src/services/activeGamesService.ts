@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../../supabaseClient';
 import { triggerGameStartPush } from './pushService';
+import { isTestRoleUser } from '../utils/roleUtils';
 
 export interface ActiveGame {
   id: string;
@@ -19,6 +20,8 @@ export interface ActiveGame {
     level?: number;
     name_bg_color?: string | null;
     name_glow?: string | null;
+    role?: string;
+    isTestUser?: boolean;
   };
   spectators_count?: number;
 }
@@ -343,8 +346,12 @@ export async function adminClearAllActiveGames(): Promise<{ success: boolean; co
 /**
  * Lädt alle aktuell laufenden Spiele ('in_progress'), deren Host ein akzeptierter Freund ist
  */
-export async function fetchFriendsActiveGames(currentUserId: string): Promise<ActiveGame[]> {
+export async function fetchFriendsActiveGames(
+  currentUserId: string,
+  options?: { viewerIsAdmin?: boolean }
+): Promise<ActiveGame[]> {
   if (!isSupabaseConfigured() || !currentUserId) return [];
+  const viewerIsAdmin = options?.viewerIsAdmin === true;
 
   try {
     // 1. Akzeptierte Freundschaften ermitteln
@@ -393,11 +400,16 @@ export async function fetchFriendsActiveGames(currentUserId: string): Promise<Ac
     const hostUserIds = Array.from(new Set(activeGames.map(g => g.host_user_id).filter(Boolean)));
     const { data: profiles } = await supabase
       .from('profiles')
-      .select('id, username, avatar_url, selected_title, active_title, title, level, xp, name_bg_color, name_glow')
+      .select('id, username, avatar_url, selected_title, active_title, title, level, xp, name_bg_color, name_glow, role')
       .in('id', hostUserIds);
 
     const profileMap = new Map<string, any>();
+    const testHostIds = new Set<string>();
     (profiles || []).forEach(p => {
+      const hostIsTest = isTestRoleUser(p);
+      if (hostIsTest) {
+        testHostIds.add(p.id);
+      }
       profileMap.set(p.id, {
         id: p.id,
         username: p.username || 'Freund',
@@ -405,11 +417,16 @@ export async function fetchFriendsActiveGames(currentUserId: string): Promise<Ac
         title: p.selected_title || p.active_title || p.title || '',
         level: p.level || 1,
         name_bg_color: p.name_bg_color || null,
-        name_glow: p.name_glow || null
+        name_glow: p.name_glow || null,
+        ...(viewerIsAdmin && hostIsTest ? { role: p.role, isTestUser: true } : {})
       });
     });
 
-    const enrichedGames: ActiveGame[] = activeGames.map(g => ({
+    const visibleGames = viewerIsAdmin
+      ? activeGames
+      : activeGames.filter(g => !testHostIds.has(g.host_user_id));
+
+    const enrichedGames: ActiveGame[] = visibleGames.map(g => ({
       ...g,
       host_profile: profileMap.get(g.host_user_id) || {
         id: g.host_user_id,

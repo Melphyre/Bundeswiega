@@ -187,23 +187,31 @@ export function selectRewardEffect(
   allPlayers: Player[],
   pool: WorldOfWiegenPool,
   currentRoundNumber: number,
-  activeEffects: ActiveEffect[]
+  activeEffects: ActiveEffect[],
+  forcedEffectCode?: EffectCode | null
 ): { effect: EffectDefinition; activeEffect: ActiveEffect } {
   const existingCodes = activeEffects.map(e => e.effectId);
 
-  // Filter available effects according to pool and constraints
-  const eligible = WORLD_OF_WIEGEN_EFFECTS.filter(e => {
-    // E12 requires even player count
-    if (e.code === 'E12' && allPlayers.length % 2 !== 0) return false;
-    // Don't repeat permanent rest_of_game effects that are already active
-    if (e.duration === 'rest_of_game' && existingCodes.includes(e.code)) return false;
-    // Pool filter
-    if (e.pool !== 'both' && e.pool !== pool) return false;
-    return true;
-  });
+  const forcedEffect = forcedEffectCode ? getEffectByCode(forcedEffectCode) : undefined;
 
-  const poolToUse = eligible.length > 0 ? eligible : WORLD_OF_WIEGEN_EFFECTS;
-  const chosenEffect = poolToUse[Math.floor(Math.random() * poolToUse.length)];
+  let chosenEffect: EffectDefinition;
+  if (forcedEffect) {
+    chosenEffect = forcedEffect;
+  } else {
+    // Filter available effects according to pool and constraints
+    const eligible = WORLD_OF_WIEGEN_EFFECTS.filter(e => {
+      // E12 requires even player count
+      if (e.code === 'E12' && allPlayers.length % 2 !== 0) return false;
+      // Don't repeat permanent rest_of_game effects that are already active
+      if (e.duration === 'rest_of_game' && existingCodes.includes(e.code)) return false;
+      // Pool filter
+      if (e.pool !== 'both' && e.pool !== pool) return false;
+      return true;
+    });
+
+    const poolToUse = eligible.length > 0 ? eligible : WORLD_OF_WIEGEN_EFFECTS;
+    chosenEffect = poolToUse[Math.floor(Math.random() * poolToUse.length)];
+  }
 
   // Prepare effect parameters
   let targetPlayerIds: string[] | undefined;

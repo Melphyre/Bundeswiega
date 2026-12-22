@@ -239,7 +239,8 @@ export function selectEligibleQuest(
   playerRanks: Map<string, number>,
   playerAverages: Map<string, number>,
   pool: WorldOfWiegenPool | 'both',
-  existingActiveQuestIds: string[]
+  existingActiveQuestIds: string[],
+  forcedQuestId?: string | null
 ): { quest: QuestDefinition; targetPlayer?: Player; targetValue?: number } | null {
   const rank = playerRanks.get(player.id) || 1;
   const preAvg = playerAverages.get(player.id) || 15.0;
@@ -247,48 +248,55 @@ export function selectEligibleQuest(
   const isLeader = rank === 1;
   const isTail = rank === totalPlayers && totalPlayers > 1;
 
-  // Filter out already active quests for this player
-  const poolFiltered = WORLD_OF_WIEGEN_QUESTS.filter(q => {
-    if (existingActiveQuestIds.includes(q.id)) return false;
-    if (pool !== 'both' && q.pool !== 'both' && q.pool !== pool) return false;
-    if (q.requiresMinPlayers && totalPlayers < q.requiresMinPlayers) return false;
+  const forcedQuest = forcedQuestId ? getQuestById(forcedQuestId) : undefined;
+  let chosen: QuestDefinition;
 
-    // Gating checks
-    if (q.requiresLeader && !isLeader) return false;
-    if (q.requiresTail && !isTail) return false;
-    if (q.requiresRankMin && rank < q.requiresRankMin) return false;
-    // Spieler, die sich bereits auf dem ersten Platz befinden, können better_than_x nicht erhalten!
-    if (q.id === 'better_than_x' && isLeader) return false;
-    if (q.maxPreAverage && preAvg > q.maxPreAverage) return false;
-    if (q.minPreAverage && preAvg < q.minPreAverage) return false;
+  if (forcedQuest) {
+    chosen = forcedQuest;
+  } else {
+    // Filter out already active quests for this player
+    const poolFiltered = WORLD_OF_WIEGEN_QUESTS.filter(q => {
+      if (existingActiveQuestIds.includes(q.id)) return false;
+      if (pool !== 'both' && q.pool !== 'both' && q.pool !== pool) return false;
+      if (q.requiresMinPlayers && totalPlayers < q.requiresMinPlayers) return false;
 
-    return true;
-  });
+      // Gating checks
+      if (q.requiresLeader && !isLeader) return false;
+      if (q.requiresTail && !isTail) return false;
+      if (q.requiresRankMin && rank < q.requiresRankMin) return false;
+      // Spieler, die sich bereits auf dem ersten Platz befinden, können better_than_x nicht erhalten!
+      if (q.id === 'better_than_x' && isLeader) return false;
+      if (q.maxPreAverage && preAvg > q.maxPreAverage) return false;
+      if (q.minPreAverage && preAvg < q.minPreAverage) return false;
 
-  if (poolFiltered.length === 0) return null;
+      return true;
+    });
 
-  // Weight quests by role & skill for maximum immersion
-  const weighted = poolFiltered.map(q => {
-    let weight = 10;
-    if (preAvg < 7.0 && q.category === 'precision') weight += 25;
-    if (isLeader && q.category === 'leader') weight += 30;
-    if (isTail && q.category === 'comeback') weight += 30;
-    if (rank > 1 && q.id === 'catch_leader') weight += 20;
-    if (rank > 1 && q.id === 'better_than_x') weight += 25;
-    if (q.category === 'social') weight += 15;
-    return { q, weight };
-  });
+    if (poolFiltered.length === 0) return null;
 
-  const totalWeight = weighted.reduce((acc, item) => acc + item.weight, 0);
-  let random = Math.random() * totalWeight;
-  let chosen = weighted[0].q;
+    // Weight quests by role & skill for maximum immersion
+    const weighted = poolFiltered.map(q => {
+      let weight = 10;
+      if (preAvg < 7.0 && q.category === 'precision') weight += 25;
+      if (isLeader && q.category === 'leader') weight += 30;
+      if (isTail && q.category === 'comeback') weight += 30;
+      if (rank > 1 && q.id === 'catch_leader') weight += 20;
+      if (rank > 1 && q.id === 'better_than_x') weight += 25;
+      if (q.category === 'social') weight += 15;
+      return { q, weight };
+    });
 
-  for (const item of weighted) {
-    if (random < item.weight) {
-      chosen = item.q;
-      break;
+    const totalWeight = weighted.reduce((acc, item) => acc + item.weight, 0);
+    let random = Math.random() * totalWeight;
+    chosen = weighted[0].q;
+
+    for (const item of weighted) {
+      if (random < item.weight) {
+        chosen = item.q;
+        break;
+      }
+      random -= item.weight;
     }
-    random -= item.weight;
   }
 
   // Pick suitable target player for rival / partner quests

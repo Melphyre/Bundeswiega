@@ -1,18 +1,35 @@
 import React, { useState } from 'react';
 import { WORLD_OF_WIEGEN_QUESTS } from '../constants/worldOfWiegenQuests';
 import { WORLD_OF_WIEGEN_EFFECTS } from '../constants/worldOfWiegenEffects';
+import { QuestId, EffectCode } from '../types/worldOfWiegen';
 import { BRAND_COLOR } from '../constants';
 
 interface AdminWorldOfWiegenViewProps {
   isOpen: boolean;
   onClose: () => void;
   darkMode: boolean;
+  isAdmin?: boolean;
+  isTestUser?: boolean;
+  canUseOverrides?: boolean;
+  forcedQuestId?: QuestId | null;
+  forcedEffectCode?: EffectCode | null;
+  onChangeForcedQuest?: (questId: QuestId | null) => void;
+  onChangeForcedEffect?: (effectCode: EffectCode | null) => void;
+  onResetOverrides?: () => void;
 }
 
 export const AdminWorldOfWiegenView: React.FC<AdminWorldOfWiegenViewProps> = ({
   isOpen,
   onClose,
-  darkMode
+  darkMode,
+  isAdmin = false,
+  isTestUser = false,
+  canUseOverrides = false,
+  forcedQuestId = null,
+  forcedEffectCode = null,
+  onChangeForcedQuest,
+  onChangeForcedEffect,
+  onResetOverrides
 }) => {
   const [activeTab, setActiveTab] = useState<'quests' | 'effects'>('quests');
   const [poolFilter, setPoolFilter] = useState<'all' | 'kreiswiega' | 'championswieg'>('all');
@@ -62,12 +79,16 @@ export const AdminWorldOfWiegenView: React.FC<AdminWorldOfWiegenViewProps> = ({
             <div>
               <h3 className="font-black text-lg uppercase tracking-tight flex items-center space-x-2">
                 <span>World of Wiegen: Quests &amp; Effekte</span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-500 border border-red-500/30">
-                  👑 Admin-Übersicht
+                <span className={`text-xs px-2.5 py-0.5 rounded-full border ${
+                  isAdmin
+                    ? 'bg-red-500/20 text-red-500 border-red-500/30'
+                    : 'bg-cyan-500/20 text-cyan-400 border-cyan-400/30'
+                }`}>
+                  {isAdmin ? '👑 Admin-Übersicht' : '🧪 Test-Übersicht'}
                 </span>
               </h3>
               <p className="text-xs opacity-60">
-                Vollständiger Katalog aller 16 Nebenquests und 13 Effekte zur Prüfung &amp; zukünftigen Erweiterung
+                Vollständiger Katalog aller {WORLD_OF_WIEGEN_QUESTS.length} Nebenquests und {WORLD_OF_WIEGEN_EFFECTS.length} Effekte zur Prüfung &amp; Teststeuerung
               </p>
             </div>
           </div>
@@ -78,6 +99,73 @@ export const AdminWorldOfWiegenView: React.FC<AdminWorldOfWiegenViewProps> = ({
             ✕
           </button>
         </div>
+
+        {/* Manuelle Debug-/Test-Overrides (nur für Test- oder Admin-Accounts) */}
+        {canUseOverrides && (isAdmin || isTestUser) && (
+          <div className={`p-4 rounded-2xl border space-y-3 ${
+            darkMode
+              ? 'bg-cyan-950/25 border-cyan-500/35 text-slate-100'
+              : 'bg-cyan-50 border-cyan-300 text-slate-900'
+          }`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center space-x-2 flex-wrap">
+                <span className="text-sm">🛠️</span>
+                <h4 className="font-black text-xs uppercase tracking-wider">
+                  Manuelle Aufgaben- &amp; Effekt-Auswahl
+                </h4>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-500 border border-amber-500/30">
+                  Nur für Test-/Debug-Zwecke
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onResetOverrides?.()}
+                disabled={!forcedQuestId && !forcedEffectCode}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold border border-gray-500/30 hover:bg-black/10 dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors self-start sm:self-auto"
+              >
+                Zurück auf Zufall
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1 block">
+                <span className="text-[11px] font-bold opacity-80">Nächste Aufgabe erzwingen</span>
+                <select
+                  value={forcedQuestId || ''}
+                  onChange={(e) => onChangeForcedQuest?.((e.target.value || null) as QuestId | null)}
+                  className={`w-full p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                    darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-300 text-gray-900'
+                  }`}
+                >
+                  <option value="">Zufall (Standard-Auslosung)</option>
+                  {WORLD_OF_WIEGEN_QUESTS.map(q => (
+                    <option key={q.id} value={q.id}>
+                      {q.icon} {q.name} ({q.id})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="text-[11px] font-bold opacity-80">Nächsten Effekt erzwingen</span>
+                <select
+                  value={forcedEffectCode || ''}
+                  onChange={(e) => onChangeForcedEffect?.((e.target.value || null) as EffectCode | null)}
+                  className={`w-full p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                    darkMode ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-gray-300 text-gray-900'
+                  }`}
+                >
+                  <option value="">Zufall (Standard-Belohnung)</option>
+                  {WORLD_OF_WIEGEN_EFFECTS.map(ef => (
+                    <option key={ef.code} value={ef.code}>
+                      {ef.icon} {ef.code}: {ef.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
 
         {/* Filter & Suche Bar */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">

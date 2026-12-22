@@ -4,8 +4,10 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
-import { getRowThemeClass } from '../constants/cosmeticsConfig';
+import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
+import { isActiveSurfaceTheme } from '../utils/surfaceUnlockUtils';
 import { supabase } from '../supabaseClient';
+import { isTestRoleUser } from '../utils/roleUtils';
 import {
   calculateGuildLevelAndXP,
   getGuildCosmetics,
@@ -112,13 +114,19 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
           supabase.from('guilds').select('*'),
           supabase.from('guild_members').select('id, guild_id, user_id, role, joined_at'),
           supabase.from('game_results').select('user_id, player_name, game_mode, avg, schnaepse, total, is_guest'),
-          supabase.from('profiles').select('id, username, display_name, avatar_url, selected_title, active_title, title, xp, level, name_bg_color')
+          supabase.from('profiles').select('id, username, display_name, avatar_url, selected_title, active_title, title, xp, level, name_bg_color, role')
         ]);
 
         const allGuilds = guildsRes?.data || [];
-        const allMembers = membersRes?.data || [];
-        const allGames = gamesRes?.data || [];
-        const allProfiles = profilesRes?.data || [];
+        const allProfilesRaw = profilesRes?.data || [];
+        const testUserIds = new Set(
+          allProfilesRaw
+            .filter((p: any) => isTestRoleUser(p))
+            .map((p: any) => String(p.id))
+        );
+        const allProfiles = allProfilesRaw.filter((p: any) => !testUserIds.has(String(p.id)));
+        const allMembers = (membersRes?.data || []).filter((m: any) => !m?.user_id || !testUserIds.has(String(m.user_id)));
+        const allGames = (gamesRes?.data || []).filter((g: any) => !g?.user_id || !testUserIds.has(String(g.user_id)));
 
         const profileMap = new Map((allProfiles || []).map((p: any) => [String(p.id), p]));
 
@@ -301,7 +309,7 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
           try {
             const { data: profiles } = await supabase
               .from('profiles')
-              .select('id, username, display_name, avatar_url, selected_title, active_title, title, xp, level, name_bg_color')
+              .select('id, username, display_name, avatar_url, selected_title, active_title, title, xp, level, name_bg_color, role')
               .in('id', regUserIds);
 
             if (!isMounted || !profiles || profiles.length === 0) return;
@@ -309,19 +317,25 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
 
             setSelectedGuild(prev => {
               if (!prev || prev.id !== activeGuild.id || !prev.members) return prev;
-              const enriched = prev.members.map(m => {
-                if (m.isGuest || !m.user_id) return m;
-                const p = pMap.get(String(m.user_id));
-                if (!p) return m;
-                return {
-                  ...m,
-                  username: p.username || p.display_name || m.username || 'Freier Spieler',
-                  avatar_url: p.avatar_url || m.avatar_url || '',
-                  title: p.selected_title || p.active_title || p.title || m.title || '',
-                  level: p.level ?? m.level ?? 1,
-                  name_bg_color: p.name_bg_color || m.name_bg_color || 'none'
-                };
-              });
+              const enriched = prev.members
+                .filter(m => {
+                  if (m.isGuest || !m.user_id) return true;
+                  const p = pMap.get(String(m.user_id));
+                  return !p || !isTestRoleUser(p);
+                })
+                .map(m => {
+                  if (m.isGuest || !m.user_id) return m;
+                  const p = pMap.get(String(m.user_id));
+                  if (!p) return m;
+                  return {
+                    ...m,
+                    username: p.username || p.display_name || m.username || 'Freier Spieler',
+                    avatar_url: p.avatar_url || m.avatar_url || '',
+                    title: p.selected_title || p.active_title || p.title || m.title || '',
+                    level: p.level ?? m.level ?? 1,
+                    name_bg_color: p.name_bg_color || m.name_bg_color || 'none'
+                  };
+                });
               return { ...prev, members: enriched };
             });
           } catch (e) {
@@ -346,32 +360,38 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
           const memberUserIds = membersRaw.map(m => String(m.user_id)).filter(Boolean);
           const { data: profiles, error: profErr } = await supabase
             .from('profiles')
-            .select('id, username, display_name, avatar_url, selected_title, active_title, title, xp, level, name_bg_color')
+            .select('id, username, display_name, avatar_url, selected_title, active_title, title, xp, level, name_bg_color, role')
             .in('id', memberUserIds);
 
           if (profErr) throw profErr;
 
           const profileMap = new Map((profiles || []).map(p => [String(p.id), p]));
 
-          const enrichedList = membersRaw.map((m: any) => {
-            const uid = String(m.user_id || '');
-            const p = profileMap.get(uid);
-            const resolvedName = p?.username || p?.display_name || 'Spieler';
+          const enrichedList = membersRaw
+            .filter((m: any) => {
+              const uid = String(m.user_id || '');
+              const p = profileMap.get(uid);
+              return !p || !isTestRoleUser(p);
+            })
+            .map((m: any) => {
+              const uid = String(m.user_id || '');
+              const p = profileMap.get(uid);
+              const resolvedName = p?.username || p?.display_name || 'Spieler';
 
-            return {
-              id: m.id || `gm_${m.guild_id}_${uid}`,
-              user_id: uid,
-              role: m.role || 'member',
-              username: resolvedName,
-              avatar_url: p?.avatar_url || '',
-              title: p?.selected_title || p?.active_title || p?.title || '',
-              level: p?.level ?? 1,
-              xp: p?.xp ?? 0,
-              name_bg_color: p?.name_bg_color || 'none',
-              name_glow: (p as any)?.name_glow || 'none',
-              isGuest: false
-            };
-          });
+              return {
+                id: m.id || `gm_${m.guild_id}_${uid}`,
+                user_id: uid,
+                role: m.role || 'member',
+                username: resolvedName,
+                avatar_url: p?.avatar_url || '',
+                title: p?.selected_title || p?.active_title || p?.title || '',
+                level: p?.level ?? 1,
+                xp: p?.xp ?? 0,
+                name_bg_color: p?.name_bg_color || 'none',
+                name_glow: (p as any)?.name_glow || 'none',
+                isGuest: false
+              };
+            });
 
           if (isMounted) {
             const updateState = (prev: GuildLeaderboardEntry | null) => {
@@ -1032,12 +1052,16 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
               ) : selectedGuild.members && selectedGuild.members.length > 0 ? (
                 selectedGuild.members.map(m => {
                   const isGuest = m.isGuest || !m.user_id;
-                  const rowThemeClass = getRowThemeClass(m.leaderboard_row_theme);
+                  const hasRowTheme = !isGuest && isActiveSurfaceTheme(m.leaderboard_row_theme, 'tableRow');
+                  const rowBorderStyle = hasRowTheme
+                    ? getSurfaceContainerBorderStyle(m.leaderboard_row_theme, 'tableRow', darkMode)
+                    : undefined;
 
                   return (
                     <div
                       key={m.id || m.user_id || m.username}
-                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${rowThemeClass} ${
+                      style={rowBorderStyle}
+                      className={`relative overflow-hidden isolate p-2.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${
                         isGuest
                           ? darkMode
                             ? 'bg-slate-800/40 border-dashed border-slate-700/60'
@@ -1047,8 +1071,15 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                           : 'bg-gray-50 border-gray-200'
                       }`}
                     >
+                      {hasRowTheme && (
+                        <SurfaceBackgroundLayer
+                          designKey={m.leaderboard_row_theme}
+                          surface="tableRow"
+                          darkMode={darkMode}
+                        />
+                      )}
                       {/* Profilbild, NameTag mit Design, Titel & Level */}
-                      <div className="flex items-center space-x-2.5 min-w-0">
+                      <div className="relative z-10 flex items-center space-x-2.5 min-w-0">
                         {isGuest ? (
                           <div className="w-8 h-8 rounded-lg bg-gray-500/20 text-gray-500 flex items-center justify-center text-sm font-bold flex-shrink-0">
                             👤
@@ -1085,7 +1116,7 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                       </div>
 
                       {/* Rollen-Badge */}
-                      <div className="flex-shrink-0">
+                      <div className="relative z-10 flex-shrink-0">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase whitespace-nowrap ${
                             isGuest

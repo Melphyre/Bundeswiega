@@ -1,6 +1,11 @@
 import { supabase, getAvatarUrl } from '../supabaseClient';
 import { Friend, PendingFriendRequest } from '../../types';
 import { triggerFriendRequestPush } from './pushService';
+import { isTestRoleUser } from '../utils/roleUtils';
+
+export interface FriendVisibilityOptions {
+  viewerIsAdmin?: boolean;
+}
 
 export interface FetchFriendsResult {
   friends: Friend[];
@@ -23,7 +28,11 @@ function isValidUuid(uuid: string): boolean {
 /**
  * Lädt alle bestätigten Freunde und offenen eingehenden Anfragen
  */
-export async function fetchFriendsAndRequests(userId: string): Promise<FetchFriendsResult> {
+export async function fetchFriendsAndRequests(
+  userId: string,
+  options?: FriendVisibilityOptions
+): Promise<FetchFriendsResult> {
+  const viewerIsAdmin = options?.viewerIsAdmin === true;
   const cleanUserId = userId?.trim();
   if (!cleanUserId || !isValidUuid(cleanUserId)) {
     console.warn('fetchFriendsAndRequests abgebrochen: Ungültige User-ID Format:', cleanUserId);
@@ -67,7 +76,7 @@ export async function fetchFriendsAndRequests(userId: string): Promise<FetchFrie
     try {
       const { data: profData, error: profErr } = await supabase
         .from('profiles')
-        .select('id, username, email, avatar_url, title, selected_title, active_title, level, xp, avatar_frame, name_bg_color, name_glow')
+        .select('id, username, email, avatar_url, title, selected_title, active_title, level, xp, avatar_frame, name_bg_color, name_glow, role')
         .in('id', allNeededUserIds);
 
       if (!profErr && Array.isArray(profData)) {
@@ -76,14 +85,14 @@ export async function fetchFriendsAndRequests(userId: string): Promise<FetchFrie
         console.warn('Erweiterte Profildaten konnten nicht geladen werden, verwende Basisfelder:', profErr?.message);
         const { data: baseData, error: baseErr } = await supabase
           .from('profiles')
-          .select('id, username, email, avatar_url, title, level, xp')
+          .select('id, username, email, avatar_url, title, level, xp, role')
           .in('id', allNeededUserIds);
         if (!baseErr && Array.isArray(baseData)) {
           profiles = baseData;
         } else {
           const { data: minData } = await supabase
             .from('profiles')
-            .select('id, username, email')
+            .select('id, username, email, role')
             .in('id', allNeededUserIds);
           profiles = minData || [];
         }
@@ -94,51 +103,68 @@ export async function fetchFriendsAndRequests(userId: string): Promise<FetchFrie
 
     const profMap = new Map((profiles || []).map(p => [p.id, p]));
 
+    const isVisibleProfile = (p: any): boolean => {
+      if (viewerIsAdmin) return true;
+      return !isTestRoleUser(p);
+    };
+
     // 4. Gemappte Freunde
     const friends: Friend[] = [
-      ...acceptedSent.map(r => {
-        const p = profMap.get(r.receiver_id);
-        return {
-          id: r.receiver_id,
-          name: p?.username || p?.email || 'Unbekannt',
-          imageUrl: getAvatarUrl(p?.avatar_url),
-          friendshipId: r.id,
-          title: (p as any)?.title || (p as any)?.selected_title || (p as any)?.active_title || undefined,
-          level: Number((p as any)?.level) || 1,
-          xp: Number((p as any)?.xp) || 0,
-          avatar_frame: (p as any)?.avatar_frame || 'none',
-          name_bg_color: (p as any)?.name_bg_color || 'none',
-          name_glow: (p as any)?.name_glow || 'none'
-        };
-      }),
-      ...acceptedReceived.map(r => {
-        const p = profMap.get(r.requester_id);
-        return {
-          id: r.requester_id,
-          name: p?.username || p?.email || 'Unbekannt',
-          imageUrl: getAvatarUrl(p?.avatar_url),
-          friendshipId: r.id,
-          title: (p as any)?.title || (p as any)?.selected_title || (p as any)?.active_title || undefined,
-          level: Number((p as any)?.level) || 1,
-          xp: Number((p as any)?.xp) || 0,
-          avatar_frame: (p as any)?.avatar_frame || 'none',
-          name_bg_color: (p as any)?.name_bg_color || 'none',
-          name_glow: (p as any)?.name_glow || 'none'
-        };
-      })
+      ...acceptedSent
+        .filter(r => isVisibleProfile(profMap.get(r.receiver_id)))
+        .map(r => {
+          const p = profMap.get(r.receiver_id);
+          const testFlag = isTestRoleUser(p);
+          return {
+            id: r.receiver_id,
+            name: p?.username || p?.email || 'Unbekannt',
+            imageUrl: getAvatarUrl(p?.avatar_url),
+            friendshipId: r.id,
+            title: (p as any)?.title || (p as any)?.selected_title || (p as any)?.active_title || undefined,
+            level: Number((p as any)?.level) || 1,
+            xp: Number((p as any)?.xp) || 0,
+            avatar_frame: (p as any)?.avatar_frame || 'none',
+            name_bg_color: (p as any)?.name_bg_color || 'none',
+            name_glow: (p as any)?.name_glow || 'none',
+            ...(viewerIsAdmin && testFlag ? { role: (p as any)?.role, isTestUser: true } : {})
+          };
+        }),
+      ...acceptedReceived
+        .filter(r => isVisibleProfile(profMap.get(r.requester_id)))
+        .map(r => {
+          const p = profMap.get(r.requester_id);
+          const testFlag = isTestRoleUser(p);
+          return {
+            id: r.requester_id,
+            name: p?.username || p?.email || 'Unbekannt',
+            imageUrl: getAvatarUrl(p?.avatar_url),
+            friendshipId: r.id,
+            title: (p as any)?.title || (p as any)?.selected_title || (p as any)?.active_title || undefined,
+            level: Number((p as any)?.level) || 1,
+            xp: Number((p as any)?.xp) || 0,
+            avatar_frame: (p as any)?.avatar_frame || 'none',
+            name_bg_color: (p as any)?.name_bg_color || 'none',
+            name_glow: (p as any)?.name_glow || 'none',
+            ...(viewerIsAdmin && testFlag ? { role: (p as any)?.role, isTestUser: true } : {})
+          };
+        })
     ];
 
     // 5. Gemappte ausstehende Anfragen
-    const pendingRequests: PendingFriendRequest[] = pendingRaw.map(req => {
-      const p = profMap.get(req.requester_id);
-      return {
-        id: req.id,
-        requesterId: req.requester_id,
-        requesterName: p?.username || p?.email || 'Unbekannter Spieler',
-        title: (p as any)?.title || (p as any)?.selected_title || (p as any)?.active_title || undefined,
-        level: Number((p as any)?.level) || 1
-      };
-    });
+    const pendingRequests: PendingFriendRequest[] = pendingRaw
+      .filter(req => isVisibleProfile(profMap.get(req.requester_id)))
+      .map(req => {
+        const p = profMap.get(req.requester_id);
+        const testFlag = isTestRoleUser(p);
+        return {
+          id: req.id,
+          requesterId: req.requester_id,
+          requesterName: p?.username || p?.email || 'Unbekannter Spieler',
+          title: (p as any)?.title || (p as any)?.selected_title || (p as any)?.active_title || undefined,
+          level: Number((p as any)?.level) || 1,
+          ...(viewerIsAdmin && testFlag ? { role: (p as any)?.role, isTestUser: true } : {})
+        };
+      });
 
     return { friends, pendingRequests };
   } catch (err) {
@@ -152,8 +178,10 @@ export async function fetchFriendsAndRequests(userId: string): Promise<FetchFrie
  */
 export async function sendFriendRequest(
   currentUserId: string,
-  searchQuery: string
+  searchQuery: string,
+  options?: FriendVisibilityOptions
 ): Promise<FriendActionResult> {
+  const viewerIsAdmin = options?.viewerIsAdmin === true;
   const query = searchQuery.trim();
   const cleanUserId = currentUserId?.trim();
 
@@ -166,35 +194,40 @@ export async function sendFriendRequest(
   }
 
   try {
+    const canSeeTarget = (p: any): boolean => viewerIsAdmin || !isTestRoleUser(p);
+
     // 1. Zielprofil per Username suchen
     let { data: byUsername, error: errUser } = await supabase
       .from('profiles')
-      .select('id, username, email')
+      .select('id, username, email, role')
       .ilike('username', query);
 
     if (errUser) throw errUser;
 
-    let targetProfile = byUsername && byUsername.length > 0 ? byUsername[0] : null;
+    const visibleByUsername = (byUsername || []).filter(canSeeTarget);
+    let targetProfile = visibleByUsername.length > 0 ? visibleByUsername[0] : null;
 
     // Fallback: Suche per E-Mail
     if (!targetProfile) {
       const { data: byEmail } = await supabase
         .from('profiles')
-        .select('id, username, email')
+        .select('id, username, email, role')
         .ilike('email', query);
 
-      targetProfile = byEmail && byEmail.length > 0 ? byEmail[0] : null;
+      const visibleByEmail = (byEmail || []).filter(canSeeTarget);
+      targetProfile = visibleByEmail.length > 0 ? visibleByEmail[0] : null;
     }
 
     // Zusätzlicher Fallback: Teilweiser Username-Match (falls Nutzer nur einen Teil eingegeben hat)
     if (!targetProfile) {
       const { data: byPartial } = await supabase
         .from('profiles')
-        .select('id, username, email')
+        .select('id, username, email, role')
         .ilike('username', `%${query}%`)
-        .limit(1);
+        .limit(10);
 
-      targetProfile = byPartial && byPartial.length > 0 ? byPartial[0] : null;
+      const visibleByPartial = (byPartial || []).filter(canSeeTarget);
+      targetProfile = visibleByPartial.length > 0 ? visibleByPartial[0] : null;
     }
 
     if (!targetProfile || !isValidUuid(targetProfile.id)) {

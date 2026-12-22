@@ -8,6 +8,10 @@ import {
   SPECIAL_NUMBERS,
   TOGETHER_ACHIEVEMENT_IDS
 } from '../utils.js';
+import {
+  MONTHLY_STANDARD_ACHIEVEMENTS,
+  evaluateMonthlyStandardWinAchievements,
+} from './achievements/monthlyStandardWins.js';
 
 export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   id: string;
@@ -171,6 +175,15 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'tournament_pechvogel', title: 'Pechvogel des Turniers', description: 'Bester Ø Abstand im Finale, aber nicht gewonnen', icon: '😭', rarity: 'rare' },
   { id: 'tournament_stehauf', title: 'Stehaufmännchen', description: 'In der Vorrunde Letzter an seinem Tisch, aber im Finale nicht Letzter', icon: '🧗', rarity: 'rare' },
   { id: 'tournament_minimalist', title: 'Der Minimalist', description: 'Im Finale genau den 4. Platz belegt', icon: '🤏', rarity: 'common' },
+
+  // Monatliche Standardspiel-Siege (12x Common, Januar bis Dezember)
+  ...MONTHLY_STANDARD_ACHIEVEMENTS.map((m) => ({
+    id: m.id,
+    title: m.title,
+    description: m.description,
+    icon: m.fallbackEmoji,
+    rarity: m.rarity,
+  })),
 ];
 
 export function getTeamAlternatingPlayerSequence(teams: Team[]): Array<{ playerId: string; teamId: string }> {
@@ -476,7 +489,9 @@ export const checkAchievements = (
   previouslyEarned: Achievement[] = [],
   roundHistory?: RoundHistoryData,
   baseTimestampMs?: number,
-  tournamentMode: boolean = true
+  tournamentMode: boolean = true,
+  gameMode: string = 'standard',
+  alreadyUnlockedIdsByPlayer?: Record<string, ReadonlySet<string>>
 ): Achievement[] => {
   if (teams && teams.length > 0) return [];
   if (!players || players.length === 0 || !rounds || rounds.length === 0) {
@@ -1008,6 +1023,41 @@ export const checkAchievements = (
           achievementMap.comeback.earnedBy.add(p.name);
         }
       });
+
+      // Monats-Achievements: nur bei beendetem Standardspiel für den/die offiziellen Sieger (idempotent, Europe/Berlin)
+      if (gameMode === 'standard') {
+        const completedAtDate = new Date(
+          typeof baseTimestampMs === 'number' && Number.isFinite(baseTimestampMs)
+            ? baseTimestampMs
+            : Date.now()
+        );
+        playerTotalScores.forEach(p => {
+          if (!winnerIds.has(p.id)) return;
+          const lowerName = String(p.name || '').trim().toLowerCase();
+          const unlockedSet = new Set<string>(
+            alreadyUnlockedIdsByPlayer?.[p.id] ||
+            alreadyUnlockedIdsByPlayer?.[lowerName] ||
+            []
+          );
+          previouslyEarned.forEach(prev => {
+            if (prev.earnedBy?.some(n => String(n || '').trim().toLowerCase() === lowerName)) {
+              unlockedSet.add(prev.id);
+            }
+          });
+          const monthlyIds = evaluateMonthlyStandardWinAchievements({
+            mode: 'standard',
+            isWin: true,
+            completedAt: completedAtDate,
+            unlockedIds: unlockedSet,
+            timeZone: 'Europe/Berlin',
+          });
+          monthlyIds.forEach(mId => {
+            if (achievementMap[mId]) {
+              achievementMap[mId].earnedBy.add(p.name);
+            }
+          });
+        });
+      }
     }
 
     const allRoundsUnder5g = completedRounds.every(r => {

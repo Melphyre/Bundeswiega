@@ -216,161 +216,10 @@ export const AVATAR_FRAME_PATTERNS: AvatarFrameOption[] = [
 
 export const AVATAR_FRAME_OPTIONS: AvatarFrameOption[] = [...AVATAR_FRAME_PATTERNS];
 
-// ─── 2. SPIELSPALTEN-DESIGNS (ingame_column_theme) ───
-export type IngameColumnThemeId =
-  | 'none'
-  | 'bronze_highlight'
-  | 'gradient_header'
-  | 'lightning_bolts'
-  | 'gold_column'
-  | 'plasma_wave'
-  | 'diamond_crown';
-
-export interface IngameColumnThemeOption {
-  id: IngameColumnThemeId;
-  label: string;
-  requiredLevel: number;
-  description: string;
-  icon: string;
-  className: string;
-}
-
-export const INGAME_COLUMN_THEME_OPTIONS: IngameColumnThemeOption[] = [
-  {
-    id: 'none',
-    label: 'Standard-Spalte',
-    requiredLevel: 0,
-    description: 'Klassisches Spaltendesign in der Spieltabelle',
-    icon: '🚫',
-    className: ''
-  },
-  {
-    id: 'bronze_highlight',
-    label: 'Bronze Highlight',
-    requiredLevel: 5,
-    description: 'Dezenter Bronze-Hintergrund für die eigene Spalte im Spiel',
-    icon: '🥉',
-    className: 'column-theme-bronze_highlight'
-  },
-  {
-    id: 'gradient_header',
-    label: 'Farbverlauf-Header',
-    requiredLevel: 9,
-    description: 'Sanfter Farbverlauf hinter dem Avatar am oberen Ende der Spielspalte',
-    icon: '🌅',
-    className: 'column-theme-gradient_header'
-  },
-  {
-    id: 'lightning_bolts',
-    label: 'Blitz-Gewitter',
-    requiredLevel: 12,
-    description: 'Glow-Border mit dezent animierten Blitz-Effekten an den Seiten der Spielspalte',
-    icon: '⚡',
-    className: 'column-theme-lightning_bolts'
-  },
-  {
-    id: 'gold_column',
-    label: 'Goldene Spielspalte',
-    requiredLevel: 15,
-    description: 'Eigene Spalte strahlt in edlem Gold-Hintergrund',
-    icon: '🥇',
-    className: 'column-theme-gold_column'
-  },
-  {
-    id: 'plasma_wave',
-    label: 'Plasma-Welle',
-    requiredLevel: 19,
-    description: 'Pulsierende Energie-Welle an den Rändern der Spalte',
-    icon: '🌊',
-    className: 'column-theme-plasma_wave'
-  },
-  {
-    id: 'diamond_crown',
-    label: 'Diamant-Krone',
-    requiredLevel: 20,
-    description: 'Exklusiver Kronen-Header über dem Avatar & Diamant-Border',
-    icon: '👑',
-    className: 'column-theme-diamond_crown'
-  }
-];
-
-// ─── 3. RANGLISTEN-ZEILEN (leaderboard_row_theme) ───
-export type LeaderboardRowThemeId =
-  | 'none'
-  | 'carbon_fiber'
-  | 'silver_contour'
-  | 'brushed_steel'
-  | 'gold_glow'
-  | 'royal_blue_gold'
-  | 'rainbow_aurora';
-
-export interface LeaderboardRowThemeOption {
-  id: LeaderboardRowThemeId;
-  label: string;
-  requiredLevel: number;
-  description: string;
-  icon: string;
-  className: string;
-}
-
-export const LEADERBOARD_ROW_THEME_OPTIONS: LeaderboardRowThemeOption[] = [
-  {
-    id: 'none',
-    label: 'Standard-Zeile',
-    requiredLevel: 0,
-    description: 'Klassische Tabellenzeile ohne besonderen Rand- oder Hintergrundeffekt',
-    icon: '🚫',
-    className: ''
-  },
-  {
-    id: 'carbon_fiber',
-    label: 'Carbon-Faser',
-    requiredLevel: 7,
-    description: 'Dunkles Carbon-Muster für Ranglisten- & Statistik-Einträge',
-    icon: '⬛',
-    className: 'row-theme-carbon_fiber'
-  },
-  {
-    id: 'silver_contour',
-    label: 'Silber-Kontur',
-    requiredLevel: 10,
-    description: 'Silberne Kontur & dezenter Metall-Gleim',
-    icon: '🥈',
-    className: 'row-theme-silver_contour'
-  },
-  {
-    id: 'brushed_steel',
-    label: 'Gebürsteter Edelstahl',
-    requiredLevel: 14,
-    description: 'Gebürsteter Edelstahl-Look in der Rangliste',
-    icon: '🛡️',
-    className: 'row-theme-brushed_steel'
-  },
-  {
-    id: 'gold_glow',
-    label: 'Gold-Glow',
-    requiredLevel: 15,
-    description: 'Goldener Rand mit glänzendem Lichtreflex',
-    icon: '✨',
-    className: 'row-theme-gold_glow'
-  },
-  {
-    id: 'royal_blue_gold',
-    label: 'Königsblau & Gold',
-    requiredLevel: 18,
-    description: 'Königsblaues Feld mit feiner Goldkante',
-    icon: '👑',
-    className: 'row-theme-royal_blue_gold'
-  },
-  {
-    id: 'rainbow_aurora',
-    label: 'Rainbow-Polarlichter',
-    requiredLevel: 20,
-    description: 'Sticht extrem durch fließende Rainbow-Polarlichter hervor',
-    icon: '🌈',
-    className: 'row-theme-rainbow_aurora'
-  }
-];
+// ─── 2. & 3. SPIELSPALTEN- & RANGLISTEN-DESIGNS ───
+// Die separaten Alt-Kataloge (INGAME_COLUMN_THEME_OPTIONS, LEADERBOARD_ROW_THEME_OPTIONS)
+// wurden entfernt. Farben, Animationen/Muster und Spezial-Designs stammen zentral aus
+// `nameTagConfig.ts` und werden über `src/utils/surfaceUnlockUtils.ts` pro Spieler freigeschaltet.
 
 // ─── SICHTBARKEITS-REGELN & HILFSFUNKTIONEN ───
 
@@ -641,22 +490,6 @@ export const getUnlockedAvatarFramePatterns = (
 };
 
 /**
- * Liefert alle für das Level (oder bei Test-Vollzugriff alle) freigeschalteten Spalten-Designs (inklusive 'none').
- */
-export const getUnlockedColumnThemes = (level: number, isTestUser = false): IngameColumnThemeOption[] => {
-  if (isTestUser) return INGAME_COLUMN_THEME_OPTIONS;
-  return INGAME_COLUMN_THEME_OPTIONS.filter((opt) => opt.requiredLevel === 0 || opt.requiredLevel <= level);
-};
-
-/**
- * Liefert alle für das Level (oder bei Test-Vollzugriff alle) freigeschalteten Zeilen-Designs (inklusive 'none').
- */
-export const getUnlockedRowThemes = (level: number, isTestUser = false): LeaderboardRowThemeOption[] => {
-  if (isTestUser) return LEADERBOARD_ROW_THEME_OPTIONS;
-  return LEADERBOARD_ROW_THEME_OPTIONS.filter((opt) => opt.requiredLevel === 0 || opt.requiredLevel <= level);
-};
-
-/**
  * Liefert die CSS-Klasse für einen Avatar-Rahmen.
  */
 export const getAvatarFrameClass = (frameId?: string | null): string => {
@@ -670,24 +503,6 @@ export const getAvatarFrameStyle = (frameId?: string | null): CSSProperties => {
   return parseAvatarFrame(frameId).style;
 };
 
-/**
- * Liefert die CSS-Klasse für ein Spalten-Design.
- */
-export const getColumnThemeClass = (themeId?: string | null): string => {
-  if (!themeId || themeId === 'none') return '';
-  const match = INGAME_COLUMN_THEME_OPTIONS.find((c) => c.id === themeId);
-  return match?.className || '';
-};
-
-/**
- * Liefert die CSS-Klasse für ein Zeilen-Design.
- */
-export const getRowThemeClass = (themeId?: string | null): string => {
-  if (!themeId || themeId === 'none') return '';
-  const match = LEADERBOARD_ROW_THEME_OPTIONS.find((r) => r.id === themeId);
-  return match?.className || '';
-};
-
 export const getAvatarFrameOption = (frameId?: string | null): AvatarFrameOption => {
   const parsed = parseAvatarFrame(frameId);
   return (
@@ -695,14 +510,4 @@ export const getAvatarFrameOption = (frameId?: string | null): AvatarFrameOption
     AVATAR_FRAME_OPTIONS.find((f) => f.id === parsed.pattern) ||
     AVATAR_FRAME_OPTIONS[0]
   );
-};
-
-export const getColumnThemeOption = (themeId?: string | null): IngameColumnThemeOption => {
-  if (!themeId || themeId === 'none') return INGAME_COLUMN_THEME_OPTIONS[0];
-  return INGAME_COLUMN_THEME_OPTIONS.find((c) => c.id === themeId) || INGAME_COLUMN_THEME_OPTIONS[0];
-};
-
-export const getRowThemeOption = (themeId?: string | null): LeaderboardRowThemeOption => {
-  if (!themeId || themeId === 'none') return LEADERBOARD_ROW_THEME_OPTIONS[0];
-  return LEADERBOARD_ROW_THEME_OPTIONS.find((r) => r.id === themeId) || LEADERBOARD_ROW_THEME_OPTIONS[0];
 };

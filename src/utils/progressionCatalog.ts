@@ -15,10 +15,15 @@ import {
 import {
   AVATAR_FRAME_OPTIONS,
   FRAME_COLOR_SWATCHES,
-  INGAME_COLUMN_THEME_OPTIONS,
-  LEADERBOARD_ROW_THEME_OPTIONS,
   parseAvatarFrame
 } from '../constants/cosmeticsConfig';
+import {
+  SURFACE_COLOR_LEVELS,
+  SURFACE_ANIMATION_QUESTS,
+  SURFACE_SPECIAL_DESIGNS,
+  SURFACE_SPECIAL_LEVELS,
+  stripHash
+} from './surfaceUnlockUtils';
 import { normalizeFrameStyleId } from '../constants/frameStylesConfig';
 import { LEVEL_QUESTS, QuestDefinition, getQuestTarget } from './questEvaluator';
 
@@ -92,7 +97,7 @@ export const REWARD_CATEGORY_META: Record<
     icon: '📊',
     faIcon: 'fa-table',
     badgeClass: 'bg-blue-500/15 text-blue-600 dark:text-blue-300 border-blue-500/30',
-    sourcesLabel: 'INGAME_COLUMN_THEME_OPTIONS, LEADERBOARD_ROW_THEME_OPTIONS, LEVEL_REWARDS'
+    sourcesLabel: 'SURFACE_COLOR_LEVELS, SURFACE_ANIMATION_QUESTS, SURFACE_SPECIAL_DESIGNS, LEVEL_REWARDS'
   }
 };
 
@@ -850,50 +855,85 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
   }
 
   // =========================================================================
-  // 5. TABELLENHINTERGRÜNDE (INGAME_COLUMN_THEME_OPTIONS + LEADERBOARD_ROW_THEME_OPTIONS + LEVEL_REWARDS)
+  // 5. TABELLENHINTERGRÜNDE (gekoppelt an nameTagConfig + surfaceUnlockUtils)
   // =========================================================================
-  for (const colTheme of INGAME_COLUMN_THEME_OPTIONS) {
-    if (colTheme.id === 'none') continue;
-    const key = `table_theme:column:${colTheme.id}`;
-    const item = upsertItem(key, {
-      id: colTheme.id,
-      category: 'table_theme',
-      subType: 'Spielspalten-Design',
-      label: colTheme.label,
-      description: colTheme.description,
-      preview: {
-        icon: colTheme.icon,
-        cssClass: colTheme.className
-      }
-    });
-    mergeSource(item, {
-      kind: 'level',
-      level: colTheme.requiredLevel,
-      label: `Level ${colTheme.requiredLevel}`,
-      originFile: 'cosmeticsConfig.ts (INGAME_COLUMN_THEME_OPTIONS)'
-    });
-  }
+  for (const surface of ['column', 'tableRow'] as const) {
+    const subType = surface === 'column' ? 'Spielspalten-Design' : 'Ranglisten-Design';
+    const keyPrefix = surface === 'column' ? 'table_theme:column' : 'table_theme:row';
 
-  for (const rowTheme of LEADERBOARD_ROW_THEME_OPTIONS) {
-    if (rowTheme.id === 'none') continue;
-    const key = `table_theme:row:${rowTheme.id}`;
-    const item = upsertItem(key, {
-      id: rowTheme.id,
-      category: 'table_theme',
-      subType: 'Ranglisten-Design',
-      label: rowTheme.label,
-      description: rowTheme.description,
-      preview: {
-        icon: rowTheme.icon,
-        cssClass: rowTheme.className
-      }
-    });
-    mergeSource(item, {
-      kind: 'level',
-      level: rowTheme.requiredLevel,
-      label: `Level ${rowTheme.requiredLevel}`,
-      originFile: 'cosmeticsConfig.ts (LEADERBOARD_ROW_THEME_OPTIONS)'
-    });
+    // Farben pro Level-Gate
+    for (const [hashColorId, reqLevel] of Object.entries(SURFACE_COLOR_LEVELS[surface])) {
+      const colorId = stripHash(hashColorId);
+      const colorOpt = NAME_BG_COLORS.find(c => c.id === colorId);
+      const key = `${keyPrefix}:color:${colorId}`;
+      const item = upsertItem(key, {
+        id: `${colorId}:none`,
+        category: 'table_theme',
+        subType,
+        label: colorOpt ? `${colorOpt.label} (${surface === 'column' ? 'Spalte' : 'Tabelle'})` : colorId,
+        description: `Farb-Hintergrund für ${surface === 'column' ? 'Spielspalte' : 'Ranglisten-Zeile'}`,
+        preview: {
+          swatchHex: colorOpt?.bgHex
+        }
+      });
+      mergeSource(item, {
+        kind: 'level',
+        level: reqLevel,
+        label: `Level ${reqLevel}`,
+        originFile: 'surfaceUnlockUtils.ts (SURFACE_COLOR_LEVELS)'
+      });
+    }
+
+    // Animationen/Muster pro Level + eigener Quest
+    for (const [hashAnimId, rule] of Object.entries(SURFACE_ANIMATION_QUESTS[surface])) {
+      const animId = stripHash(hashAnimId);
+      const animOpt = NAME_BG_ANIMATIONS.find(a => a.id === animId);
+      const quest = LEVEL_QUESTS.find(q => q.id === rule.questId);
+      const key = `${keyPrefix}:anim:${animId}`;
+      const item = upsertItem(key, {
+        id: animId,
+        category: 'table_theme',
+        subType,
+        label: animOpt ? `${animOpt.label} (${surface === 'column' ? 'Spalte' : 'Tabelle'})` : animId,
+        description: quest?.title || animOpt?.description || '',
+        preview: {
+          icon: animOpt?.icon
+        }
+      });
+      mergeSource(item, {
+        kind: 'quest',
+        level: rule.minLevel,
+        label: quest ? `Quest: ${quest.title} (Ab Lv. ${rule.minLevel})` : `Ab Lv. ${rule.minLevel} (${rule.questId})`,
+        questId: rule.questId,
+        questTitle: quest?.title,
+        xpReward: quest?.xpReward,
+        originFile: 'surfaceUnlockUtils.ts (SURFACE_ANIMATION_QUESTS)'
+      });
+    }
+
+    // Level-Spezialdesigns
+    for (const design of SURFACE_SPECIAL_DESIGNS) {
+      const reqLevel = SURFACE_SPECIAL_LEVELS[design.id]?.[surface];
+      if (!reqLevel) continue;
+      const key = `${keyPrefix}:special:${stripHash(design.id)}`;
+      const item = upsertItem(key, {
+        id: stripHash(design.id),
+        category: 'table_theme',
+        subType,
+        label: `${design.label} (${surface === 'column' ? 'Spalte' : 'Tabelle'})`,
+        description: design.description,
+        preview: {
+          icon: design.icon,
+          swatchHex: design.accentHex
+        }
+      });
+      mergeSource(item, {
+        kind: 'level',
+        level: reqLevel,
+        label: `Level ${reqLevel}`,
+        originFile: 'surfaceUnlockUtils.ts (SURFACE_SPECIAL_LEVELS)'
+      });
+    }
   }
 
   for (const lr of LEVEL_REWARDS) {

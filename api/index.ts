@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import * as webpushModule from 'web-push';
 import { calculateGuildLevelAndXP, getGuildCosmetics } from '../src/utils/guildLevel.js';
+import { isTestRoleUser, isAdminRoleUser, normalizeUserRole } from '../src/utils/roleUtils.js';
 
 const webpush: typeof webpushModule = (webpushModule as any).default || webpushModule;
 
@@ -269,6 +270,134 @@ async function getAuthenticatedUserId(req: VercelRequest): Promise<string | null
   }
 }
 
+interface ProfilesRoleCache {
+  map: Map<string, string>;
+  seed: (profiles: any[]) => void;
+  getRole: (userId?: string | null) => string;
+  isTestUserId: (userId?: string | null) => boolean;
+  isAdminUserId: (userId?: string | null) => boolean;
+  isTestProfile: (prof?: any) => boolean;
+  ensureLoaded: (userIds?: string[]) => Promise<void>;
+}
+
+/**
+ * Request-lokaler Rollen-Cache über `public.profiles`, damit `fetchAllSupabaseRows('profiles')`
+ * innerhalb eines Requests nicht mehrfach ausgeführt wird.
+ */
+function createProfilesRoleCache(initialProfiles?: any[]): ProfilesRoleCache {
+  const map = new Map<string, string>();
+  let allLoaded = false;
+
+  const seed = (profiles: any[]) => {
+    if (!Array.isArray(profiles)) return;
+    for (const p of profiles) {
+      if (!p?.id) continue;
+      map.set(String(p.id), normalizeUserRole(p));
+    }
+  };
+
+  if (Array.isArray(initialProfiles) && initialProfiles.length > 0) {
+    seed(initialProfiles);
+    allLoaded = true;
+  }
+
+  const getRole = (userId?: string | null): string => {
+    if (!userId) return '';
+    return map.get(String(userId)) || '';
+  };
+
+  const ensureLoaded = async (userIds?: string[]): Promise<void> => {
+    if (!supabaseAdmin) return;
+    if (Array.isArray(userIds) && userIds.length > 0) {
+      const missing = Array.from(new Set(userIds.map(id => String(id)).filter(id => id && !map.has(id))));
+      if (missing.length === 0) return;
+      const { data } = await supabaseAdmin
+        .from('profiles')
+        .select('id, role')
+        .in('id', missing);
+      if (Array.isArray(data)) {
+        for (const p of data) {
+          if (p?.id) map.set(String(p.id), normalizeUserRole(p));
+        }
+      }
+      return;
+    }
+    if (allLoaded) return;
+    const allProfiles = await fetchAllSupabaseRows('profiles');
+    seed(allProfiles);
+    allLoaded = true;
+  };
+
+  return {
+    map,
+    seed,
+    getRole,
+    isTestUserId: (userId?: string | null) => {
+      if (!userId) return false;
+      return isTestRoleUser(getRole(userId));
+    },
+    isAdminUserId: (userId?: string | null) => {
+      if (!userId) return false;
+      return isAdminRoleUser(getRole(userId));
+    },
+    isTestProfile: (prof?: any) => isTestRoleUser(prof),
+    ensureLoaded
+  };
+}
+
+interface VerifiedCallerContext {
+  userId: string | null;
+  role: string;
+  isAdmin: boolean;
+  isTestUser: boolean;
+}
+
+/**
+ * Ermittelt den Aufrufer ausschließlich aus einem verifizierten Bearer-Token + `profiles.role`
+ * (niemals aus Query-Parametern oder Request-Bodies).
+ */
+async function resolveCallerContext(
+  req: VercelRequest,
+  roleCache?: ProfilesRoleCache
+): Promise<VerifiedCallerContext> {
+  const empty: VerifiedCallerContext = { userId: null, role: '', isAdmin: false, isTestUser: false };
+  const userId = await getAuthenticatedUserId(req);
+  if (!userId || !supabaseAdmin) return empty;
+
+  let role = roleCache ? roleCache.getRole(userId) : '';
+  if (!role && roleCache && !roleCache.map.has(userId)) {
+    try {
+      const { data: prof } = await supabaseAdmin
+        .from('profiles')
+        .select('id, role')
+        .eq('id', userId)
+        .maybeSingle();
+      role = prof ? normalizeUserRole(prof) : '';
+      roleCache.map.set(userId, role);
+    } catch {
+      role = '';
+    }
+  } else if (!role && !roleCache) {
+    try {
+      const { data: prof } = await supabaseAdmin
+        .from('profiles')
+        .select('id, role')
+        .eq('id', userId)
+        .maybeSingle();
+      role = prof ? normalizeUserRole(prof) : '';
+    } catch {
+      role = '';
+    }
+  }
+
+  return {
+    userId,
+    role,
+    isAdmin: isAdminRoleUser(role),
+    isTestUser: isTestRoleUser(role)
+  };
+}
+
 export interface WebPushPayload {
   title: string;
   body: string;
@@ -427,9 +556,16 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
 
     const profileMap: Record<string, any> = {};
     safeProfiles.forEach((p: any) => { if (p?.id) profileMap[p.id] = p; });
+    const roleCache = createProfilesRoleCache(safeProfiles);
+    const caller = await resolveCallerContext(req, roleCache);
+    const rawIncludeTest = req.query?.includeTest;
+    const includeTestParam = Array.isArray(rawIncludeTest) ? rawIncludeTest[0] : rawIncludeTest;
+    const includeTestRows = caller.isAdmin && (includeTestParam === '1' || includeTestParam === 'true');
 
     const achByGame: Record<string, any[]> = {};
     safeAchs.forEach((a: any) => {
+      if (!a) return;
+      if (!includeTestRows && a.user_id && roleCache.isTestUserId(a.user_id)) return;
       const resolvedAchUsername = a.user_id && profileMap[a.user_id]?.username
         ? String(profileMap[a.user_id].username).trim()
         : null;
@@ -459,9 +595,10 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
     const rows = safeResults
       .filter((r: any) => {
         if (!r) return false;
-        if (r.user_id && profileMap[r.user_id]) {
+        if (r.user_id) {
+          if (!includeTestRows && roleCache.isTestUserId(r.user_id)) return false;
           const prof = profileMap[r.user_id];
-          if (prof.show_records === false) return false;
+          if (prof && prof.show_records === false) return false;
         }
         return true;
       })
@@ -721,7 +858,34 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
             }
           });
           if (achInserts.length > 0) {
-            await supabaseAdmin.from('achievements').insert(achInserts);
+            // Idempotenz-Schutz für Monats-Achievements (Gast): nie doppelt pro Spielername & Monat einfügen
+            const monthlyGuestInserts = achInserts.filter(r => /^monthly_standard_win_(0[1-9]|1[0-2])$/.test(String(r.achievement_id || '')));
+            let filteredGuestInserts = achInserts;
+            if (monthlyGuestInserts.length > 0) {
+              const monthlyIds = Array.from(new Set(monthlyGuestInserts.map(r => String(r.achievement_id))));
+              const { data: existingMonthlyRows } = await supabaseAdmin
+                .from('achievements')
+                .select('achievement_id, player_name, user_id')
+                .is('user_id', null)
+                .in('achievement_id', monthlyIds);
+              const existingGuestMonthlyKeys = new Set<string>();
+              (existingMonthlyRows || []).forEach((row: any) => {
+                const aid = String(row.achievement_id || '').trim();
+                const pname = String(row.player_name || '').trim().toLowerCase();
+                if (aid && pname) existingGuestMonthlyKeys.add(`${aid}|${pname}`);
+              });
+              filteredGuestInserts = achInserts.filter(r => {
+                const aid = String(r.achievement_id || '').trim();
+                if (!/^monthly_standard_win_(0[1-9]|1[0-2])$/.test(aid)) return true;
+                const key = `${aid}|${String(r.player_name || '').trim().toLowerCase()}`;
+                if (existingGuestMonthlyKeys.has(key)) return false;
+                existingGuestMonthlyKeys.add(key);
+                return true;
+              });
+            }
+            if (filteredGuestInserts.length > 0) {
+              await supabaseAdmin.from('achievements').insert(filteredGuestInserts);
+            }
           }
         }
       }
@@ -778,6 +942,26 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l1_3x_standard_total_lt11', level: 1, title: 'Erziele 3x ein Total < 11g im Standardspiel', xpReward: 10, metric: 'total_less_than', targetValue: 11, threshold: 11, targetCount: 3, gameMode: 'Standardspiel' },
   { id: 'l1_3x_standard_avg_lt6', level: 1, title: 'Erziele 3x einen Durchschnitt < 6g im Standardspiel', xpReward: 10, metric: 'avg_less_than', targetValue: 6, threshold: 6, targetCount: 3, gameMode: 'Standardspiel' },
   { id: 'l1_3x_speed_score_lt19', level: 1, title: 'Erziele 3x einen Score < 19 im Speedwiegen', xpReward: 10, metric: 'score_less_than', targetValue: 19, threshold: 19, targetCount: 3, gameMode: 'Speedwiegen' },
+  {
+    id: 'quest_login_14_days',
+    level: 1,
+    title: 'Treuer Gast',
+    description: 'Logge dich an 14 verschiedenen Tagen in Bundeswiega ein.',
+    xpReward: 10,
+    metric: 'unique_login_days_count',
+    targetValue: 14,
+    targetCount: 14
+  },
+  {
+    id: 'quest_spectate_3_friend_games',
+    level: 1,
+    title: 'Beobachter',
+    description: 'Nutze den Livestream und schaue 3 verschiedenen Spielen deiner Freunde zu.',
+    xpReward: 10,
+    metric: 'spectate_friend_games_count',
+    targetValue: 3,
+    targetCount: 3
+  },
 
   // --- LEVEL 2 ---
   { id: 'l2_10_standard', level: 2, title: 'Spiele 10 Standardspiele', xpReward: 10, metric: 'games_count', targetValue: 10, targetCount: 10, gameMode: 'Standardspiel' },
@@ -1294,7 +1478,35 @@ const SERVER_LEVEL_QUESTS = [
   { id: 'l10_teamwiegen_40', level: 10, title: 'Nimm an 40 Teamwiegen teil', xpReward: 70, metric: 'teamwiegen_count', targetValue: 40, targetCount: 40 },
   { id: 'l10_tournament_25', level: 10, title: 'Nimm an 25 Turnieren teil', xpReward: 75, titleReward: 'Turnier-Gott', metric: 'tournament_count', targetValue: 25, targetCount: 25 },
   { id: 'l10_legend_avg', level: 10, title: 'Legendreifer Durchschnitt unter 0,8 Gramm', xpReward: 100, titleReward: 'Unantastbar', metric: 'avg_less_than', targetValue: 0.8, threshold: 0.8, targetCount: 1 },
-  { id: 'l10_20x_zero_schnaepse', level: 10, title: 'Absolviere 20 Spiele völlig ohne Schnäpse', xpReward: 80, titleReward: 'Fehlerfrei', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 20 }
+  { id: 'l10_20x_zero_schnaepse', level: 10, title: 'Absolviere 20 Spiele völlig ohne Schnäpse', xpReward: 80, titleReward: 'Fehlerfrei', metric: 'max_schnaepse', targetValue: 0, threshold: 0, targetCount: 20 },
+
+  // --- SPALTEN-HINTERGRÜNDE (Live-Spieltabelle, ab Level 5, Zähler erst ab Aktivierung) ---
+  { id: 'col_carbon_30_games', level: 5, title: 'Spalte Carbon: Absolviere 30 Spiele', xpReward: 20, metric: 'games_count', targetValue: 30, targetCount: 30, rewardTargetType: 'column_bg', surfaceAnimationReward: '#carbon', rewardDescription: 'Spalten-Muster: Carbon' },
+  { id: 'col_flag_8_team', level: 5, title: 'Spalte Fahne: Nimm an 8 Teamwiegen teil', xpReward: 20, metric: 'teamwiegen_count', targetValue: 8, targetCount: 8, rewardTargetType: 'column_bg', surfaceAnimationReward: '#flag', rewardDescription: 'Spalten-Muster: Fahne' },
+  { id: 'col_tartan_75_ach', level: 5, title: 'Spalte Schottenmuster: Sammle 75 Achievements', xpReward: 20, metric: 'achievements_count', targetValue: 75, targetCount: 75, rewardTargetType: 'column_bg', surfaceAnimationReward: '#tartan', rewardDescription: 'Spalten-Muster: Schottenmuster' },
+  { id: 'col_matrix_15_speed', level: 6, title: 'Spalte Matrix: Spiele 15 Speedwiegen', xpReward: 25, metric: 'games_count', targetValue: 15, targetCount: 15, gameMode: 'Speedwiegen', rewardTargetType: 'column_bg', surfaceAnimationReward: '#matrix', rewardDescription: 'Spalten-Animation: Matrix' },
+  { id: 'col_cyberpunk_8_avg5', level: 6, title: 'Spalte Cyberpunk: 8x Ø unter 5,0g', xpReward: 25, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 8, rewardTargetType: 'column_bg', surfaceAnimationReward: '#cyberpunk', rewardDescription: 'Spalten-Animation: Cyberpunk' },
+  { id: 'col_glitter_12_team', level: 6, title: 'Spalte Glitzer: Nimm an 12 Teamwiegen teil', xpReward: 25, metric: 'teamwiegen_count', targetValue: 12, targetCount: 12, rewardTargetType: 'column_bg', surfaceAnimationReward: '#glitter', rewardDescription: 'Spalten-Animation: Glitzer' },
+  { id: 'col_lightning_15_schnaps', level: 7, title: 'Spalte Blitze: Triff 15x eine Schnapszahl', xpReward: 30, metric: 'schnapszahl_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#lightning', rewardDescription: 'Spalten-Animation: Blitze' },
+  { id: 'col_fire_15_bullseye', level: 7, title: 'Spalte Feuer: Lande 15 Volltreffer (0g)', xpReward: 30, metric: 'perfect_hits_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#fire', rewardDescription: 'Spalten-Animation: Feuer' },
+  { id: 'col_snow_15_tie', level: 7, title: 'Spalte Schnee: 15x gleiches Gewicht wie Mitspieler', xpReward: 30, metric: 'same_weight_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#snow', rewardDescription: 'Spalten-Animation: Schnee' },
+  { id: 'col_waves_15_hundred', level: 7, title: 'Spalte Wellen: Triff 15x eine glatte Hunderterzahl', xpReward: 30, metric: 'hundreds_count', targetValue: 15, targetCount: 15, rewardTargetType: 'column_bg', surfaceAnimationReward: '#waves', rewardDescription: 'Spalten-Animation: Wellen' },
+  { id: 'col_sakura_setup', level: 8, title: 'Spalte Kirschblüte: Volles Setup inkl. aktiver Spaltenfarbe/-design', xpReward: 35, metric: 'full_col_cosmetic_setup_count', targetValue: 1, targetCount: 1, rewardTargetType: 'column_bg', surfaceAnimationReward: '#sakura-branches', rewardDescription: 'Spalten-Animation: Kirschblütenzweige' },
+  { id: 'col_pumpkin_3_night', level: 8, title: 'Spalte Kürbis: 3 Standardspiele zwischen 00 und 03 Uhr', xpReward: 35, metric: 'standard_night_0_3_count', targetValue: 3, targetCount: 3, gameMode: 'Standardspiel', rewardTargetType: 'column_bg', surfaceAnimationReward: '#pumpkin-spook', rewardDescription: 'Spalten-Animation: Kürbis-Spuk' },
+
+  // --- TABELLENZEILEN-HINTERGRÜNDE (Championswieg / Rangliste, ab Level 7, Zähler erst ab Aktivierung) ---
+  { id: 'tbl_carbon_50_games', level: 7, title: 'Tabelle Carbon: Absolviere 50 Spiele', xpReward: 30, metric: 'games_count', targetValue: 50, targetCount: 50, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#carbon', rewardDescription: 'Tabellen-Muster: Carbon' },
+  { id: 'tbl_flag_12_team', level: 7, title: 'Tabelle Fahne: Nimm an 12 Teamwiegen teil', xpReward: 30, metric: 'teamwiegen_count', targetValue: 12, targetCount: 12, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#flag', rewardDescription: 'Tabellen-Muster: Fahne' },
+  { id: 'tbl_tartan_100_ach', level: 7, title: 'Tabelle Schottenmuster: Sammle 100 Achievements', xpReward: 30, metric: 'achievements_count', targetValue: 100, targetCount: 100, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#tartan', rewardDescription: 'Tabellen-Muster: Schottenmuster' },
+  { id: 'tbl_matrix_25_speed', level: 8, title: 'Tabelle Matrix: Spiele 25 Speedwiegen', xpReward: 35, metric: 'games_count', targetValue: 25, targetCount: 25, gameMode: 'Speedwiegen', rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#matrix', rewardDescription: 'Tabellen-Animation: Matrix' },
+  { id: 'tbl_cyberpunk_12_avg5', level: 8, title: 'Tabelle Cyberpunk: 12x Ø unter 5,0g', xpReward: 35, metric: 'avg_less_than', targetValue: 5.0, threshold: 5.0, targetCount: 12, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#cyberpunk', rewardDescription: 'Tabellen-Animation: Cyberpunk' },
+  { id: 'tbl_glitter_20_team', level: 8, title: 'Tabelle Glitzer: Nimm an 20 Teamwiegen teil', xpReward: 35, metric: 'teamwiegen_count', targetValue: 20, targetCount: 20, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#glitter', rewardDescription: 'Tabellen-Animation: Glitzer' },
+  { id: 'tbl_lightning_25_schnaps', level: 9, title: 'Tabelle Blitze: Triff 25x eine Schnapszahl', xpReward: 40, metric: 'schnapszahl_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#lightning', rewardDescription: 'Tabellen-Animation: Blitze' },
+  { id: 'tbl_fire_25_bullseye', level: 9, title: 'Tabelle Feuer: Lande 25 Volltreffer (0g)', xpReward: 40, metric: 'perfect_hits_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#fire', rewardDescription: 'Tabellen-Animation: Feuer' },
+  { id: 'tbl_snow_25_tie', level: 9, title: 'Tabelle Schnee: 25x gleiches Gewicht wie Mitspieler', xpReward: 40, metric: 'same_weight_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#snow', rewardDescription: 'Tabellen-Animation: Schnee' },
+  { id: 'tbl_waves_25_hundred', level: 9, title: 'Tabelle Wellen: Triff 25x eine glatte Hunderterzahl', xpReward: 40, metric: 'hundreds_count', targetValue: 25, targetCount: 25, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#waves', rewardDescription: 'Tabellen-Animation: Wellen' },
+  { id: 'tbl_sakura_win', level: 10, title: 'Tabelle Kirschblüte: Gewinne 1 Spiel mit aktivem Tabellen-Design', xpReward: 45, metric: 'win_with_table_theme_count', targetValue: 1, targetCount: 1, rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#sakura-branches', rewardDescription: 'Tabellen-Animation: Kirschblütenzweige' },
+  { id: 'tbl_pumpkin_5_night', level: 10, title: 'Tabelle Kürbis: 5 Standardspiele zwischen 00 und 03 Uhr', xpReward: 45, metric: 'standard_night_0_3_count', targetValue: 5, targetCount: 5, gameMode: 'Standardspiel', rewardTargetType: 'table_row_bg', surfaceAnimationReward: '#pumpkin-spook', rewardDescription: 'Tabellen-Animation: Kürbis-Spuk' }
 ];
 
 function getCanonicalTournamentKey(r: any): string | null {
@@ -1452,6 +1664,20 @@ function hasServerFullCosmeticSetup(profile: any, effectiveAvatarUrl?: string): 
   }
 
   return hasAvatar && hasBg && hasGlow && hasAvatarFrame;
+}
+
+function isServerActiveSurfaceTheme(rawTheme: any): boolean {
+  if (typeof rawTheme !== 'string') return false;
+  const trimmed = rawTheme.trim().toLowerCase();
+  if (!trimmed || trimmed === 'none' || trimmed === 'none:none' || trimmed === 'standard' || trimmed === 'default') {
+    return false;
+  }
+  return true;
+}
+
+function hasServerFullColumnCosmeticSetup(profile: any, effectiveAvatarUrl?: string): boolean {
+  if (!hasServerFullCosmeticSetup(profile, effectiveAvatarUrl)) return false;
+  return isServerActiveSurfaceTheme(profile?.ingame_column_theme);
 }
 
 async function appendServerDailyXp(
@@ -2145,6 +2371,27 @@ async function runServerEvaluateQuestsForUser(
           break;
         }
 
+        case 'full_col_cosmetic_setup_count': {
+          const count = storedProgress + metricInc;
+          const isFullCol = hasServerFullColumnCosmeticSetup(profile, effectiveAvatarUrl);
+          progress = Math.max(progress, count, isFullCol ? 1 : 0);
+          break;
+        }
+
+        case 'win_with_table_theme_count': {
+          const count = storedProgress + metricInc;
+          const hasActiveTable = isServerActiveSurfaceTheme(profile?.leaderboard_row_theme);
+          const winMatches = hasActiveTable
+            ? questResults.filter(r => {
+                const isWin = r.is_winner === true || r.rank === 1 || r.won === true;
+                const isDisq = Boolean(r.disqualified || r.isDisqualified);
+                return isWin && !isDisq;
+              }).length
+            : 0;
+          progress = Math.max(progress, count, winMatches);
+          break;
+        }
+
         case 'standard_night_0_3_count': {
           const count = storedProgress + metricInc;
           const nightMatches = questResults.filter(r => {
@@ -2188,12 +2435,35 @@ async function runServerEvaluateQuestsForUser(
           const count = storedProgress + metricInc;
           const loginDaysArr: Array<{ day: string; ts: number }> = Array.isArray(authUserMeta?.login_days) ? authUserMeta.login_days : [];
           const uniqueDays = new Set<string>();
+          const ignoreStartSkew = q.id === 'quest_login_14_days';
           for (const entry of loginDaysArr) {
-            if (entry && entry.day && typeof entry.ts === 'number' && entry.ts >= questCreatedAtMs) {
-              uniqueDays.add(entry.day);
+            if (
+              entry &&
+              typeof entry.day === 'string' &&
+              entry.day.trim() &&
+              (ignoreStartSkew || (typeof entry.ts === 'number' && entry.ts >= questCreatedAtMs))
+            ) {
+              uniqueDays.add(entry.day.trim());
             }
           }
           progress = Math.max(progress, count, uniqueDays.size);
+          break;
+        }
+
+        case 'spectate_friend_games_count': {
+          const count = storedProgress + metricInc;
+          const spectatedArr: Array<{ gameId: string; ts: number }> = Array.isArray(authUserMeta?.spectated_friend_games)
+            ? authUserMeta.spectated_friend_games
+            : [];
+          const uniqueGameIds = new Set<string>();
+          const ignoreStartSkew = q.id === 'quest_spectate_3_friend_games';
+          for (const entry of spectatedArr) {
+            const gid = typeof entry?.gameId === 'string' ? entry.gameId.trim() : '';
+            if (gid && (ignoreStartSkew || (typeof entry.ts === 'number' && entry.ts >= questCreatedAtMs))) {
+              uniqueGameIds.add(gid);
+            }
+          }
+          progress = Math.max(progress, count, uniqueGameIds.size);
           break;
         }
 
@@ -2642,9 +2912,31 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
           });
 
         if (achInserts.length > 0) {
-          const { error: achErr } = await supabaseAdmin.from('achievements').insert(achInserts);
-          if (achErr) {
-            console.error("Fehler beim Speichern in achievements:", achErr);
+          // Idempotenz-Schutz für Monats-Achievements: nie doppelt pro User/Gast & Monat einfügen
+          const monthlyInserts = achInserts.filter(r => /^monthly_standard_win_(0[1-9]|1[0-2])$/.test(String(r.achievement_id || '')));
+          let filteredInserts = achInserts;
+          if (monthlyInserts.length > 0) {
+            const monthlyIds = Array.from(new Set(monthlyInserts.map(r => String(r.achievement_id))));
+            const existingQuery = userId
+              ? supabaseAdmin.from('achievements').select('achievement_id').eq('user_id', userId).in('achievement_id', monthlyIds)
+              : supabaseAdmin.from('achievements').select('achievement_id').is('user_id', null).eq('player_name', insertPayload.player_name).in('achievement_id', monthlyIds);
+            const { data: existingMonthlyRows } = await existingQuery;
+            const existingMonthlyIds = new Set<string>(
+              (existingMonthlyRows || []).map((row: any) => String(row.achievement_id || '').trim())
+            );
+            filteredInserts = achInserts.filter(r => {
+              const aid = String(r.achievement_id || '').trim();
+              if (!/^monthly_standard_win_(0[1-9]|1[0-2])$/.test(aid)) return true;
+              if (existingMonthlyIds.has(aid)) return false;
+              existingMonthlyIds.add(aid);
+              return true;
+            });
+          }
+          if (filteredInserts.length > 0) {
+            const { error: achErr } = await supabaseAdmin.from('achievements').insert(filteredInserts);
+            if (achErr) {
+              console.error("Fehler beim Speichern in achievements:", achErr);
+            }
           }
         }
       } catch (achEx) {
@@ -3068,11 +3360,127 @@ async function handleRecordLogin(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       success: true,
       loginDaysCount,
+      bonusXpEarned: qRes.bonusXpEarned || 0,
       questProgress: qRes.updatedQuestProgress
     });
   } catch (err: any) {
     console.error('handleRecordLogin Crash:', err);
     return res.status(200).json({ success: false, error: err?.message || 'Error' });
+  }
+}
+
+// ─── 8f. RECORD SPECTATED FRIEND GAME (POST /api/users/record-spectate) ───
+async function handleRecordSpectate(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  try {
+    if (!supabaseAdmin) {
+      return res.status(200).json({ success: false, counted: false, error: 'DB uninitialized' });
+    }
+
+    const body = parseBody(req);
+    const caller = await resolveCallerContext(req);
+    const rawUserId = caller.userId;
+    if (!rawUserId) {
+      return res.status(401).json({ success: false, counted: false, error: 'Nicht autorisiert.' });
+    }
+    const userId = rawUserId.trim();
+
+    const rawGameId = body?.gameId || body?.game_id;
+    const gameId = typeof rawGameId === 'string' ? rawGameId.trim() : '';
+    if (!gameId) {
+      return res.status(400).json({ success: false, counted: false, error: 'gameId fehlt.' });
+    }
+
+    // 1. Aktives Spiel & Host validieren
+    const { data: activeGame } = await supabaseAdmin
+      .from('active_games')
+      .select('id, host_user_id, status')
+      .eq('id', gameId)
+      .maybeSingle();
+
+    const hostUserId = typeof activeGame?.host_user_id === 'string' ? activeGame.host_user_id.trim() : '';
+    if (!activeGame || !hostUserId) {
+      return res.status(200).json({ success: false, counted: false, reason: 'game_not_found' });
+    }
+
+    // 2. Eigene Spiele nicht zählen
+    if (hostUserId === userId) {
+      return res.status(200).json({ success: true, counted: false, reason: 'own_game' });
+    }
+
+    // 3. Echte angenommene Freundschaft prüfen
+    const { data: friendship } = await supabaseAdmin
+      .from('friendships')
+      .select('id')
+      .eq('status', 'accepted')
+      .or(
+        `and(requester_id.eq.${userId},receiver_id.eq.${hostUserId}),and(requester_id.eq.${hostUserId},receiver_id.eq.${userId})`
+      )
+      .limit(1)
+      .maybeSingle();
+
+    if (!friendship) {
+      return res.status(200).json({ success: true, counted: false, reason: 'not_friend' });
+    }
+
+    // 4. Test-Account-Host für Nicht-Admins ausschließen
+    const { data: hostProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('id, role')
+      .eq('id', hostUserId)
+      .maybeSingle();
+
+    if (isTestRoleUser(hostProfile) && !caller.isAdmin) {
+      return res.status(200).json({ success: true, counted: false, reason: 'test_host_excluded' });
+    }
+
+    // 5. Idempotent pro gameId speichern (user_metadata.spectated_friend_games)
+    let added = false;
+    let spectatedGamesCount = 0;
+    if (supabaseAdmin.auth?.admin?.getUserById) {
+      try {
+        const { data: uData } = await supabaseAdmin.auth.admin.getUserById(userId);
+        const existingMeta = { ...(uData?.user?.user_metadata || {}) };
+        const prevGames: Array<{ gameId: string; ts: number }> = Array.isArray(existingMeta.spectated_friend_games)
+          ? [...existingMeta.spectated_friend_games]
+          : [];
+        const uniqueIds = new Set(
+          prevGames
+            .filter(entry => entry && typeof entry.gameId === 'string' && entry.gameId.trim())
+            .map(entry => entry.gameId.trim())
+        );
+
+        if (!uniqueIds.has(gameId)) {
+          prevGames.push({ gameId, ts: Date.now() });
+          const trimmed = prevGames.length > 200 ? prevGames.slice(prevGames.length - 200) : prevGames;
+          await supabaseAdmin.auth.admin.updateUserById(userId, {
+            user_metadata: {
+              ...existingMeta,
+              spectated_friend_games: trimmed
+            }
+          });
+          added = true;
+          spectatedGamesCount = uniqueIds.size + 1;
+        } else {
+          spectatedGamesCount = uniqueIds.size;
+        }
+      } catch (metaErr) {
+        console.warn('handleRecordSpectate metadata update warning:', metaErr);
+      }
+    }
+
+    const qRes = await serverEvaluateQuestsForUser(userId, {});
+    return res.status(200).json({
+      success: true,
+      counted: added,
+      reason: added ? 'counted' : 'already_counted',
+      spectatedGamesCount,
+      bonusXpEarned: qRes.bonusXpEarned || 0,
+      questProgress: qRes.updatedQuestProgress
+    });
+  } catch (err: any) {
+    console.error('handleRecordSpectate Crash:', err);
+    return res.status(200).json({ success: false, counted: false, error: err?.message || 'Error' });
   }
 }
 
@@ -3921,7 +4329,7 @@ function isStandardspiel500(rawMode?: string | null): boolean {
 }
 
 // Berechnet die aggregierten Statistiken aller Spieler, die keiner Wiegschaft angehören
-async function calculateFreePlayersStats(): Promise<{
+async function calculateFreePlayersStats(roleCache?: ProfilesRoleCache): Promise<{
   gamesCount: number;
   avg: number;
   totalSchnaepse: number;
@@ -3939,6 +4347,7 @@ async function calculateFreePlayersStats(): Promise<{
   if (!supabaseAdmin) return defaultStats;
 
   try {
+    const cache = roleCache || createProfilesRoleCache();
     const { data: allMembers } = await supabaseAdmin
       .from('guild_members')
       .select('user_id');
@@ -3949,7 +4358,13 @@ async function calculateFreePlayersStats(): Promise<{
       .from('game_results')
       .select('user_id, game_mode, avg, schnaepse, total');
 
+    const userIdsToCheck: string[] = Array.from(
+      new Set<string>((allGames || []).map((g: any) => g.user_id).filter(Boolean).map((id: any) => String(id)))
+    );
+    await cache.ensureLoaded(userIdsToCheck);
+
     const freeGames = (allGames || []).filter((g: any) => {
+      if (g.user_id && cache.isTestUserId(g.user_id)) return false;
       if (g.user_id && guildMemberIds.has(g.user_id)) return false;
       return isStandardspiel500(g.game_mode);
     });
@@ -3983,8 +4398,11 @@ export async function handleGetMyGuild(req: VercelRequest, res: VercelResponse) 
     const rawUserId = req.query.userId || req.query.user_id || safeQueryParam(req, 'userId') || safeQueryParam(req, 'user_id') || parseBody(req).userId;
     const userId = Array.isArray(rawUserId) ? rawUserId[0] : (typeof rawUserId === 'string' ? rawUserId : null);
 
+    const roleCache = createProfilesRoleCache();
+    const caller = await resolveCallerContext(req, roleCache);
+
     if (!userId) {
-      const freeStats = await calculateFreePlayersStats();
+      const freeStats = await calculateFreePlayersStats(roleCache);
       return res.status(200).json({ success: true, inGuild: false, guild: null, myRole: null, members: [], stats: freeStats, freePlayersStats: freeStats, pendingInvites: [] });
     }
 
@@ -4029,7 +4447,7 @@ export async function handleGetMyGuild(req: VercelRequest, res: VercelResponse) 
     }
 
     if (memberErr || !memberRecord) {
-      const freeStats = await calculateFreePlayersStats();
+      const freeStats = await calculateFreePlayersStats(roleCache);
       return res.status(200).json({
         success: true,
         inGuild: false,
@@ -4050,7 +4468,7 @@ export async function handleGetMyGuild(req: VercelRequest, res: VercelResponse) 
       .maybeSingle();
 
     if (guildErr || !guild) {
-      const freeStats = await calculateFreePlayersStats();
+      const freeStats = await calculateFreePlayersStats(roleCache);
       return res.status(200).json({
         success: true,
         inGuild: false,
@@ -4072,38 +4490,53 @@ export async function handleGetMyGuild(req: VercelRequest, res: VercelResponse) 
 
     let members: any[] = [];
     const memberUserIds = (membersRaw || []).map(m => m.user_id);
+    const nonTestMemberUserIds: string[] = [];
     if (membersRaw && membersRaw.length > 0) {
       const { data: profiles } = await supabaseAdmin
         .from('profiles')
-        .select('id, username, display_name, avatar_url, title, selected_title, active_title, level, xp, name_bg_color')
+        .select('id, username, display_name, avatar_url, title, selected_title, active_title, level, xp, name_bg_color, role')
         .in('id', memberUserIds);
 
+      roleCache.seed(profiles || []);
       const profileMap = new Map(profiles?.map((p: any) => [String(p.id), p]) || []);
 
-      members = membersRaw.map((m: any) => {
-        const uid = String(m.user_id || '');
-        const prof: any = profileMap.get(uid) || {};
-        const resolvedName = prof?.username || prof?.display_name || 'Spieler';
+      members = membersRaw
+        .filter((m: any) => {
+          const uid = String(m.user_id || '');
+          const isMemberTest = roleCache.isTestUserId(uid);
+          if (!isMemberTest) {
+            nonTestMemberUserIds.push(uid);
+            return true;
+          }
+          // Test-Accounts in der Mitgliederliste nur für Admins oder den Account selbst anzeigen
+          return caller.isAdmin || uid === caller.userId;
+        })
+        .map((m: any) => {
+          const uid = String(m.user_id || '');
+          const prof: any = profileMap.get(uid) || {};
+          const resolvedName = prof?.username || prof?.display_name || 'Spieler';
+          const isMemberTest = roleCache.isTestUserId(uid);
 
-        return {
-          id: m.id || `gm_${m.guild_id}_${uid}`,
-          user_id: uid,
-          role: m.role,
-          joined_at: m.joined_at,
-          username: resolvedName,
-          name: resolvedName,
-          display_name: resolvedName,
-          player_name: resolvedName,
-          avatar_url: prof?.avatar_url || null,
-          title: prof?.selected_title || prof?.active_title || prof?.title || '',
-          level: prof?.level || 1,
-          xp: prof?.xp || 0,
-          name_bg_color: prof?.name_bg_color || 'none',
-          name_glow: (prof as any)?.name_glow || 'none'
-        };
-      });
+          return {
+            id: m.id || `gm_${m.guild_id}_${uid}`,
+            user_id: uid,
+            role: m.role,
+            joined_at: m.joined_at,
+            username: resolvedName,
+            name: resolvedName,
+            display_name: resolvedName,
+            player_name: resolvedName,
+            avatar_url: prof?.avatar_url || null,
+            title: prof?.selected_title || prof?.active_title || prof?.title || '',
+            level: prof?.level || 1,
+            xp: prof?.xp || 0,
+            name_bg_color: prof?.name_bg_color || 'none',
+            name_glow: (prof as any)?.name_glow || 'none',
+            ...(isMemberTest && (caller.isAdmin || uid === caller.userId) ? { isTestUser: true } : {})
+          };
+        });
     }
-    // Aggregierte Statistiken (Standardspiel 500ml aller Mitglieder)
+    // Aggregierte Statistiken (Standardspiel 500ml aller Nicht-Test-Mitglieder)
     let stats = {
       gamesCount: 0,
       avg: 0,
@@ -4112,14 +4545,17 @@ export async function handleGetMyGuild(req: VercelRequest, res: VercelResponse) 
       total: 0
     };
 
-    if (memberUserIds.length > 0) {
+    if (nonTestMemberUserIds.length > 0) {
       const { data: memberGames } = await supabaseAdmin
         .from('game_results')
-        .select('game_mode, avg, schnaepse, total')
-        .in('user_id', memberUserIds);
+        .select('user_id, game_mode, avg, schnaepse, total')
+        .in('user_id', nonTestMemberUserIds);
 
       const allGames = memberGames || [];
-      const games = allGames.filter((g: any) => isStandardspiel500(g.game_mode));
+      const games = allGames.filter((g: any) => {
+        if (g.user_id && roleCache.isTestUserId(g.user_id)) return false;
+        return isStandardspiel500(g.game_mode);
+      });
 
       if (games.length > 0) {
         const count = games.length;
@@ -4762,7 +5198,7 @@ async function handleGuildLeaderboard(req: VercelRequest, res: VercelResponse) {
       supabaseAdmin.from('guilds').select('*'),
       supabaseAdmin.from('guild_members').select('id, guild_id, user_id, role, joined_at'),
       supabaseAdmin.from('game_results').select('user_id, player_name, game_mode, avg, schnaepse, total, is_guest'),
-      supabaseAdmin.from('profiles').select('id, username, display_name, avatar_url, title, selected_title, active_title, level, xp, name_bg_color')
+      supabaseAdmin.from('profiles').select('id, username, display_name, avatar_url, title, selected_title, active_title, level, xp, name_bg_color, role')
     ]);
 
     if (profilesRes?.error) {
@@ -4773,9 +5209,25 @@ async function handleGuildLeaderboard(req: VercelRequest, res: VercelResponse) {
     }
 
     const allGuilds = guildsRes?.data || [];
-    const allMembers = membersRes?.data || [];
-    const allGames = gamesRes?.data || [];
-    const allProfiles = profilesRes?.data || [];
+    const allMembersRaw = membersRes?.data || [];
+    const allGamesRaw = gamesRes?.data || [];
+    const allProfilesRaw = profilesRes?.data || [];
+
+    const roleCache = createProfilesRoleCache(allProfilesRaw);
+    const caller = await resolveCallerContext(req, roleCache);
+    const rawIncludeTest = req.query?.includeTest;
+    const includeTestParam = Array.isArray(rawIncludeTest) ? rawIncludeTest[0] : rawIncludeTest;
+    const includeTest = caller.isAdmin && (includeTestParam === '1' || includeTestParam === 'true');
+
+    const allProfiles = includeTest
+      ? allProfilesRaw
+      : allProfilesRaw.filter((p: any) => !roleCache.isTestProfile(p));
+    const allMembers = includeTest
+      ? allMembersRaw
+      : allMembersRaw.filter((m: any) => !m?.user_id || !roleCache.isTestUserId(m.user_id));
+    const allGames = includeTest
+      ? allGamesRaw
+      : allGamesRaw.filter((g: any) => !g?.user_id || !roleCache.isTestUserId(g.user_id));
 
     // Map: userId -> Profile
     const profileMap: Record<string, any> = {};
@@ -5553,6 +6005,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (pathname === '/users/record-login' || pathname === '/record-login') {
       return await handleRecordLogin(req, res);
+    }
+    if (pathname === '/users/record-spectate' || pathname === '/record-spectate') {
+      return await handleRecordSpectate(req, res);
     }
     if (pathname === '/users/list' || pathname === '/users') {
       return await handleUsersList(req, res);

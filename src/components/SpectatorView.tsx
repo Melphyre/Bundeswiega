@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../supabaseClient';
 import { ActiveGame } from '../services/activeGamesService';
+import { recordSpectatedFriendGameClient } from '../utils/questEvaluator';
 import { LiveSpectatorPresence } from './LiveSpectatorPresence';
 import {
   useLiveEmojiReactions,
@@ -12,7 +13,8 @@ import PlayerAvatar from './PlayerAvatar';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import PlayerLevelBadge from './PlayerLevelBadge';
 import { BRAND_COLOR, DARK_GRAY, PLAYER_COLORS } from '../constants';
-import { getColumnThemeClass } from '../constants/cosmeticsConfig';
+import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
+import { isActiveSurfaceTheme } from '../utils/surfaceUnlockUtils';
 
 interface SpectatorViewProps {
   initialGame: ActiveGame;
@@ -24,17 +26,35 @@ interface SpectatorViewProps {
   };
   onClose: () => void;
   darkMode?: boolean;
+  accessToken?: string;
+  isAdmin?: boolean;
+  friendIds?: string[];
 }
 
 export const SpectatorView: React.FC<SpectatorViewProps> = ({
   initialGame,
   currentUser,
   onClose,
-  darkMode = true
+  darkMode = true,
+  accessToken,
+  isAdmin = false,
+  friendIds
 }) => {
   const [game, setGame] = useState<ActiveGame>(initialGame);
   const [now, setNow] = useState(Date.now());
   const [isConnected, setIsConnected] = useState(true);
+  const recordedGameIdRef = useRef<string | null>(null);
+  const accessTokenRef = useRef(accessToken);
+  const isAdminRef = useRef(isAdmin);
+  const friendIdsRef = useRef(friendIds);
+  const hostProfileRoleRef = useRef<string>(String((initialGame.host_profile as any)?.role || '').toLowerCase());
+
+  useEffect(() => {
+    accessTokenRef.current = accessToken;
+    isAdminRef.current = isAdmin;
+    friendIdsRef.current = friendIds;
+    hostProfileRoleRef.current = String((game.host_profile as any)?.role || '').toLowerCase();
+  }, [accessToken, isAdmin, friendIds, game.host_profile]);
 
   const {
     reactions,
@@ -56,19 +76,68 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
   useEffect(() => {
     if (!game.id) return;
 
-    // Direkt initiale Zeile laden für absolute Frische
+    // Direkt initiale Zeile laden für absolute Frische & Host-Prüfung (Zuschauer-Quest)
     supabase
       .from('active_games')
       .select('*')
       .eq('id', game.id)
       .single()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (data && !error) {
           setGame(prev => ({
             ...prev,
             ...data,
             host_profile: prev.host_profile
           }));
+
+          // Einmalig pro Spiel-ID Livestream-Quest-Fortschritt erfassen (keine Gäste / keine eigenen Spiele / keine Nicht-Freunde)
+          const hostId = typeof data.host_user_id === 'string' ? data.host_user_id : '';
+          const viewerId = currentUser?.id || '';
+          const currentFriendIds = friendIdsRef.current;
+          const isHostKnownFriend = !Array.isArray(currentFriendIds) || currentFriendIds.includes(hostId);
+          const isHostTestAccount = hostProfileRoleRef.current === 'test';
+
+          if (
+            viewerId &&
+            hostId &&
+            hostId !== viewerId &&
+            isHostKnownFriend &&
+            (!isHostTestAccount || isAdminRef.current) &&
+            recordedGameIdRef.current !== data.id
+          ) {
+            recordedGameIdRef.current = data.id;
+            try {
+              let token = accessTokenRef.current;
+              if (!token) {
+                const { data: sess } = await supabase.auth.getSession();
+                token = sess?.session?.access_token;
+              }
+              if (!token) {
+                recordedGameIdRef.current = null;
+                return;
+              }
+              const res = await fetch('/api/users/record-spectate', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({ gameId: data.id })
+              });
+              if (res.ok) {
+                const json = await res.json();
+                if (json?.success && (json.counted || json.reason === 'already_counted')) {
+                  recordSpectatedFriendGameClient(viewerId, data.id);
+                  if (json.counted || (Array.isArray(json.questProgress) && json.questProgress.length > 0)) {
+                    window.dispatchEvent(new Event('questProgressUpdated'));
+                  }
+                }
+              }
+            } catch {
+              // Stiller Fehlschlag; beim nächsten Öffnen erneut versuchbar
+              recordedGameIdRef.current = null;
+            }
+          }
         }
       });
 
@@ -100,7 +169,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [game.id]);
+  }, [game.id, currentUser?.id]);
 
   // Formatierung der verstrichenen Zeit
   const formatElapsedTime = (createdAt: string) => {
@@ -391,19 +460,29 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
               {/* Runden-Tabelle Teamwiegen */}
               {rounds.length > 0 && (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left border-collapse">
+                  <table className="w-full text-xs text-left border-separate border-spacing-0">
                     <thead>
-                      <tr className="border-b border-gray-500/20 font-black opacity-75">
-                        <th className="py-2">RND</th>
-                        <th className="py-2 text-right">ZIEL</th>
+                      <tr className="font-black opacity-75">
+                        <th className="py-2 border-b border-gray-500/20">RND</th>
+                        <th className="py-2 text-right border-b border-gray-500/20">ZIEL</th>
                         {players.map(p => {
-                          const colClass = getColumnThemeClass(p.ingame_column_theme || (p as any).column_theme);
+                          const rawColTheme = p.ingame_column_theme || (p as any).column_theme;
+                          const hasColTheme = isActiveSurfaceTheme(rawColTheme, 'column');
+                          const colBorderStyle = getSurfaceContainerBorderStyle(rawColTheme, 'column', true);
                           return (
-                            <th key={p.id} className={`py-2 text-center transition-all ${colClass}`}>
-                              <div className="flex flex-col items-center gap-1">
-                                {(p.ingame_column_theme === 'diamond_crown' || (p as any).column_theme === 'diamond_crown') && (
-                                  <span className="text-xs -mb-1 animate-bounce select-none">👑</span>
-                                )}
+                            <th
+                              key={p.id}
+                              style={hasColTheme ? colBorderStyle : undefined}
+                              className="relative py-2 text-center transition-all border-b border-gray-500/20 rounded-t-lg"
+                            >
+                              {hasColTheme && (
+                                <SurfaceBackgroundLayer
+                                  designKey={rawColTheme}
+                                  surface="column"
+                                  darkMode={true}
+                                />
+                              )}
+                              <div className="relative z-10 flex flex-col items-center gap-1">
                                 <PlayerAvatar
                                   url={p.avatar_url || p.imageUrl}
                                   avatar_url={p.avatar_url || p.imageUrl}
@@ -420,21 +499,36 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
                     </thead>
                     <tbody>
                       {rounds.map((r: any, rIdx: number) => (
-                        <tr key={rIdx} className="border-b border-gray-500/10">
-                          <td className="py-2 font-bold opacity-60">#{rIdx + 1}</td>
-                          <td className="py-2 text-right font-black font-mono">{r.targetWeight}g</td>
+                        <tr key={rIdx}>
+                          <td className="py-2 font-bold opacity-60 border-b border-gray-500/10">#{rIdx + 1}</td>
+                          <td className="py-2 text-right font-black font-mono border-b border-gray-500/10">{r.targetWeight}g</td>
                           {players.map(p => {
                             const val = r.results?.[p.id];
                             const diff = val !== undefined ? Math.abs(val - r.targetWeight) : null;
-                            const colClass = getColumnThemeClass(p.ingame_column_theme || (p as any).column_theme);
+                            const rawColTheme = p.ingame_column_theme || (p as any).column_theme;
+                            const hasColTheme = isActiveSurfaceTheme(rawColTheme, 'column');
+                            const colBorderStyle = getSurfaceContainerBorderStyle(rawColTheme, 'column', true);
                             return (
-                              <td key={p.id} className={`py-2 text-center transition-all ${colClass}`}>
-                                <span className="font-mono font-bold">{val !== undefined ? `${val}g` : '-'}</span>
-                                {diff !== null && (
-                                  <span className={`block text-[9px] ${diff === 0 ? 'text-emerald-400 font-black' : 'opacity-60'}`}>
-                                    {diff === 0 ? '🎯' : `+${diff}`}
-                                  </span>
+                              <td
+                                key={p.id}
+                                style={hasColTheme ? colBorderStyle : undefined}
+                                className="relative overflow-hidden py-2 text-center transition-all border-b border-gray-500/10"
+                              >
+                                {hasColTheme && (
+                                  <SurfaceBackgroundLayer
+                                    designKey={rawColTheme}
+                                    surface="column"
+                                    darkMode={true}
+                                  />
                                 )}
+                                <div className="relative z-10">
+                                  <span className="font-mono font-bold">{val !== undefined ? `${val}g` : '-'}</span>
+                                  {diff !== null && (
+                                    <span className={`block text-[9px] ${diff === 0 ? 'text-emerald-400 font-black' : 'opacity-60'}`}>
+                                      {diff === 0 ? '🎯' : `+${diff}`}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                             );
                           })}

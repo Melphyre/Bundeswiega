@@ -1061,7 +1061,7 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                     <div
                       key={m.id || m.user_id || m.username}
                       style={rowBorderStyle}
-                      className={`relative overflow-hidden isolate p-2.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${
+                      className={`relative overflow-visible hover:z-20 isolate p-2.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${
                         isGuest
                           ? darkMode
                             ? 'bg-slate-800/40 border-dashed border-slate-700/60'
@@ -1072,30 +1072,42 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                       }`}
                     >
                       {hasRowTheme && (
-                        <SurfaceBackgroundLayer
-                          designKey={m.leaderboard_row_theme}
-                          surface="tableRow"
-                          darkMode={darkMode}
-                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+                        >
+                          <SurfaceBackgroundLayer
+                            designKey={m.leaderboard_row_theme}
+                            surface="tableRow"
+                            darkMode={darkMode}
+                          />
+                        </div>
                       )}
                       {/* Profilbild, NameTag mit Design, Titel & Level */}
-                      <div className="relative z-10 flex items-center space-x-2.5 min-w-0">
+                      <div className="relative z-10 flex items-center gap-2.5 min-w-0 overflow-visible">
                         {isGuest ? (
-                          <div className="w-8 h-8 rounded-lg bg-gray-500/20 text-gray-500 flex items-center justify-center text-sm font-bold flex-shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-gray-500/20 text-gray-500 flex items-center justify-center text-sm font-bold flex-shrink-0">
                             👤
                           </div>
                         ) : (
-                          <PlayerAvatar url={m.avatar_url || ''} avatar_frame={m.avatar_frame} name={m.username} className="w-8 h-8 rounded-lg flex-shrink-0" />
+                          <div className="shrink-0 py-0.5 px-0.5 overflow-visible isolate">
+                            <PlayerAvatar
+                              url={m.avatar_url || ''}
+                              avatar_frame={m.avatar_frame}
+                              name={m.username}
+                              className="w-9 h-9 border-2 border-slate-500/50 dark:border-slate-600/70 shadow-sm shrink-0"
+                            />
+                          </div>
                         )}
 
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                        <div className="min-w-0 space-y-0.5 overflow-visible">
+                          <div className="flex items-center flex-wrap gap-x-2 gap-y-1.5 py-0.5 px-0.5 overflow-visible">
                             {/* Name & Design (Farbe / Neon-Glow des Namens) */}
                             <PlayerNameTag
                               name={m.username}
                               colorKey={m.name_bg_color || 'none'}
                               glowKey={m.name_glow || 'none'}
-                              className="text-xs font-bold px-2 py-0.5"
+                              className="text-xs font-bold px-2.5 py-0.5"
                             />
 
                             {/* Titel */}
@@ -1526,17 +1538,17 @@ export const GuildsLeaderboardView: React.FC<GuildsLeaderboardViewProps> = ({
                             <div className="flex items-center space-x-3 min-w-0">
                               <PlayerAvatar
                                 name={m.username}
-                                avatarUrl={m.avatar_url}
-                                size="md"
-                                className="w-10 h-10 flex-shrink-0"
+                                url={m.avatar_url || ''}
+                                avatar_frame={m.avatar_frame}
+                                className="w-10 h-10 border-2 border-slate-500/50 dark:border-slate-600/70 shadow-sm shrink-0"
                               />
-                              <div className="min-w-0">
-                                <div className="flex items-center space-x-1.5 flex-wrap">
+                              <div className="min-w-0 overflow-visible">
+                                <div className="flex items-center flex-wrap gap-x-2 gap-y-1.5 py-0.5 overflow-visible">
                                   <PlayerNameTag
                                     name={m.username}
-                                    color={m.name_bg_color || 'none'}
-                                    glow={m.name_glow || 'none'}
-                                    className="font-bold text-xs"
+                                    colorKey={m.name_bg_color || 'none'}
+                                    glowKey={m.name_glow || 'none'}
+                                    className="font-bold text-xs px-2.5 py-0.5"
                                   />
                                   {isCaptain && (
                                     <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30">

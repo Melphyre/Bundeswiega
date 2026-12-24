@@ -299,10 +299,18 @@ export const SurfaceBgSelector: React.FC<SurfaceBgSelectorProps> = ({
                 unlockContext={unlockCtx}
               />
             )}
-            <div className="relative z-10">
-              <div className="text-[10px] font-black opacity-75">RUNDE 1</div>
+            <div
+              className={`relative z-10 ${
+                effectiveParsed.isActive
+                  ? darkMode
+                    ? '[text-shadow:0_1px_2px_rgba(0,0,0,0.85)]'
+                    : '[text-shadow:0_1px_2px_rgba(255,255,255,0.85)]'
+                  : ''
+              }`}
+            >
+              <div className="text-[10px] font-black opacity-90">RUNDE 1</div>
               <div className="font-black text-sm my-0.5">250g</div>
-              <div className="text-[9px] text-emerald-500 font-bold">🎯 Ziel 250g</div>
+              <div className={`text-[9px] font-bold ${darkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>🎯 Ziel 250g</div>
             </div>
           </div>
         ) : (
@@ -320,13 +328,33 @@ export const SurfaceBgSelector: React.FC<SurfaceBgSelectorProps> = ({
                 unlockContext={unlockCtx}
               />
             )}
-            <div className="relative z-10 flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black">
+            <div
+              className={`relative z-10 flex items-center gap-2 ${
+                effectiveParsed.isActive
+                  ? darkMode
+                    ? '[text-shadow:0_1px_2px_rgba(0,0,0,0.85)]'
+                    : '[text-shadow:0_1px_2px_rgba(255,255,255,0.85)]'
+                  : ''
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black shadow-sm">
                 #1
               </span>
               <span>{playerName}</span>
             </div>
-            <span className="relative z-10 font-mono text-emerald-500 font-black">1.250 XP</span>
+            <span
+              className={`relative z-10 font-mono font-black ${
+                darkMode ? 'text-emerald-300' : 'text-emerald-700'
+              } ${
+                effectiveParsed.isActive
+                  ? darkMode
+                    ? '[text-shadow:0_1px_2px_rgba(0,0,0,0.85)]'
+                    : '[text-shadow:0_1px_2px_rgba(255,255,255,0.85)]'
+                  : ''
+              }`}
+            >
+              1.250 XP
+            </span>
           </div>
         )}
       </div>

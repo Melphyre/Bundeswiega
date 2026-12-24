@@ -207,7 +207,7 @@ export const AvatarFrameSelector: React.FC<AvatarFrameSelectorProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-5 gap-2 p-1">
+          <div className="flex flex-wrap gap-1.5 p-0.5">
             {swatches.map((color) => {
               const isSelected = borderColor.toLowerCase() === color.hex.toLowerCase() && borderPattern !== 'none';
               const isDisabled = borderPattern === 'none' || disabled;
@@ -217,24 +217,21 @@ export const AvatarFrameSelector: React.FC<AvatarFrameSelectorProps> = ({
                   key={color.id}
                   type="button"
                   disabled={isDisabled}
-                  style={{ backgroundColor: color.hex }}
                   onClick={() => handleColorChange(color.hex)}
                   title={isDisabled ? 'Wähle links zuerst ein Muster aus' : color.label}
-                  className={`h-10 rounded-lg relative flex items-center justify-center transition-all border border-black/15 ${
-                    isDisabled
-                      ? 'opacity-30 cursor-not-allowed'
-                      : 'hover:scale-105 active:scale-95 cursor-pointer shadow-sm'
-                  } ${
+                  className={`relative px-2 py-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 transition-all focus:outline-none ${
                     isSelected
-                      ? `ring-2 ring-offset-2 scale-105 z-10 shadow-md ${darkMode ? 'ring-white ring-offset-[#0f172a]' : 'ring-teal-600 ring-offset-white'}`
-                      : ''
-                  }`}
+                      ? 'ring-2 ring-amber-500 border-amber-500 bg-amber-500/15'
+                      : darkMode
+                      ? 'border-slate-700 bg-slate-900/70 hover:bg-slate-800'
+                      : 'border-gray-300 bg-white hover:bg-gray-50'
+                  } ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
                 >
-                  {isSelected && (
-                    <span className="text-white font-black text-sm drop-shadow-md">
-                      ✓
-                    </span>
-                  )}
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-black/25 dark:border-white/30 shrink-0"
+                    style={{ background: color.hex }}
+                  />
+                  <span className="whitespace-nowrap">{color.label}</span>
                 </button>
               );
             })}

@@ -57,6 +57,12 @@ import { ScaleSettingsToggle } from './src/components/ScaleSettingsToggle';
 import { ScaleBar } from './src/components/ScaleBar';
 import { SpeedWeighingBoard, SpeedStageRow } from './src/components/speed/SpeedWeighingBoard';
 import { useAdminDebug } from './src/hooks/useAdminDebug';
+import {
+  WeightWarning,
+  evaluateRoundWeights,
+  shouldIgnoreScaleDrop,
+  getWeightWarningReasonLabel,
+} from './src/utils/weightPlausibility';
 
 import AdminAchievementsModal from './src/components/AdminAchievementsModal';
 import ProfileModal from './src/components/ProfileModal';
@@ -2508,7 +2514,7 @@ const App: React.FC = () => {
   const [showFinalIntro, setShowFinalIntro] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showModeInfo, setShowModeInfo] = useState(false);
-  const [tournamentMode, setTournamentMode] = useState(true);
+  const [tournamentMode, setTournamentMode] = useState(false);
   const [showTournamentInfo, setShowTournamentInfo] = useState(false);
 
   // World of Wiegen (Wiegen forever) States
@@ -2656,12 +2662,49 @@ const App: React.FC = () => {
   const playersRef = useRef<Player[]>(players);
   playersRef.current = players;
   const isScaleManualInputFocusedRef = useRef<boolean>(false);
+  const scaleStableHistoryRef = useRef<Record<string, { weight: number; updatedAt: number }>>({});
+  const [currentRoundWeightSources, setCurrentRoundWeightSources] = useState<Record<string, 'scale' | 'manual'>>({});
+  const [plausibilityModal, setPlausibilityModal] = useState<{
+    warnings: WeightWarning[];
+    onConfirm: () => void;
+  } | null>(null);
   const gameStateRef = useRef<GameState>(gameState);
   gameStateRef.current = gameState;
   const showSpeedKlassischModalRef = useRef<boolean>(false);
   const isSpeedStartWeightFocusedRef = useRef<boolean>(false);
   const [speedActiveStageIndex, setSpeedActiveStageIndex] = useState<number>(0);
   const [speedManualApplySeq, setSpeedManualApplySeq] = useState<number>(0);
+
+  const handleManualRoundWeightChange = useCallback((playerId: string, value: string) => {
+    setCurrentRoundResults((prev) => ({ ...prev, [playerId]: value }));
+    delete scaleStableHistoryRef.current[playerId];
+    setCurrentRoundWeightSources((prev) => {
+      if (value.trim() === '') {
+        if (!(playerId in prev)) return prev;
+        const next = { ...prev };
+        delete next[playerId];
+        return next;
+      }
+      if (prev[playerId] === 'manual') return prev;
+      return { ...prev, [playerId]: 'manual' };
+    });
+  }, []);
+
+  const handleClearPlayerWeight = useCallback((playerId: string) => {
+    delete scaleStableHistoryRef.current[playerId];
+    setCurrentRoundResults((prev) => {
+      if (!(playerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[playerId];
+      return next;
+    });
+    setCurrentRoundWeightSources((prev) => {
+      if (!(playerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[playerId];
+      return next;
+    });
+  }, []);
 
   const handleScaleApplyGrams = useCallback((grams: number, target: ScaleTarget | null) => {
     // Speedwiegen Klassisch Modal: stabiles Startgewicht direkt übernehmen
@@ -2685,7 +2728,8 @@ const App: React.FC = () => {
     }
 
     if (!target) return;
-    const clampedStr = String(Math.min(999, Math.max(0, Math.round(grams))));
+    const rounded = Math.round(grams);
+    const clampedStr = String(Math.min(999, Math.max(0, rounded)));
     if (target.phase === 'start') {
       setTempWeights((prev) => {
         if (target.playerIndex < 0 || target.playerIndex >= prev.length) return prev;
@@ -2698,7 +2742,27 @@ const App: React.FC = () => {
     if (target.phase === 'round') {
       const targetPlayer = playersRef.current[target.playerIndex];
       if (!targetPlayer || targetPlayer.isDisqualified) return;
-      setCurrentRoundResults((prev) => ({ ...prev, [targetPlayer.id]: clampedStr }));
+
+      // Manueller Fokus gewinnt immer gegenüber eingehenden Waagen-Updates
+      const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const isTargetInputFocused = activeEl?.getAttribute?.('data-player-weight-input') === targetPlayer.id;
+      if (isScaleManualInputFocusedRef.current || isTargetInputFocused) {
+        return;
+      }
+
+      const now = Date.now();
+      const prevStable = scaleStableHistoryRef.current[targetPlayer.id];
+      const elapsedMs = prevStable ? now - prevStable.updatedAt : Number.POSITIVE_INFINITY;
+
+      // Restwerte (< 10 g) und starke Gewichtsabfälle (z. B. beim Abnehmen von der Waage) ignorieren
+      if (shouldIgnoreScaleDrop(prevStable?.weight ?? null, rounded, elapsedMs)) {
+        return;
+      }
+
+      const clamped = Math.min(999, Math.max(0, rounded));
+      scaleStableHistoryRef.current[targetPlayer.id] = { weight: clamped, updatedAt: now };
+      setCurrentRoundResults((prev) => ({ ...prev, [targetPlayer.id]: String(clamped) }));
+      setCurrentRoundWeightSources((prev) => ({ ...prev, [targetPlayer.id]: 'scale' }));
     }
   }, []);
 
@@ -3030,6 +3094,9 @@ const App: React.FC = () => {
       const { month: berlinMonth, hour: berlinHour } = getBerlinTimeParts(Date.now());
       if (berlinMonth === 10 || berlinHour >= 22 || berlinHour < 3) {
         recordQuestStat(userId, 'halloween_games_count', 1);
+      }
+      if (berlinMonth === 12) {
+        recordQuestStat(userId, 'december_games_count', 1);
       }
       if (!isSpeed && !isTeam && !isTourney && berlinHour >= 0 && berlinHour < 3) {
         recordQuestStat(userId, 'standard_night_0_3_count', 1);
@@ -4196,6 +4263,9 @@ const App: React.FC = () => {
           if (berlinMonth === 10 || berlinHour >= 22 || berlinHour < 3) {
             recordQuestStat(userId, 'halloween_games_count', 1);
           }
+          if (berlinMonth === 12) {
+            recordQuestStat(userId, 'december_games_count', 1);
+          }
           if (!isSpeed && !isTeamAuto && !isTourneyAuto && berlinHour >= 0 && berlinHour < 3) {
             recordQuestStat(userId, 'standard_night_0_3_count', 1);
           }
@@ -4679,6 +4749,9 @@ const App: React.FC = () => {
             if (berlinMonth === 10 || berlinHour >= 22 || berlinHour < 3) {
               recordQuestStat(resolvedUserId, 'halloween_games_count', 1);
             }
+            if (berlinMonth === 12) {
+              recordQuestStat(resolvedUserId, 'december_games_count', 1);
+            }
           }
           const pendingIncrements = resolvedUserId ? consumePendingQuestIncrements(resolvedUserId) : {};
           const res = await fetch('/api/users/save-game-result', {
@@ -4841,7 +4914,7 @@ const App: React.FC = () => {
     setNewlyEarnedAchievements([]);
     setFinalTriggered(false);
     setIsShortMode(false);
-    setTournamentMode(true);
+    setTournamentMode(false);
     setActiveQuests([]);
     setQuestHistory([]);
     setActiveEffects([]);
@@ -5579,6 +5652,8 @@ const App: React.FC = () => {
 
     setRounds(newRounds);
     setCurrentRoundResults({});
+    setCurrentRoundWeightSources({});
+    scaleStableHistoryRef.current = {};
     setNextTargetInput('');
     setTeamStepIndex(0);
     setGameState(teams.length > 0 ? GameState.TEAM_GAMEPLAY : GameState.GAMEPLAY);
@@ -5602,7 +5677,8 @@ const App: React.FC = () => {
     }
   };
 
-  const handleNextRound = () => {
+  const handleNextRound = (bypassPlausibility = false) => {
+    const shouldBypass = bypassPlausibility === true;
     const activePlayers = players.filter(p => !p.isDisqualified);
     if (!activePlayers.every(p => currentRoundResults[p.id] && !isNaN(parseInt(currentRoundResults[p.id])))) {
       alert("Bitte alle Gewichte eintragen.");
@@ -5615,6 +5691,30 @@ const App: React.FC = () => {
       const prevWeight = rounds.length <= 1 ? p.startWeight : rounds[rounds.length - 2].results[p.id];
       if (prevWeight !== undefined && currWeight > prevWeight) {
         alert(`Eingabefehler bei ${p.name}: Das eingegebene Gewicht (${currWeight}g) darf nicht höher sein als das vorherige Gewicht (${prevWeight}g).`);
+        return;
+      }
+    }
+
+    if (!shouldBypass) {
+      const currentRoundRef = rounds[rounds.length - 1];
+      const warnings = evaluateRoundWeights(
+        activePlayers.map((p) => ({
+          playerId: p.id,
+          playerName: p.name,
+          weightGrams: parseInt(currentRoundResults[p.id], 10),
+          targetGrams: currentRoundRef?.isFinal
+            ? currentRoundRef.individualTargets?.[p.id]
+            : currentRoundRef?.targetWeight,
+        }))
+      );
+      if (warnings.length > 0) {
+        setPlausibilityModal({
+          warnings,
+          onConfirm: () => {
+            setPlausibilityModal(null);
+            handleNextRound(true);
+          },
+        });
         return;
       }
     }
@@ -6211,6 +6311,8 @@ const App: React.FC = () => {
     const currentAnnouncer = active.length > 0 ? active[announcingPlayerIndex % active.length] : null;
     setRounds([...rounds, { targetWeight: 0, individualTargets: indTargets, results: {}, isFinal: true, announcingPlayerId: currentAnnouncer?.id }]);
     setCurrentRoundResults({});
+    setCurrentRoundWeightSources({});
+    scaleStableHistoryRef.current = {};
     setGameState(GameState.FINAL_ROUND_RESULTS);
   };
 
@@ -6583,7 +6685,8 @@ const App: React.FC = () => {
     setGameState(GameState.TEAM_START_WEIGHTS);
   };
 
-  const handleTeamNextStep = () => {
+  const handleTeamNextStep = (bypassPlausibility = false) => {
+    const shouldBypass = bypassPlausibility === true;
     if (teams.length === 0) return;
     const maxTeamSize = Math.max(...teams.map(t => t.playerIds.length));
     const safeRowIndex = Math.min(teamStepIndex, maxTeamSize - 1);
@@ -6609,6 +6712,28 @@ const App: React.FC = () => {
     if (safeRowIndex < maxTeamSize - 1) {
       setTeamStepIndex(safeRowIndex + 1);
       return;
+    }
+
+    if (!shouldBypass) {
+      const currentRoundRef = rounds[rounds.length - 1];
+      const warnings = evaluateRoundWeights(
+        players.map((p) => ({
+          playerId: p.id,
+          playerName: p.name,
+          weightGrams: parseInt(currentRoundResults[p.id], 10),
+          targetGrams: currentRoundRef?.targetWeight,
+        }))
+      );
+      if (warnings.length > 0) {
+        setPlausibilityModal({
+          warnings,
+          onConfirm: () => {
+            setPlausibilityModal(null);
+            handleTeamNextStep(true);
+          },
+        });
+        return;
+      }
     }
 
     // Evaluate whole round
@@ -8464,9 +8589,12 @@ const App: React.FC = () => {
                scaleActivePlayerIndex={scale.isSupported && scale.scaleEnabledInGame && scale.activeTarget?.phase === 'round' ? scale.activeTarget.playerIndex : null}
                onSelectScaleTargetPlayer={scale.scaleEnabledInGame ? (idx) => scale.setActiveTarget({ phase: 'round', playerIndex: idx }) : undefined}
                onScaleInputFocusChange={(focused) => { isScaleManualInputFocusedRef.current = focused; }}
+               weightSources={currentRoundWeightSources}
+               onManualWeightChange={handleManualRoundWeightChange}
+               onClearPlayerWeight={handleClearPlayerWeight}
              />
              <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 sm:pt-2 flex justify-center pointer-events-none sm:pointer-events-auto">
-               <button onClick={handleNextRound} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Runde auswerten</button>
+               <button onClick={() => handleNextRound(false)} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Runde auswerten</button>
              </div>
           </div>
         )}
@@ -8925,7 +9053,8 @@ const App: React.FC = () => {
                               scale.setActiveTarget({ phase: 'round', playerIndex: pIdx });
                             }
                           }}
-                          onChange={e => setCurrentRoundResults({ ...currentRoundResults, [player.id]: e.target.value.slice(0, 3) })}
+                          data-player-weight-input={player.id}
+                          onChange={e => handleManualRoundWeightChange(player.id, e.target.value.slice(0, 3))}
                           className="w-full p-3 rounded-xl border-2 bg-transparent text-center font-black text-2xl tabular-nums"
                           style={{ borderColor: BRAND_COLOR }}
                           placeholder="g"
@@ -8963,7 +9092,7 @@ const App: React.FC = () => {
                 )}
                 <button
                   type="button"
-                  onClick={handleTeamNextStep}
+                  onClick={() => handleTeamNextStep(false)}
                   className="flex-1 text-white font-bold py-4 rounded-2xl shadow-xl active:scale-95 text-lg"
                   style={{ backgroundColor: BRAND_COLOR }}
                 >
@@ -9662,6 +9791,9 @@ const App: React.FC = () => {
                scaleActivePlayerIndex={scale.isSupported && scale.scaleEnabledInGame && scale.activeTarget?.phase === 'round' ? scale.activeTarget.playerIndex : null}
                onSelectScaleTargetPlayer={scale.scaleEnabledInGame ? (idx) => scale.setActiveTarget({ phase: 'round', playerIndex: idx }) : undefined}
                onScaleInputFocusChange={(focused) => { isScaleManualInputFocusedRef.current = focused; }}
+               weightSources={currentRoundWeightSources}
+               onManualWeightChange={handleManualRoundWeightChange}
+               onClearPlayerWeight={handleClearPlayerWeight}
              />
              <div className="w-full sm:static fixed bottom-0 left-0 right-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 sm:pt-2 flex justify-center pointer-events-none sm:pointer-events-auto">
                <button onClick={handleFinalResultsConfirm} className="pointer-events-auto w-full max-w-sm text-white font-black py-4 md:py-5 rounded-2xl border border-black/30 active:scale-95 shadow-lg cursor-pointer" style={{ backgroundColor: BRAND_COLOR }}>Finale auswerten</button>
@@ -10572,6 +10704,65 @@ const App: React.FC = () => {
               <h3 className="text-2xl font-black mb-4 uppercase text-red-500">Ungültig</h3>
               <p className="opacity-80 mb-8 text-sm leading-relaxed">{targetWeightError.message}</p>
               <button onClick={() => { setNextTargetInput(targetWeightError.correction.toString()); setTargetWeightError(null); }} className="w-full text-white font-bold py-4 rounded-xl shadow-lg" style={{ backgroundColor: '#ef4444' }}>Korrigieren</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {plausibilityModal && plausibilityModal.warnings.length > 0 && (
+        <>
+          <div aria-hidden="true" className="fixed inset-0 z-[690] bg-black/70 backdrop-blur-sm animate-in fade-in" />
+          <div className="fixed inset-0 z-[700] flex items-center justify-center p-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="plausibility-modal-title"
+              className={`rounded-3xl p-6 max-w-md w-full shadow-2xl border-2 border-amber-500 ${darkMode ? 'bg-slate-900 text-white' : 'bg-white text-gray-900'}`}
+            >
+              <h3 id="plausibility-modal-title" className="text-lg font-black uppercase text-amber-500 text-center mb-1">
+                Eingaben prüfen
+              </h3>
+              <p className="text-xs opacity-75 text-center mb-4">
+                Mindestens ein Gewicht wirkt unplausibel. Bitte kurz prüfen, bevor die Runde ausgewertet wird.
+              </p>
+              <div className="space-y-2 max-h-60 overflow-y-auto mb-5">
+                {plausibilityModal.warnings.map((w, idx) => (
+                  <div
+                    key={`${w.playerId}-${w.reason}-${idx}`}
+                    className={`p-3 rounded-2xl border text-left ${darkMode ? 'bg-amber-500/10 border-amber-500/30' : 'bg-amber-50 border-amber-300'}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-sm truncate">{w.playerName}</span>
+                      <span className="font-black text-sm tabular-nums text-amber-600 dark:text-amber-400 shrink-0">
+                        {w.weightGrams}g
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                      {getWeightWarningReasonLabel(w.reason)}
+                    </div>
+                    <div className="text-[11px] opacity-75 mt-0.5 leading-snug">
+                      {w.message}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPlausibilityModal(null)}
+                  className={`flex-1 py-3 px-4 rounded-xl font-black text-sm border-2 cursor-pointer active:scale-95 transition-all ${darkMode ? 'border-white/20 bg-white/10 text-white hover:bg-white/15' : 'border-gray-300 bg-gray-100 text-gray-900 hover:bg-gray-200'}`}
+                >
+                  Zurück &amp; korrigieren
+                </button>
+                <button
+                  type="button"
+                  onClick={plausibilityModal.onConfirm}
+                  className="flex-1 py-3 px-4 rounded-xl font-black text-sm text-white shadow-lg cursor-pointer active:scale-95 transition-all"
+                  style={{ backgroundColor: BRAND_COLOR }}
+                >
+                  Trotzdem auswerten
+                </button>
+              </div>
             </div>
           </div>
         </>

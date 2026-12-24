@@ -208,16 +208,12 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
             </span>
           </div>
 
-          {/* Grid der Farbkärtchen */}
-          <div className={`grid gap-2 p-1.5 max-h-[170px] overflow-y-auto ${
-            hasUnlockedAnimations
-              ? 'grid-cols-5 sm:grid-cols-6 md:grid-cols-5 lg:grid-cols-8'
-              : 'grid-cols-5 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12'
-          }`}>
+          {/* Farbkärtchen im einheitlichen Spielspalten-Swatch-Look */}
+          <div className="flex flex-wrap gap-1.5 max-h-[190px] overflow-y-auto p-0.5">
             {displayColors.map((col) => {
               const isSelected = selectedColor === col.id;
               const isNone = col.id === 'none';
-              const tooltipText = isNone ? 'Kein Hintergrund' : `${col.label} (Freigeschaltet)`;
+              const tooltipText = isNone ? 'Standard (kein Hintergrund)' : `${col.label} (Freigeschaltet)`;
 
               return (
                 <button
@@ -226,35 +222,23 @@ export const NameBgSelector: React.FC<NameBgSelectorProps> = ({
                   onClick={() => handleColorChange(col.id)}
                   disabled={disabled}
                   title={tooltipText}
-                  className={`group relative h-9 w-9 rounded-xl flex items-center justify-center transition-all transform hover:scale-110 active:scale-95 cursor-pointer focus:outline-none ${
+                  className={`relative px-2 py-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 transition-all cursor-pointer focus:outline-none ${
                     isSelected
-                      ? 'ring-2 ring-offset-2 ring-teal-500 scale-105 z-10 shadow-lg opacity-100'
-                      : 'hover:opacity-95 opacity-85'
-                  } ${
-                    darkMode ? 'ring-offset-slate-900' : 'ring-offset-white'
-                  }`}
-                  style={{
-                    backgroundColor: isNone ? (darkMode ? 'rgba(30,41,59,0.7)' : '#f8fafc') : col.bgHex,
-                    border: isNone
-                      ? '2px dashed rgba(150, 150, 150, 0.6)'
-                      : `2px solid ${col.borderHex || 'rgba(0,0,0,0.18)'}`
-                  }}
+                      ? 'ring-2 ring-teal-500 border-teal-500 bg-teal-500/15'
+                      : darkMode
+                      ? 'border-slate-700 bg-slate-900/70 hover:bg-slate-800'
+                      : 'border-gray-300 bg-white hover:bg-gray-50'
+                  } ${disabled ? 'opacity-45 cursor-not-allowed' : ''}`}
                 >
                   {isNone ? (
-                    <span className="text-xs">🚫</span>
-                  ) : isSelected ? (
+                    <span>🚫</span>
+                  ) : (
                     <span
-                      className="font-black text-xs leading-none drop-shadow-md"
-                      style={{ color: col.textHex }}
-                    >
-                      ✓
-                    </span>
-                  ) : null}
-
-                  {/* Tooltip on hover (nur Desktop/Maus, damit er auf Touchscreens keine Kacheln verdeckt) */}
-                  <span className="pointer-events-none hidden sm:block absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950 px-2 py-1 text-[10px] font-bold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 z-50 border border-slate-700">
-                    {tooltipText}
-                  </span>
+                      className="w-3.5 h-3.5 rounded-full border border-black/25 dark:border-white/30 shrink-0"
+                      style={{ background: col.bgHex }}
+                    />
+                  )}
+                  <span className="whitespace-nowrap">{isNone ? 'Standard' : col.label}</span>
                 </button>
               );
             })}

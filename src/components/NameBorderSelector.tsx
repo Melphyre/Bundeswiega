@@ -297,18 +297,18 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
             </span>
           </div>
 
-          {/* Grid der Farbkärtchen (nur freigeschaltete Farben rendern, gesperrte komplett ausblenden) */}
-          <div className="grid grid-cols-5 gap-2 p-1.5">
+          {/* Farbkärtchen im einheitlichen Spielspalten-Swatch-Look (nur freigeschaltete Farben rendern) */}
+          <div className="flex flex-wrap gap-1.5 p-0.5">
             {visibleSwatches.map((swatch) => {
               const isClickable = !disabled;
-              const isSelected =
-                swatch.id === 'none'
-                  ? isColorDeactivated
-                  : selectedColor === swatch.id ||
-                    selectedColor === swatch.hex ||
-                    (swatch.aliases && swatch.aliases.includes(String(selectedColor).toLowerCase()));
+              const isNone = swatch.id === 'none';
+              const isSelected = isNone
+                ? isColorDeactivated
+                : selectedColor === swatch.id ||
+                  selectedColor === swatch.hex ||
+                  (swatch.aliases && swatch.aliases.includes(String(selectedColor).toLowerCase()));
 
-              const tooltipText = swatch.id === 'none'
+              const tooltipText = isNone
                 ? 'Keine Farbe (Deaktiviert den Rahmen)'
                 : `${swatch.label} (Freigeschaltet)`;
 
@@ -317,39 +317,25 @@ export const NameBorderSelector: React.FC<NameBorderSelectorProps> = ({
                   key={swatch.id}
                   type="button"
                   disabled={!isClickable}
-                  style={swatch.id === 'none' ? undefined : { backgroundColor: swatch.hex }}
-                  className={`relative h-11 rounded-lg transition-transform flex items-center justify-center hover:scale-105 shadow-sm cursor-pointer focus:outline-none ${
-                    swatch.id === 'none'
-                      ? (darkMode ? 'bg-slate-800/80 border-2 border-dashed border-slate-600 text-slate-200' : 'bg-slate-100 border-2 border-dashed border-slate-300 text-slate-700')
-                      : 'border border-black/15'
-                  } ${
-                    isSelected
-                      ? 'ring-2 ring-offset-2 ring-teal-500 scale-105 z-10 shadow-lg'
-                      : ''
-                  } ${
-                    darkMode ? 'ring-offset-slate-900' : 'ring-offset-white'
-                  }`}
                   title={tooltipText}
                   onClick={() => isClickable && handleColorChange(swatch)}
+                  className={`relative px-2 py-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 transition-all cursor-pointer focus:outline-none ${
+                    isSelected
+                      ? 'ring-2 ring-teal-500 border-teal-500 bg-teal-500/15'
+                      : darkMode
+                      ? 'border-slate-700 bg-slate-900/70 hover:bg-slate-800'
+                      : 'border-gray-300 bg-white hover:bg-gray-50'
+                  } ${!isClickable ? 'opacity-45 cursor-not-allowed' : ''}`}
                 >
-                  {/* Kachel für "Keine Farbe" */}
-                  {swatch.id === 'none' && (
-                    <div className="flex flex-col items-center justify-center select-none pointer-events-none">
-                      <span className="text-sm">🚫</span>
-                      <span className="text-[8px] font-black uppercase tracking-tight opacity-75">Keine</span>
-                    </div>
+                  {isNone ? (
+                    <span>🚫</span>
+                  ) : (
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/25 dark:border-white/30 shrink-0"
+                      style={{ background: swatch.hex }}
+                    />
                   )}
-
-                  {/* Häkchen bei ausgewählter Farbe */}
-                  {isSelected && (
-                    <span className={`font-black text-xs leading-none select-none pointer-events-none ${
-                      swatch.id === 'none'
-                        ? `absolute top-1 right-1 font-extrabold ${darkMode ? 'text-teal-400' : 'text-teal-700'}`
-                        : 'drop-shadow-md text-white'
-                    }`}>
-                      ✓
-                    </span>
-                  )}
+                  <span className="whitespace-nowrap">{isNone ? 'Standard' : swatch.label}</span>
                 </button>
               );
             })}

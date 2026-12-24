@@ -9,16 +9,27 @@ import {
 } from '../utils/surfaceUnlockUtils';
 import { SakuraBranchesBg } from './SakuraBranchesBg';
 import { PumpkinSpookBg } from './PumpkinSpookBg';
+import { FirBaublesBg } from './FirBaublesBg';
 import { WaterSurfaceBackground } from './WaterSurfaceBackground';
 import { FireSurfaceBackground } from './cosmetics/backgrounds/FireSurfaceBackground';
 
 const SURFACE_MATRIX_COLUMNS = [
-  { left: '6%', dur: '2.2s', delay: '-0.4s', digits: ['8', '1', '0', '5', '3', '9', '2', '7'] },
-  { left: '22%', dur: '2.7s', delay: '-1.3s', digits: ['4', '9', '2', '6', '0', '1', '8', '3'] },
-  { left: '40%', dur: '1.9s', delay: '-0.7s', digits: ['1', '5', '7', '3', '8', '0', '4', '9'] },
-  { left: '58%', dur: '2.9s', delay: '-2.0s', digits: ['6', '0', '3', '8', '1', '5', '9', '2'] },
-  { left: '76%', dur: '2.3s', delay: '-1.0s', digits: ['9', '2', '8', '4', '7', '3', '0', '5'] },
-  { left: '91%', dur: '2.1s', delay: '-0.5s', digits: ['3', '7', '1', '9', '5', '2', '8', '0'] },
+  { left: '2%', dur: '2.1s', delay: '-0.3s', size: '11px', digits: ['8', '1', '0', '5', '3', '9', '2', '7', '4', '1'] },
+  { left: '8%', dur: '2.6s', delay: '-1.8s', size: '10px', digits: ['3', '7', '9', '2', '6', '0', '8', '4', '1', '5'] },
+  { left: '14%', dur: '1.75s', delay: '-0.9s', size: '12px', digits: ['4', '9', '2', '6', '0', '1', '8', '3', '7', '9', '2'] },
+  { left: '20%', dur: '2.35s', delay: '-1.4s', size: '10px', digits: ['6', '1', '8', '4', '0', '5', '9', '3', '2', '6'] },
+  { left: '27%', dur: '1.9s', delay: '-0.5s', size: '11px', digits: ['1', '5', '7', '3', '8', '0', '4', '9', '6', '2'] },
+  { left: '33%', dur: '2.8s', delay: '-2.1s', size: '10px', digits: ['9', '0', '4', '7', '2', '5', '1', '8', '3', '7'] },
+  { left: '39%', dur: '1.65s', delay: '-1.1s', size: '12px', digits: ['5', '8', '2', '9', '1', '6', '3', '0', '7', '4', '8'] },
+  { left: '46%', dur: '2.45s', delay: '-0.2s', size: '10px', digits: ['7', '3', '6', '0', '4', '8', '2', '9', '5', '1'] },
+  { left: '52%', dur: '2.05s', delay: '-1.6s', size: '11px', digits: ['2', '9', '5', '1', '7', '3', '8', '4', '0', '6'] },
+  { left: '58%', dur: '2.7s', delay: '-0.7s', size: '12px', digits: ['6', '0', '3', '8', '1', '5', '9', '2', '4', '7', '3'] },
+  { left: '64%', dur: '1.8s', delay: '-2.2s', size: '10px', digits: ['0', '4', '8', '2', '6', '9', '3', '1', '5', '8'] },
+  { left: '71%', dur: '2.25s', delay: '-1.0s', size: '11px', digits: ['9', '2', '8', '4', '7', '3', '0', '5', '6', '9'] },
+  { left: '77%', dur: '1.7s', delay: '-0.4s', size: '12px', digits: ['4', '1', '6', '9', '2', '7', '5', '8', '3', '0', '4'] },
+  { left: '84%', dur: '2.55s', delay: '-1.5s', size: '10px', digits: ['8', '5', '0', '3', '9', '4', '1', '6', '2', '7'] },
+  { left: '90%', dur: '1.95s', delay: '-0.8s', size: '11px', digits: ['3', '7', '1', '9', '5', '2', '8', '0', '4', '6'] },
+  { left: '96%', dur: '2.4s', delay: '-1.9s', size: '10px', digits: ['5', '2', '9', '4', '1', '8', '6', '3', '7', '0'] },
 ];
 
 const SURFACE_SNOWFLAKES = [
@@ -78,8 +89,11 @@ export const SurfaceBackgroundLayer: React.FC<SurfaceBackgroundLayerProps> = ({
   const parsed = resolved.parsedEffective;
   if (!parsed.isActive) return null;
 
-  const { opacity, scrimAlpha } = getSurfaceIntensity(surface);
-  const scrimColor = darkMode
+  const isMatrix = parsed.animationId === 'matrix';
+  const { opacity, scrimAlpha } = getSurfaceIntensity(surface, parsed.animationId);
+  const scrimColor = isMatrix
+    ? `rgba(2, 6, 23, ${scrimAlpha})`
+    : darkMode
     ? `rgba(15, 23, 42, ${scrimAlpha})`
     : `rgba(255, 255, 255, ${Math.min(0.48, scrimAlpha)})`;
 
@@ -113,7 +127,8 @@ export const SurfaceBackgroundLayer: React.FC<SurfaceBackgroundLayerProps> = ({
     animationId === 'carbon' ||
     animationId === 'snow' ||
     animationId === 'sakura-branches' ||
-    animationId === 'pumpkin-spook';
+    animationId === 'pumpkin-spook' ||
+    animationId === 'fir_baubles';
 
   const layerStyle: React.CSSProperties = {
     opacity,
@@ -129,7 +144,7 @@ export const SurfaceBackgroundLayer: React.FC<SurfaceBackgroundLayerProps> = ({
       className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0 ${className}`}
     >
       <div
-        className={`${bgOption.cssClasses} surface-bg-anim-fill`.replace(/\bborder\b|\bshadow-\S+/g, '')}
+        className={`${bgOption.cssClasses} surface-bg-anim-fill ${isMatrix ? 'surface-matrix-fill' : ''}`.replace(/\bborder\b|\bshadow-\S+/g, '')}
         style={layerStyle}
       >
         {animationId === 'lightning' && (
@@ -163,24 +178,26 @@ export const SurfaceBackgroundLayer: React.FC<SurfaceBackgroundLayerProps> = ({
           <WaterSurfaceBackground color={colorOption.bgHex} />
         )}
         {animationId === 'matrix' && (
-          <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
+          <div className="surface-matrix-rain">
             {SURFACE_MATRIX_COLUMNS.map((col, idx) => (
               <div
                 key={idx}
-                className="matrix-column"
+                className="surface-matrix-column"
                 style={{
                   left: col.left,
+                  fontSize: col.size,
+                  lineHeight: col.size,
                   animationDuration: col.dur,
                   animationDelay: col.delay,
                 }}
               >
                 {col.digits.map((digit, dIdx) => {
                   const isLeadingHead = dIdx === col.digits.length - 1;
-                  const trailOpacity = 0.2 + (dIdx / col.digits.length) * 0.65;
+                  const trailOpacity = 0.36 + (dIdx / col.digits.length) * 0.62;
                   return (
                     <span
                       key={dIdx}
-                      className={isLeadingHead ? 'matrix-head' : undefined}
+                      className={isLeadingHead ? 'surface-matrix-head' : undefined}
                       style={{ opacity: isLeadingHead ? 1 : trailOpacity }}
                     >
                       {digit}
@@ -225,6 +242,9 @@ export const SurfaceBackgroundLayer: React.FC<SurfaceBackgroundLayerProps> = ({
         )}
         {animationId === 'pumpkin-spook' && (
           <PumpkinSpookBg color={colorOption.bgHex} />
+        )}
+        {animationId === 'fir_baubles' && (
+          <FirBaublesBg color={colorOption.bgHex} surface={surface} />
         )}
       </div>
 

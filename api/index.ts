@@ -1461,6 +1461,56 @@ const SERVER_LEVEL_QUESTS = [
     avatarFrameReward: 'halloween',
     rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Halloween'
   },
+  // --- SAISON: TANNE & WEIHNACHTSKUGELN (Dezember-Spiele in Europe/Berlin ab Aktivierung) ---
+  {
+    id: 'season_dec_fir_nametag_3',
+    level: 3,
+    title: 'Tanne & Weihnachtskugeln: Spiele 3 Spiele im Dezember',
+    xpReward: 20,
+    metric: 'december_games_count',
+    targetValue: 3,
+    targetCount: 3,
+    animationReward: 'fir_baubles',
+    rewardDescription: 'Namenshintergrund: Tanne & Weihnachtskugeln'
+  },
+  {
+    id: 'season_dec_fir_frame_5',
+    level: 5,
+    title: 'Tanne & Weihnachtskugeln: Spiele 5 Spiele im Dezember',
+    xpReward: 25,
+    metric: 'december_games_count',
+    targetValue: 5,
+    targetCount: 5,
+    animationReward: 'fir_baubles',
+    rewardTargetType: 'both_frames',
+    nametagFrameReward: 'fir_baubles',
+    avatarFrameReward: 'fir_baubles',
+    rewardDescription: 'Namenskärtchen- & Profilbild-Rahmen: Tanne & Weihnachtskugeln'
+  },
+  {
+    id: 'season_dec_fir_column_7',
+    level: 9,
+    title: 'Spalte Tanne & Weihnachtskugeln: Spiele 7 Spiele im Dezember',
+    xpReward: 35,
+    metric: 'december_games_count',
+    targetValue: 7,
+    targetCount: 7,
+    rewardTargetType: 'column_bg',
+    surfaceAnimationReward: '#fir_baubles',
+    rewardDescription: 'Spalten-Hintergrund: Tanne & Weihnachtskugeln'
+  },
+  {
+    id: 'season_dec_fir_tablerow_9',
+    level: 11,
+    title: 'Tabelle Tanne & Weihnachtskugeln: Spiele 9 Spiele im Dezember',
+    xpReward: 45,
+    metric: 'december_games_count',
+    targetValue: 9,
+    targetCount: 9,
+    rewardTargetType: 'table_row_bg',
+    surfaceAnimationReward: '#fir_baubles',
+    rewardDescription: 'Tabellen-Hintergrund: Tanne & Weihnachtskugeln'
+  },
 
   // --- LEVEL 8 ---
   { id: 'l8_50_standard', level: 8, title: 'Spiele 50 Standardspiele', xpReward: 45, metric: 'games_count', targetValue: 50, targetCount: 50, gameMode: 'Standardspiel' },
@@ -1647,7 +1697,7 @@ function hasServerFullCosmeticSetup(profile: any, effectiveAvatarUrl?: string): 
     } else {
       hasGlow = ![
         'simple', 'neon-glow', 'hearts', 'flame', 'lightning', 'wave', 'cyber',
-        'laser', 'snow-frame', 'matrix-frame', 'inferno', 'surf', 'sakura-rain', 'halloween'
+        'laser', 'snow-frame', 'matrix-frame', 'inferno', 'surf', 'sakura-rain', 'halloween', 'fir_baubles'
       ].includes(rawGlow);
     }
   }
@@ -2479,6 +2529,17 @@ async function runServerEvaluateQuestsForUser(
           progress = Math.max(progress, count, halloweenMatches);
           break;
         }
+
+        case 'december_games_count': {
+          const count = storedProgress + metricInc;
+          const decemberMatches = questResults.filter(r => {
+            const ms = getServerEventTimestampMs(r);
+            if (ms === null) return false;
+            return getServerBerlinTimeParts(ms).month === 12;
+          }).length;
+          progress = Math.max(progress, count, decemberMatches);
+          break;
+        }
       }
 
       const finalProgress = Math.max(0, Math.min(progress, targetCount));
@@ -3007,6 +3068,9 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
     const { month: gameBerlinMonth, hour: gameBerlinHour } = getServerBerlinTimeParts(gameCreatedMs);
     if (gameBerlinMonth === 10 || gameBerlinHour >= 22 || gameBerlinHour < 3) {
       derivedIncrements.halloween_games_count = (derivedIncrements.halloween_games_count || 0) + 1;
+    }
+    if (gameBerlinMonth === 12) {
+      derivedIncrements.december_games_count = (derivedIncrements.december_games_count || 0) + 1;
     }
     if (!isSpeedGame && !isTeamGame && !isTournamentGame && gameBerlinHour >= 0 && gameBerlinHour < 3) {
       derivedIncrements.standard_night_0_3_count = (derivedIncrements.standard_night_0_3_count || 0) + 1;

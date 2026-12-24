@@ -14,6 +14,7 @@ import { InfernoFrame } from './InfernoFrame';
 import { SurfCrashFrame } from './SurfCrashFrame';
 import { SakuraRainFrame } from './SakuraRainFrame';
 import { HalloweenFrame } from './HalloweenFrame';
+import { FirBaublesFrame } from './FirBaublesFrame';
 
 export interface UnifiedFrameOverlayProps {
   patternId: string;
@@ -345,6 +346,44 @@ export const UnifiedFrameOverlay: React.FC<UnifiedFrameOverlayProps> = ({
         <HalloweenFrame
           shape={isCircle ? 'circle' : 'rect'}
           color={halloweenColor}
+          borderRadius={isCircle ? undefined : 10}
+          compact={compact}
+        />
+
+        <span
+          className={`relative z-20 w-full h-full ${innerRadiusClass} ${innerClassName}`}
+          style={innerStyle}
+        >
+          {children}
+        </span>
+      </span>
+    );
+  }
+
+  // 4f. Tanne & Weihnachtskugeln (fir_baubles) — Tannenkranz/Girlande & glänzende Kugeln
+  if (canonical === 'fir_baubles') {
+    const firColor = colorHex && colorHex !== 'transparent' ? colorHex : '#DC2626';
+    const firCssVars = buildUnifiedFrameCssVars(firColor);
+
+    return (
+      <span
+        onClick={onClick}
+        title={title}
+        className={`relative isolate ${compact ? 'p-[1.5px]' : 'p-[2px]'} ${radiusClass} overflow-visible ${frameMarkerClass} ${
+          isCircle
+            ? 'inline-flex items-center justify-center shrink-0'
+            : vertical
+              ? 'inline-flex flex-col items-center justify-center w-fit max-w-full shadow-md'
+              : 'inline-flex items-center w-fit max-w-full shadow-md'
+        } ${className}`}
+        style={{
+          ...firCssVars,
+          ...style
+        }}
+      >
+        <FirBaublesFrame
+          shape={isCircle ? 'circle' : 'rect'}
+          color={firColor}
           borderRadius={isCircle ? undefined : 10}
           compact={compact}
         />

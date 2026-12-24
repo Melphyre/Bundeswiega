@@ -7,6 +7,7 @@ import {
   hexToRgbString
 } from './frameStylesConfig';
 import { isTestRoleUser } from '../utils/roleUtils';
+import { NAME_BG_COLORS } from './nameTagConfig';
 
 /**
  * Kosmetik- & Design-System für Bundeswiega (Level 5-20 Belohnungen & Avatar-Rahmen-Quests)
@@ -45,18 +46,24 @@ export interface FrameColorSwatch {
   hex: string;
 }
 
-export const FRAME_COLOR_SWATCHES: FrameColorSwatch[] = [
-  { id: 'cyan', label: 'Neon Cyan', hex: '#06B6D4' },
-  { id: 'blue', label: 'Neon Blau', hex: '#3B82F6' },
-  { id: 'purple', label: 'Neon Lila', hex: '#A855F7' },
-  { id: 'pink', label: 'Neon Pink', hex: '#EC4899' },
-  { id: 'red', label: 'Neon Rot', hex: '#EF4444' },
-  { id: 'orange', label: 'Neon Orange', hex: '#F97316' },
-  { id: 'amber', label: 'Gold Amber', hex: '#FBBF24' },
-  { id: 'green', label: 'Smaragd Grün', hex: '#10B981' },
-  { id: 'mint', label: 'Neon Mint', hex: '#00FFA3' },
-  { id: 'white', label: 'Eisweiß', hex: '#FFFFFF' }
-];
+export const FRAME_COLOR_SWATCHES: FrameColorSwatch[] = NAME_BG_COLORS.filter(
+  (c) => c.id !== 'none'
+).map((c) => ({
+  id: c.id,
+  label: c.label,
+  hex: c.bgHex
+}));
+
+const LEGACY_FRAME_SWATCH_HEX_MAP: Record<string, string> = {
+  cyan: '#00FFA3',
+  mint: '#00FFA3',
+  teal: '#0D9488',
+  purple: '#4C1D95',
+  orange: '#FF5E00',
+  amber: '#D97706',
+  royal: '#1E3A8A',
+  lime: '#76FF03'
+};
 
 const AVATAR_UNIFIED_QUEST_META: Record<
   UnifiedFramePatternId,
@@ -180,6 +187,14 @@ const AVATAR_UNIFIED_QUEST_META: Record<
     questTitle: 'Spiele 3 Spiele zwischen 22 und 03 Uhr oder im Oktober',
     questMetric: 'halloween_games_count',
     questTarget: 3
+  },
+  fir_baubles: {
+    requiredLevel: 6,
+    requiredQuestId: 'season_dec_fir_frame_5',
+    questName: 'Tanne & Weihnachtskugeln',
+    questTitle: 'Spiele 5 Spiele im Dezember',
+    questMetric: 'december_games_count',
+    questTarget: 5
   }
 };
 
@@ -268,8 +283,9 @@ const resolveSwatchColorHex = (rawColor?: string | null): string | null => {
   const trimmed = rawColor.trim();
   if (!trimmed || trimmed === 'none' || trimmed === 'transparent') return null;
   if (trimmed.startsWith('#')) return trimmed;
-  const swatch = FRAME_COLOR_SWATCHES.find((s) => s.id.toLowerCase() === trimmed.toLowerCase());
-  return swatch ? swatch.hex : null;
+  const lower = trimmed.toLowerCase();
+  const swatch = FRAME_COLOR_SWATCHES.find((s) => s.id.toLowerCase() === lower);
+  return swatch ? swatch.hex : LEGACY_FRAME_SWATCH_HEX_MAP[lower] || null;
 };
 
 /**

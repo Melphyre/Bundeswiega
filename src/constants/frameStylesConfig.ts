@@ -14,7 +14,8 @@ export type UnifiedFramePatternId =
   | 'inferno'
   | 'surf'
   | 'sakura-rain'
-  | 'halloween';
+  | 'halloween'
+  | 'fir_baubles';
 
 export interface UnifiedFrameStyleMeta {
   id: UnifiedFramePatternId;
@@ -182,6 +183,17 @@ export const FRAME_STYLES: UnifiedFrameStyleMeta[] = [
     circleCssClass: 'bw-frame-halloween',
     unifiedCssClass: 'bw-frame-halloween',
     defaultColorHex: '#F97316'
+  },
+  {
+    id: 'fir_baubles',
+    aliases: ['fir_baubles', 'fir-baubles', 'tanne', 'weihnachtskugeln', 'tanne_weihnachtskugeln'],
+    label: 'Tanne & Weihnachtskugeln',
+    icon: '🎄',
+    description: 'Festlicher Tannenkranz mit glänzenden Weihnachtskugeln in deiner gewählten Farbe',
+    rectCssClass: 'name-frame-fir-baubles',
+    circleCssClass: 'bw-frame-fir_baubles',
+    unifiedCssClass: 'bw-frame-fir_baubles',
+    defaultColorHex: '#DC2626'
   }
 ];
 

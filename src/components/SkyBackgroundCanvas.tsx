@@ -1,12 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { lerpColor, resolveSkyCycleState } from '../utils/skyCycle';
 import {
   getCachedSkyTextures,
   getSkyState,
   LoadedSkyTextures,
   loadSkyTextures,
+  SKY_TEXTURES,
   SkyState,
 } from '../utils/skyTheme';
+import {
+  type DailySkyMode,
+  getBerlinDateKey,
+  getDailySkyVariant,
+  readDailySkyModeFromUrl,
+} from '../utils/dailySkyVariant';
 import {
   DayPreset,
   getBlendedDaySkyPreset,
@@ -33,6 +40,7 @@ interface Props {
   seasonSelection?: SeasonSelection;
   summerSolsticeActive?: boolean;
   winterSolsticeActive?: boolean;
+  dailySkyModeOverride?: DailySkyMode | null;
 }
 
 export interface BoltSegment {
@@ -228,8 +236,18 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   seasonSelection = 'auto',
   summerSolsticeActive = false,
   winterSolsticeActive = false,
+  dailySkyModeOverride = null,
 }) => {
   const effectiveRain = Boolean(rainActive || isRaining);
+  const urlModeOverride = useMemo(() => readDailySkyModeFromUrl(), []);
+  const activeModeOverride = dailySkyModeOverride ?? urlModeOverride;
+  const [berlinDateKey, setBerlinDateKey] = useState<string>(() =>
+    getBerlinDateKey(simulatedDate ?? new Date())
+  );
+  const dailyVariant = useMemo(
+    () => getDailySkyVariant(simulatedDate ?? new Date(`${berlinDateKey}T12:00:00Z`), activeModeOverride),
+    [simulatedDate, berlinDateKey, activeModeOverride]
+  );
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const texturesRef = useRef<LoadedSkyTextures>(
@@ -284,6 +302,8 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   }, [lightningTriggerCount]);
 
   useEffect(() => {
+    const nextKey = getBerlinDateKey(simulatedDate ?? new Date());
+    setBerlinDateKey((prev) => (prev === nextKey ? prev : nextKey));
     renderOnceRef.current?.();
   }, [
     simulatedDate,
@@ -292,6 +312,7 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     seasonSelection,
     summerSolsticeActive,
     winterSolsticeActive,
+    activeModeOverride,
   ]);
 
   useEffect(() => {
@@ -1086,6 +1107,10 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       }
 
       const effectiveDate = getEffectiveDate();
+      const nextDateKey = getBerlinDateKey(effectiveDate);
+      if (host.dataset.dailySkyDate && host.dataset.dailySkyDate !== nextDateKey) {
+        setBerlinDateKey((prev) => (prev === nextDateKey ? prev : nextDateKey));
+      }
       const forcedSeason = resolveSeasonBase(seasonSelectionRef.current, effectiveDate);
       const sky = resolveSkyCycleState(effectiveDate, forcedSeason);
       const skyState = getSkyState(effectiveDate);
@@ -1173,7 +1198,16 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       const sunVisibility =
         sky.sunProgress * Math.max(0, 1 - rainBlend) * weatherMood.sunGlowMultiplier;
       const milkyWayBoost = isWinterSolstice ? 1.18 : 1;
-      drawMilkyWay(skyState, (1 - rainBlend * 0.85) * milkyWayBoost, nowTs);
+      // Einheitliche Nacht-Textur & tagesabhängige Overlays (CSS) über gemeinsame Alpha-Variable steuern
+      const nightOverlayAlpha = Math.max(
+        0,
+        Math.min(1, (skyState.milkyWayOpacity / 0.68) * (1 - rainBlend * 0.85) * milkyWayBoost)
+      );
+      host.style.setProperty('--bw-night-overlay-alpha', nightOverlayAlpha.toFixed(3));
+      // Nur sanfter Fallback auf Canvas falls die CSS-Basis noch nicht aktiv wäre (kein Doppel-Rendering)
+      if (nightOverlayAlpha <= 0.001) {
+        drawMilkyWay(skyState, 0, nowTs);
+      }
       drawDayAtmosphere(dayFactor, dayPreset, rainBlend, nowTs);
       // Herbst/Winter: nur diffuser Lichtschein hinter den Wolken (bei Regen/Sturm stark gedämpft)
       if (isOvercastDay && sunVisibility > 0.01) {
@@ -1321,13 +1355,46 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     };
   }, []);
 
+  const hostStyle = {
+    ['--bw-mw-angle' as string]: `${dailyVariant.milkyWayAngleDeg}deg`,
+    ['--bw-mw-ox' as string]: `${dailyVariant.milkyWayOffsetXPercent}%`,
+    ['--bw-mw-oy' as string]: `${dailyVariant.milkyWayOffsetYPercent}%`,
+    ['--bw-mw-opacity' as string]: String(dailyVariant.milkyWayOpacity),
+    ['--bw-galaxy-x' as string]: `${dailyVariant.galaxyCenterXPercent}%`,
+    ['--bw-galaxy-y' as string]: `${dailyVariant.galaxyCenterYPercent}%`,
+    ['--bw-galaxy-rot' as string]: `${dailyVariant.galaxyRotationOffsetDeg}deg`,
+    ['--bw-galaxy-scale' as string]: String(dailyVariant.galaxyScale),
+    ['--bw-galaxy-opacity' as string]: String(dailyVariant.galaxyOpacity),
+    ['--bw-galaxy-breath-dur' as string]: `${dailyVariant.galaxyBreathDurationSec}s`,
+    ['--bw-galaxy-spin-dur' as string]: `${dailyVariant.galaxySpinDurationSec}s`,
+  } as React.CSSProperties;
+
   return (
     <div
       ref={hostRef}
       aria-hidden="true"
+      data-daily-sky-mode={dailyVariant.mode}
+      data-daily-sky-date={dailyVariant.dateKey}
       className="bw-night-sky-host pointer-events-none fixed inset-0 z-0 select-none overflow-hidden"
+      style={hostStyle}
     >
       <canvas ref={canvasRef} className="bw-night-sky-canvas block h-full w-full" />
+      <div
+        className="bw-sky-night-base"
+        style={{ backgroundImage: `url("${SKY_TEXTURES.night}")` }}
+      />
+      {dailyVariant.mode === 'milky_way' && (
+        <div className="bw-sky-milky-way">
+          <div className="bw-sky-milky-way-nebula" />
+          <div className="bw-sky-milky-way-stars" />
+        </div>
+      )}
+      {dailyVariant.mode === 'galaxy_swirl' && (
+        <div className="bw-sky-galaxy-swirl">
+          <div className="bw-sky-galaxy-swirl-rotator" />
+          <div className="bw-sky-galaxy-swirl-core" />
+        </div>
+      )}
     </div>
   );
 };

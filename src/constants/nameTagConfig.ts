@@ -246,7 +246,8 @@ export type NameBgAnimationId =
   | 'snow'
   | 'waves'
   | 'sakura-branches'
-  | 'pumpkin-spook';
+  | 'pumpkin-spook'
+  | 'fir_baubles';
 
 export interface NameBgAnimationOption {
   id: NameBgAnimationId;
@@ -389,6 +390,16 @@ export const NAME_BG_ANIMATIONS: NameBgAnimationOption[] = [
     requiredLevel: 5,
     requiredQuestId: 'l5_bg_pumpkin_spook',
     unlockConditionText: 'Quest: Spiele ein Standardspiel zwischen 0 und 3 Uhr'
+  },
+  {
+    id: 'fir_baubles',
+    label: 'Tanne & Weihnachtskugeln',
+    icon: '🎄',
+    description: 'Dunkle Tannenzweig-Textur mit glänzenden Weihnachtskugeln in deiner gewählten Farbe',
+    cssClass: 'name-anim-fir-baubles',
+    requiredLevel: 3,
+    requiredQuestId: 'season_dec_fir_nametag_3',
+    unlockConditionText: 'Saison-Quest (Dezember): Spiele 3 Spiele im Dezember'
   }
 ];
 
@@ -490,7 +501,12 @@ const ANIMATION_ALIAS_MAP: Record<string, NameBgAnimationId> = {
   'kirschblütenzweige': 'sakura-branches',
   'pumpkin-spook': 'pumpkin-spook',
   kuerbisspukgesicht: 'pumpkin-spook',
-  'kürbisspukgesicht': 'pumpkin-spook'
+  'kürbisspukgesicht': 'pumpkin-spook',
+  fir_baubles: 'fir_baubles',
+  'fir-baubles': 'fir_baubles',
+  tanne: 'fir_baubles',
+  weihnachtskugeln: 'fir_baubles',
+  tanne_weihnachtskugeln: 'fir_baubles'
 };
 
 // ─── 4. PARSER: DECOUPLING COLOR & ANIMATION ───
@@ -734,6 +750,19 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
         ['--selected-color' as any]: colorMatch.bgHex,
         ['--name-accent-color' as any]: colorMatch.bgHex
       };
+    } else if (animMatch.id === 'fir_baubles') {
+      cssClasses = `name-anim-fir-baubles font-black shadow-md border`;
+      borderHex = colorMatch.bgHex;
+      style = {
+        backgroundColor: '#091f14',
+        color: '#ffffff',
+        borderColor: colorMatch.bgHex,
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.9)',
+        ['--bg-color' as any]: colorMatch.bgHex,
+        ['--selected-color' as any]: colorMatch.bgHex,
+        ['--name-accent-color' as any]: colorMatch.bgHex,
+        ['--frame-color' as any]: colorMatch.bgHex
+      };
     } else {
       // Flagge, Tartan
       cssClasses = `${animMatch.cssClass} ${textClass} font-black shadow-md border`;
@@ -746,7 +775,7 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
     }
   }
 
-  const isDarkCanvas = animMatch.id === 'fire' || animMatch.id === 'lightning' || animMatch.id === 'waves' || animMatch.id === 'matrix' || animMatch.id === 'carbon' || animMatch.id === 'glitter' || animMatch.id === 'snow' || animMatch.id === 'sakura-branches' || animMatch.id === 'pumpkin-spook';
+  const isDarkCanvas = animMatch.id === 'fire' || animMatch.id === 'lightning' || animMatch.id === 'waves' || animMatch.id === 'matrix' || animMatch.id === 'carbon' || animMatch.id === 'glitter' || animMatch.id === 'snow' || animMatch.id === 'sakura-branches' || animMatch.id === 'pumpkin-spook' || animMatch.id === 'fir_baubles';
 
   return {
     id: compositeKey,
@@ -765,7 +794,9 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
               ? '#1e1024'
               : animMatch.id === 'pumpkin-spook'
                 ? '#090612'
-                : '#000000')
+                : animMatch.id === 'fir_baubles'
+                  ? '#091f14'
+                  : '#000000')
       : colorMatch.bgHex,
     textHex: isDarkCanvas ? '#ffffff' : colorMatch.textHex,
     borderHex,
@@ -1028,7 +1059,8 @@ export type NameBorderPatternId =
   | 'inferno'
   | 'surf'
   | 'sakura-rain'
-  | 'halloween';
+  | 'halloween'
+  | 'fir_baubles';
 
 export interface NameBorderPatternOption {
   id: NameBorderPatternId;
@@ -1151,6 +1183,14 @@ const NAME_BORDER_QUEST_META: Record<
     questMetric: 'halloween_games',
     target: 3,
     description: 'Gruselige Fledermäuse und Spinnen am Faden um eine schaurige Rahmenkontur'
+  },
+  fir_baubles: {
+    minLevel: 5,
+    requiredQuestId: 'season_dec_fir_frame_5',
+    questTitle: '5 Spiele im Dezember',
+    questMetric: 'december_games',
+    target: 5,
+    description: 'Schlanke Tannengirlande mit glänzenden Weihnachtskugeln in den vier Ecken'
   }
 };
 
@@ -1208,35 +1248,35 @@ export const NAME_BORDER_COLORS: NameBorderColorOption[] = [
   {
     id: 'red',
     label: 'Rot',
-    hex: '#ef4444',
+    hex: '#DC2626',
     minLevel: 3,
-    aliases: ['red', 'rot', '#ef4444', '#dc2626']
+    aliases: ['red', 'rot', '#dc2626', '#ef4444']
   },
   {
     id: 'yellow',
     label: 'Gelb',
-    hex: '#eab308',
+    hex: '#FACC15',
     minLevel: 3,
-    aliases: ['yellow', 'gelb', '#eab308', '#facc15']
+    aliases: ['yellow', 'gelb', '#facc15', '#eab308']
   },
   {
     id: 'blue',
     label: 'Blau',
-    hex: '#3b82f6',
+    hex: '#2563EB',
     minLevel: 3,
-    aliases: ['blue', 'blau', '#3b82f6', '#2563eb']
+    aliases: ['blue', 'blau', '#2563eb', '#3b82f6']
   },
   {
     id: 'green',
     label: 'Grün',
-    hex: '#22c55e',
+    hex: '#16A34A',
     minLevel: 3,
-    aliases: ['green', 'gruen', 'grün', '#22c55e', '#16a34a']
+    aliases: ['green', 'gruen', 'grün', '#16a34a', '#22c55e']
   },
   {
     id: 'pink',
     label: 'Pink',
-    hex: '#ec4899',
+    hex: '#EC4899',
     minLevel: 3,
     requiredQuestId: 'l3_border_pink',
     questMetric: 'schnapszahl',
@@ -1248,50 +1288,50 @@ export const NAME_BORDER_COLORS: NameBorderColorOption[] = [
   {
     id: 'teal',
     label: 'Türkis',
-    hex: '#14b8a6',
+    hex: '#0D9488',
     minLevel: 3,
     requiredQuestId: 'l3_border_teal',
     questMetric: 'hunderter',
     questTitle: '5x glatte Hunderterzahl',
     questName: 'Hunderter-Profi',
     target: 5,
-    aliases: ['teal', 'turquoise', 'tuerkis', 'türkis', '#14b8a6', '#0d9488']
+    aliases: ['teal', 'turquoise', 'tuerkis', 'türkis', '#0d9488', '#14b8a6']
   },
   {
     id: 'orange',
     label: 'Orange',
-    hex: '#f97316',
+    hex: '#FF5E00',
     minLevel: 4,
     requiredQuestId: 'l4_border_orange',
     questMetric: 'stratege',
     questTitle: '5x Achievement "Stratege"',
     questName: 'Taktischer Stratege',
     target: 5,
-    aliases: ['orange', 'neon_orange', '#f97316', '#ff5e00']
+    aliases: ['orange', 'neon_orange', '#ff5e00', '#f97316']
   },
   {
     id: 'purple',
-    label: 'Dunkelblau / Lila',
-    hex: '#a855f7',
+    label: 'Purpur',
+    hex: '#4C1D95',
     minLevel: 4,
     requiredQuestId: 'l4_border_purple',
     questMetric: 'zwilling',
     questTitle: '5x Wiegezwilling werden',
     questName: 'Wiegezwilling',
     target: 5,
-    aliases: ['purple', 'deep_purple', 'purpur', 'lila', 'violett', '#a855f7', '#4c1d95']
+    aliases: ['purple', 'deep_purple', 'purpur', 'lila', 'violett', '#4c1d95', '#a855f7']
   },
   {
     id: 'cyan',
-    label: 'Cyan / Mint',
-    hex: '#06b6d4',
+    label: 'Neon-Mint',
+    hex: '#00FFA3',
     minLevel: 4,
     requiredQuestId: 'l4_border_cyan',
     questMetric: 'exactFiveG',
     questTitle: '5x exakt 5g Abstand (gesamt über Spiele)',
     questName: 'Präzisions-Schuss',
     target: 5,
-    aliases: ['cyan', 'mint', 'neon_mint', '#06b6d4', '#00ffa3']
+    aliases: ['cyan', 'mint', 'neon_mint', '#00ffa3', '#06b6d4']
   }
 ];
 
@@ -1311,39 +1351,47 @@ export const SWATCH_BORDER_MAP: Record<string, { label: string; hex: string; id:
   none: { label: 'Keine Farbe', hex: 'transparent', id: 'none' },
   keine: { label: 'Keine Farbe', hex: 'transparent', id: 'none' },
   transparent: { label: 'Keine Farbe', hex: 'transparent', id: 'none' },
-  red: { label: 'Rot', hex: '#ef4444', id: 'red' },
-  rot: { label: 'Rot', hex: '#ef4444', id: 'red' },
-  '#ef4444': { label: 'Rot', hex: '#ef4444', id: 'red' },
-  yellow: { label: 'Gelb', hex: '#eab308', id: 'yellow' },
-  gelb: { label: 'Gelb', hex: '#eab308', id: 'yellow' },
-  '#eab308': { label: 'Gelb', hex: '#eab308', id: 'yellow' },
-  blue: { label: 'Blau', hex: '#3b82f6', id: 'blue' },
-  blau: { label: 'Blau', hex: '#3b82f6', id: 'blue' },
-  '#3b82f6': { label: 'Blau', hex: '#3b82f6', id: 'blue' },
-  green: { label: 'Grün', hex: '#22c55e', id: 'green' },
-  gruen: { label: 'Grün', hex: '#22c55e', id: 'green' },
-  grün: { label: 'Grün', hex: '#22c55e', id: 'green' },
-  '#22c55e': { label: 'Grün', hex: '#22c55e', id: 'green' },
-  pink: { label: 'Pink', hex: '#ec4899', id: 'pink' },
-  rosa: { label: 'Pink', hex: '#ec4899', id: 'pink' },
-  '#ec4899': { label: 'Pink', hex: '#ec4899', id: 'pink' },
-  teal: { label: 'Türkis', hex: '#14b8a6', id: 'turquoise' },
-  turquoise: { label: 'Türkis', hex: '#14b8a6', id: 'turquoise' },
-  tuerkis: { label: 'Türkis', hex: '#14b8a6', id: 'turquoise' },
-  türkis: { label: 'Türkis', hex: '#14b8a6', id: 'turquoise' },
-  '#14b8a6': { label: 'Türkis', hex: '#14b8a6', id: 'turquoise' },
-  orange: { label: 'Orange', hex: '#f97316', id: 'neon_orange' },
-  neon_orange: { label: 'Orange', hex: '#f97316', id: 'neon_orange' },
-  '#f97316': { label: 'Orange', hex: '#f97316', id: 'neon_orange' },
-  purple: { label: 'Dunkelblau / Lila', hex: '#a855f7', id: 'deep_purple' },
-  deep_purple: { label: 'Dunkelblau / Lila', hex: '#a855f7', id: 'deep_purple' },
-  lila: { label: 'Dunkelblau / Lila', hex: '#a855f7', id: 'deep_purple' },
-  purpur: { label: 'Dunkelblau / Lila', hex: '#a855f7', id: 'deep_purple' },
-  '#a855f7': { label: 'Dunkelblau / Lila', hex: '#a855f7', id: 'deep_purple' },
-  cyan: { label: 'Cyan / Mint', hex: '#06b6d4', id: 'neon_mint' },
-  neon_mint: { label: 'Cyan / Mint', hex: '#06b6d4', id: 'neon_mint' },
-  mint: { label: 'Cyan / Mint', hex: '#06b6d4', id: 'neon_mint' },
-  '#06b6d4': { label: 'Cyan / Mint', hex: '#06b6d4', id: 'neon_mint' }
+  red: { label: 'Rot', hex: '#DC2626', id: 'red' },
+  rot: { label: 'Rot', hex: '#DC2626', id: 'red' },
+  '#dc2626': { label: 'Rot', hex: '#DC2626', id: 'red' },
+  '#ef4444': { label: 'Rot', hex: '#DC2626', id: 'red' },
+  yellow: { label: 'Gelb', hex: '#FACC15', id: 'yellow' },
+  gelb: { label: 'Gelb', hex: '#FACC15', id: 'yellow' },
+  '#facc15': { label: 'Gelb', hex: '#FACC15', id: 'yellow' },
+  '#eab308': { label: 'Gelb', hex: '#FACC15', id: 'yellow' },
+  blue: { label: 'Blau', hex: '#2563EB', id: 'blue' },
+  blau: { label: 'Blau', hex: '#2563EB', id: 'blue' },
+  '#2563eb': { label: 'Blau', hex: '#2563EB', id: 'blue' },
+  '#3b82f6': { label: 'Blau', hex: '#2563EB', id: 'blue' },
+  green: { label: 'Grün', hex: '#16A34A', id: 'green' },
+  gruen: { label: 'Grün', hex: '#16A34A', id: 'green' },
+  grün: { label: 'Grün', hex: '#16A34A', id: 'green' },
+  '#16a34a': { label: 'Grün', hex: '#16A34A', id: 'green' },
+  '#22c55e': { label: 'Grün', hex: '#16A34A', id: 'green' },
+  pink: { label: 'Pink', hex: '#EC4899', id: 'pink' },
+  rosa: { label: 'Pink', hex: '#EC4899', id: 'pink' },
+  '#ec4899': { label: 'Pink', hex: '#EC4899', id: 'pink' },
+  teal: { label: 'Türkis', hex: '#0D9488', id: 'turquoise' },
+  turquoise: { label: 'Türkis', hex: '#0D9488', id: 'turquoise' },
+  tuerkis: { label: 'Türkis', hex: '#0D9488', id: 'turquoise' },
+  türkis: { label: 'Türkis', hex: '#0D9488', id: 'turquoise' },
+  '#0d9488': { label: 'Türkis', hex: '#0D9488', id: 'turquoise' },
+  '#14b8a6': { label: 'Türkis', hex: '#0D9488', id: 'turquoise' },
+  orange: { label: 'Orange', hex: '#FF5E00', id: 'neon_orange' },
+  neon_orange: { label: 'Orange', hex: '#FF5E00', id: 'neon_orange' },
+  '#ff5e00': { label: 'Orange', hex: '#FF5E00', id: 'neon_orange' },
+  '#f97316': { label: 'Orange', hex: '#FF5E00', id: 'neon_orange' },
+  purple: { label: 'Purpur', hex: '#4C1D95', id: 'deep_purple' },
+  deep_purple: { label: 'Purpur', hex: '#4C1D95', id: 'deep_purple' },
+  lila: { label: 'Purpur', hex: '#4C1D95', id: 'deep_purple' },
+  purpur: { label: 'Purpur', hex: '#4C1D95', id: 'deep_purple' },
+  '#4c1d95': { label: 'Purpur', hex: '#4C1D95', id: 'deep_purple' },
+  '#a855f7': { label: 'Purpur', hex: '#4C1D95', id: 'deep_purple' },
+  cyan: { label: 'Neon-Mint', hex: '#00FFA3', id: 'neon_mint' },
+  neon_mint: { label: 'Neon-Mint', hex: '#00FFA3', id: 'neon_mint' },
+  mint: { label: 'Neon-Mint', hex: '#00FFA3', id: 'neon_mint' },
+  '#00ffa3': { label: 'Neon-Mint', hex: '#00FFA3', id: 'neon_mint' },
+  '#06b6d4': { label: 'Neon-Mint', hex: '#00FFA3', id: 'neon_mint' }
 };
 
 const GLOW_ALIAS_MAP: Record<string, NameBgColorId> = {
@@ -1413,7 +1461,12 @@ const PATTERN_ALIAS_MAP: Record<string, NameBorderPatternId> = {
   kirschbluetenregen: 'sakura-rain',
   'kirschblütenregen': 'sakura-rain',
   halloween: 'halloween',
-  spook: 'halloween'
+  spook: 'halloween',
+  fir_baubles: 'fir_baubles',
+  'fir-baubles': 'fir_baubles',
+  tanne: 'fir_baubles',
+  weihnachtskugeln: 'fir_baubles',
+  tanne_weihnachtskugeln: 'fir_baubles'
 };
 
 export const hexToRgbString = (hex?: string | null, fallback = '59, 130, 246'): string => {

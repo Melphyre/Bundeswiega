@@ -40,6 +40,9 @@ interface GameTableProps {
   scaleActivePlayerIndex?: number | null;
   onSelectScaleTargetPlayer?: (playerIndex: number) => void;
   onScaleInputFocusChange?: (focused: boolean) => void;
+  weightSources?: Record<string, 'scale' | 'manual'>;
+  onManualWeightChange?: (playerId: string, value: string) => void;
+  onClearPlayerWeight?: (playerId: string) => void;
 }
 
 export const GameTable: React.FC<GameTableProps> = ({
@@ -63,7 +66,10 @@ export const GameTable: React.FC<GameTableProps> = ({
   onOpenQuestlog,
   scaleActivePlayerIndex = null,
   onSelectScaleTargetPlayer,
-  onScaleInputFocusChange
+  onScaleInputFocusChange,
+  weightSources,
+  onManualWeightChange,
+  onClearPlayerWeight
 }) => {
   const resolveColumnDesign = (p: Player) => {
     const accountLink = playerAccountLinks?.[p.id];
@@ -91,6 +97,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       pUserId,
       designKey: resolved.effectiveKey,
       hasColTheme,
+      isMatrixCol: hasColTheme && resolved.parsedEffective.animationId === 'matrix',
       colBorderStyle,
       unlockCtx,
     };
@@ -262,7 +269,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             <tr key={i}>
               <td className={`py-2 px-1 opacity-70 font-bold ${rowBorderCls}`}>#{i+1}</td>
               {players.map(p => {
-                const { designKey, hasColTheme, colBorderStyle, unlockCtx } = resolveColumnDesign(p);
+                const { designKey, hasColTheme, isMatrixCol, colBorderStyle, unlockCtx } = resolveColumnDesign(p);
                 const v = r.results[p.id];
                 const tg = r.isFinal ? r.individualTargets?.[p.id] : r.targetWeight;
                 const dist = v !== undefined && tg !== undefined ? Math.abs(v - tg) : null;
@@ -281,10 +288,28 @@ export const GameTable: React.FC<GameTableProps> = ({
                         unlockContext={unlockCtx}
                       />
                     )}
-                    <div className="relative z-10">
+                    <div
+                      className={`relative z-10 inline-block ${
+                        isMatrixCol
+                          ? 'bg-black/65 border border-white/10 rounded-md px-1.5 py-0.5 text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]'
+                          : hasColTheme
+                          ? darkMode
+                            ? '[text-shadow:0_1px_2px_rgba(0,0,0,0.85)]'
+                            : '[text-shadow:0_1px_2px_rgba(255,255,255,0.85)]'
+                          : ''
+                      }`}
+                    >
                       <div className="font-bold">{v !== undefined ? `${v}g` : '-'}</div>
                       {dist !== null && (
-                        <div className={`text-[8px] md:text-[10px] ${dist === 0 ? 'text-emerald-500 font-black' : dist > 50 ? 'text-red-500 font-black' : (darkMode ? 'text-white/40' : 'text-black/40')}`}>
+                        <div className={`text-[8px] md:text-[10px] ${
+                          dist === 0
+                            ? `${isMatrixCol || darkMode ? 'text-emerald-300' : 'text-emerald-700'} font-black`
+                            : dist > 50
+                              ? `${isMatrixCol || darkMode ? 'text-red-300' : 'text-red-700'} font-black`
+                              : hasColTheme
+                                ? (isMatrixCol || darkMode ? 'text-white/90 font-semibold' : 'text-black/80 font-semibold')
+                                : (darkMode ? 'text-white/40' : 'text-black/40')
+                        }`}>
                           {dist === 0 ? '🎯' : `+${dist}`}
                         </div>
                       )}
@@ -327,30 +352,82 @@ export const GameTable: React.FC<GameTableProps> = ({
                       />
                     )}
                     <div className="relative z-10">
-                      {!p.isDisqualified ? (
-                        <input 
-                          type="number" 
-                          min="0"
-                          value={currentRoundResults[p.id] || ''} 
-                          onFocus={() => {
-                            onSelectScaleTargetPlayer?.(idx);
-                            onScaleInputFocusChange?.(true);
-                          }}
-                          onBlur={() => onScaleInputFocusChange?.(false)}
-                          onClick={() => onSelectScaleTargetPlayer?.(idx)}
-                          onChange={e => setCurrentRoundResults({...currentRoundResults, [p.id]: e.target.value})}
-                          className={`w-12 md:w-16 p-1 rounded border-2 ${
-                            isScaleTarget
-                              ? darkMode
-                                ? 'border-teal-400 bg-slate-800 text-white ring-2 ring-teal-400/50'
-                                : 'border-teal-600 bg-white text-black ring-2 ring-teal-500/40'
-                              : darkMode
-                              ? 'border-brand/60 bg-slate-800 text-white'
-                              : 'border-brand/40 bg-white text-black'
-                          } text-center font-black tabular-nums`}
-                          placeholder="g"
-                        />
-                      ) : (
+                      {!p.isDisqualified ? (() => {
+                        const rawVal = currentRoundResults[p.id] || '';
+                        const hasVal = rawVal.trim() !== '';
+                        const source = hasVal ? weightSources?.[p.id] : undefined;
+                        return (
+                          <div className="flex flex-col items-center gap-0.5">
+                            <div className="relative inline-flex items-center">
+                              <input
+                                type="number"
+                                min="0"
+                                data-player-weight-input={p.id}
+                                value={rawVal}
+                                onFocus={() => {
+                                  onSelectScaleTargetPlayer?.(idx);
+                                  onScaleInputFocusChange?.(true);
+                                }}
+                                onBlur={() => onScaleInputFocusChange?.(false)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectScaleTargetPlayer?.(idx);
+                                }}
+                                onChange={(e) => {
+                                  if (onManualWeightChange) {
+                                    onManualWeightChange(p.id, e.target.value);
+                                  } else {
+                                    setCurrentRoundResults({ ...currentRoundResults, [p.id]: e.target.value });
+                                  }
+                                }}
+                                className={`w-12 md:w-16 p-1 ${hasVal && onClearPlayerWeight ? 'pr-4 md:pr-5' : ''} rounded border-2 ${
+                                  isScaleTarget
+                                    ? darkMode
+                                      ? 'border-teal-400 bg-slate-800 text-white ring-2 ring-teal-400/50'
+                                      : 'border-teal-600 bg-white text-black ring-2 ring-teal-500/40'
+                                    : darkMode
+                                    ? 'border-brand/60 bg-slate-800 text-white'
+                                    : 'border-brand/40 bg-white text-black'
+                                } text-center font-black tabular-nums`}
+                                placeholder="g"
+                              />
+                              {hasVal && onClearPlayerWeight && (
+                                <button
+                                  type="button"
+                                  aria-label={`Wert für ${p.name} löschen`}
+                                  title="Wert löschen"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onClearPlayerWeight(p.id);
+                                  }}
+                                  className={`absolute right-0.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 md:w-4 md:h-4 rounded-full flex items-center justify-center text-[9px] md:text-[10px] font-black leading-none cursor-pointer transition-colors ${
+                                    darkMode
+                                      ? 'text-white/70 hover:bg-white/20 hover:text-white'
+                                      : 'text-black/50 hover:bg-black/15 hover:text-black'
+                                  }`}
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                            {source && (
+                              <span
+                                className={`text-[8px] font-bold leading-none tracking-tight whitespace-nowrap ${
+                                  source === 'scale'
+                                    ? darkMode
+                                      ? 'text-teal-300'
+                                      : 'text-teal-700'
+                                    : darkMode
+                                    ? 'text-slate-300/80'
+                                    : 'text-slate-600'
+                                }`}
+                              >
+                                {source === 'scale' ? '⚖️ Waage' : 'Manuell'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })() : (
                         <div className="text-center opacity-30">💀</div>
                       )}
                     </div>

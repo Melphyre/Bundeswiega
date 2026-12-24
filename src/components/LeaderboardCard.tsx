@@ -5,7 +5,7 @@ import { PlayerLevelBadge } from './PlayerLevelBadge';
 import { PlayerTitleBadge } from './PlayerTitleBadge';
 import { ShotGlassIcon, AverageDiameterIcon, TotalSigmaIcon } from './MetricIcons';
 import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
-import { isActiveSurfaceTheme } from '../utils/surfaceUnlockUtils';
+import { isActiveSurfaceTheme, parseSurfaceDesign } from '../utils/surfaceUnlockUtils';
 
 export interface LeaderboardStats {
   schnaepse?: number | string | null;
@@ -288,6 +288,7 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
   darkMode = true,
 }) => {
   const hasRowTheme = !isGuest && isActiveSurfaceTheme(leaderboardRowTheme, 'tableRow');
+  const isMatrixRow = hasRowTheme && parseSurfaceDesign(leaderboardRowTheme, 'tableRow').animationId === 'matrix';
   const rowBorderStyle = hasRowTheme
     ? getSurfaceContainerBorderStyle(leaderboardRowTheme, 'tableRow', darkMode)
     : undefined;
@@ -306,21 +307,26 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
   return (
     <div
       style={rowBorderStyle}
-      className={`relative overflow-hidden isolate flex gap-3 p-3 mb-2 rounded-xl border shadow-md transition-all duration-200 ${
+      className={`relative overflow-visible hover:z-20 isolate flex gap-3 p-3 mb-2 rounded-xl border shadow-md transition-all duration-200 ${
         darkMode
           ? 'bg-slate-900/95 hover:bg-slate-900 border-slate-800 hover:border-amber-500/30 text-white'
           : 'bg-white/95 hover:bg-white border-slate-200 hover:border-amber-500/30 text-gray-900'
       }`}
     >
       {hasRowTheme && (
-        <SurfaceBackgroundLayer
-          designKey={leaderboardRowTheme}
-          surface="tableRow"
-          darkMode={darkMode}
-        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+        >
+          <SurfaceBackgroundLayer
+            designKey={leaderboardRowTheme}
+            surface="tableRow"
+            darkMode={darkMode}
+          />
+        </div>
       )}
       {/* Linker Bereich (wirkt über beide Zeilen): Rang & Avatar */}
-      <div className="relative z-10 flex items-center gap-2.5 shrink-0 self-center">
+      <div className="relative z-10 flex items-center gap-2.5 shrink-0 self-center overflow-visible">
         {/* Rang Badge */}
         <div
           className={`flex items-center justify-center w-7 h-7 rounded-lg text-xs font-bold border shrink-0 select-none ${rankStyle}`}
@@ -336,38 +342,43 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
           )}
         </div>
 
-        {/* Avatar mit optischer Präsenz über beide Zeilen */}
+        {/* Avatar mit identischer Rahmen-Darstellung wie im Profil */}
         <button
           type="button"
           onClick={onClickPlayer}
-          className="relative shrink-0 cursor-pointer transition-transform hover:scale-105 active:scale-95 focus:outline-none"
+          className="relative shrink-0 py-1 px-0.5 overflow-visible cursor-pointer transition-transform hover:scale-105 active:scale-95 focus:outline-none bw-no-box-contour isolate"
           title={`Profil von ${playerName} ansehen`}
         >
           <PlayerAvatar
             url={avatarUrl}
             avatar_frame={avatarFrame}
             name={playerName}
-            className="w-11 h-11 rounded-full object-cover border-2 border-slate-700 shadow-inner shrink-0"
+            className="w-11 h-11 border-2 border-slate-500/50 dark:border-slate-600/70 shadow-sm shrink-0"
           />
         </button>
       </div>
 
       {/* Rechter Bereich: Zweizeiliges Layout */}
-      <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between gap-1.5">
-        {/* ERSTE ZEILE (Oben): Vollständiges Namensschild mit allen Effekten */}
-        <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar py-1 px-0.5">
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between gap-1.5 overflow-visible">
+        {/* ERSTE ZEILE (Oben): Vollständiges Namensschild mit freiem Raum für Glow/Rahmen */}
+        <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1.5 min-w-0 overflow-visible py-1 px-1">
           <button
             type="button"
             onClick={onClickPlayer}
-            className="hover:underline text-left cursor-pointer font-black hover:text-indigo-400 dark:hover:text-indigo-300 transition-colors inline-flex items-center gap-1 shrink-0"
+            className="relative z-10 text-left cursor-pointer font-black transition-colors inline-flex items-center shrink-0 max-w-full overflow-visible bw-no-box-contour group"
             title={playerName}
           >
-            <PlayerNameTag name={playerName} colorKey={nameBgColor} glowKey={nameGlow} />
+            <PlayerNameTag
+              name={playerName}
+              colorKey={nameBgColor}
+              glowKey={nameGlow}
+              className="px-2.5 py-0.5 max-w-full"
+            />
           </button>
 
           {isGuest && (
             <span
-              className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 select-none"
+              className="relative z-10 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 select-none"
               title="Gast-Spieler ohne registrierten Account"
             >
               (Gast)
@@ -375,39 +386,51 @@ export const LeaderboardCard: React.FC<LeaderboardCardProps> = ({
           )}
 
           {!isGuest && typeof playerLevel === 'number' && (
-            <PlayerLevelBadge level={playerLevel} isGuest={false} size="xs" className="shrink-0" />
+            <PlayerLevelBadge level={playerLevel} isGuest={false} size="xs" className="relative z-10 shrink-0" />
           )}
 
           {playerTitle && (
-            <PlayerTitleBadge title={playerTitle} size="sm" className="shrink-0" />
+            <PlayerTitleBadge title={playerTitle} size="sm" className="relative z-10 shrink-0" />
           )}
         </div>
 
         {/* ZWEITE ZEILE (Unten): Kennzahlen / Statistiken */}
-        {stats ? (
-          <LeaderboardStatRow
-            activeTab={activeTab}
-            viewMode={viewMode}
-            stats={stats}
-            gameMode={gameMode}
-            darkMode={darkMode}
-            tournamentTag={tournamentTag}
-          />
-        ) : (
-          <div className={`flex items-center justify-between pt-1.5 border-t text-[11px] sm:text-xs ${
-            darkMode ? 'border-slate-800/80 text-slate-300' : 'border-slate-200 text-slate-700'
-          }`}>
-            <span className={`font-bold ${primaryValueColor}`}>{primaryValue}</span>
-            {subValue && (
-              <span className={`text-[10px] opacity-80 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>{subValue}</span>
-            )}
-            {tournamentTag && (
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 ml-auto">
-                {tournamentTag}
-              </span>
-            )}
-          </div>
-        )}
+        <div
+          className={
+            isMatrixRow
+              ? 'bg-slate-950/65 backdrop-blur-[1px] rounded-lg px-2 py-0.5 border border-white/10 text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.95)]'
+              : ''
+          }
+        >
+          {stats ? (
+            <LeaderboardStatRow
+              activeTab={activeTab}
+              viewMode={viewMode}
+              stats={stats}
+              gameMode={gameMode}
+              darkMode={isMatrixRow ? true : darkMode}
+              tournamentTag={tournamentTag}
+            />
+          ) : (
+            <div className={`flex items-center justify-between pt-1.5 border-t text-[11px] sm:text-xs ${
+              isMatrixRow
+                ? 'border-white/15 text-slate-100'
+                : darkMode
+                ? 'border-slate-800/80 text-slate-300'
+                : 'border-slate-200 text-slate-700'
+            }`}>
+              <span className={`font-bold ${primaryValueColor}`}>{primaryValue}</span>
+              {subValue && (
+                <span className={`text-[10px] opacity-80 ${isMatrixRow || darkMode ? 'text-slate-300' : 'text-slate-500'}`}>{subValue}</span>
+              )}
+              {tournamentTag && (
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 ml-auto">
+                  {tournamentTag}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

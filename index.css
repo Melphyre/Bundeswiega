@@ -1498,6 +1498,7 @@ html, body {
   font-size: 10px;
   line-height: 11px;
   font-weight: 700;
+  text-shadow: 0 0 4px var(--selected-color, var(--name-accent-color, #22c55e));
   animation: matrixFall linear infinite;
   pointer-events: none;
   user-select: none;
@@ -1512,6 +1513,82 @@ html, body {
     0 0 4px #ffffff,
     0 0 8px var(--selected-color, var(--name-accent-color, #22c55e)),
     0 0 14px var(--selected-color, var(--name-accent-color, #22c55e)) !important;
+}
+
+/* Intensivierte Matrix-Oberflächen für Spielspalte, Ranglisten-Zeile & Customizer-Vorschau */
+@keyframes surfaceMatrixFall {
+  0% {
+    transform: translate3d(0, -105%, 0);
+  }
+  100% {
+    transform: translate3d(0, 220%, 0);
+  }
+}
+
+.surface-matrix-fill {
+  background-color: #020305 !important;
+  background-image:
+    radial-gradient(
+      ellipse at 50% 50%,
+      color-mix(in srgb, var(--selected-color, var(--name-accent-color, #22c55e)) 22%, transparent) 0%,
+      transparent 78%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.25) 0%,
+      color-mix(in srgb, var(--selected-color, var(--name-accent-color, #22c55e)) 14%, #000000) 50%,
+      rgba(0, 0, 0, 0.32) 100%
+    ) !important;
+}
+
+.surface-matrix-rain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  filter: saturate(1.3) brightness(1.14);
+}
+
+.surface-matrix-column {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: color-mix(in srgb, var(--selected-color, var(--name-accent-color, #22c55e)) 86%, #ffffff);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow:
+    0 0 4px var(--selected-color, var(--name-accent-color, #22c55e)),
+    0 0 10px color-mix(in srgb, var(--selected-color, var(--name-accent-color, #22c55e)) 80%, transparent);
+  animation: surfaceMatrixFall linear infinite;
+  will-change: transform;
+  pointer-events: none;
+  user-select: none;
+}
+
+.surface-matrix-column .surface-matrix-head,
+.surface-matrix-column span.surface-matrix-head {
+  color: #ffffff !important;
+  font-weight: 900;
+  text-shadow:
+    0 0 4px #ffffff,
+    0 0 9px var(--selected-color, var(--name-accent-color, #22c55e)),
+    0 0 18px var(--selected-color, var(--name-accent-color, #22c55e)),
+    0 0 26px color-mix(in srgb, var(--selected-color, var(--name-accent-color, #22c55e)) 85%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface-matrix-column {
+    animation: none !important;
+    transform: translate3d(0, 10%, 0) !important;
+  }
 }
 
 /* Text-Schutz & starke Lesbarkeit für den Spielernamen */
@@ -2688,15 +2765,17 @@ html, body {
 }
 
 .name-anim-sakura-branches,
-.name-anim-pumpkin-spook {
+.name-anim-pumpkin-spook,
+.name-anim-fir-baubles {
   position: relative !important;
   overflow: hidden !important;
   isolation: isolate !important;
-  background-color: #160c1c !important;
+  background-color: #091f14 !important;
 }
 
 .name-anim-sakura-branches > span:not(.bw-bg-layer):not(.bw-bg-legibility-scrim),
-.name-anim-pumpkin-spook > span:not(.bw-bg-layer):not(.bw-bg-legibility-scrim) {
+.name-anim-pumpkin-spook > span:not(.bw-bg-layer):not(.bw-bg-legibility-scrim),
+.name-anim-fir-baubles > span:not(.bw-bg-layer):not(.bw-bg-legibility-scrim) {
   position: relative;
   z-index: 20;
   color: #ffffff !important;
@@ -2733,5 +2812,212 @@ html, body {
     transform: translate3d(0, 0, 0) !important;
     opacity: 0.85 !important;
   }
+  .bw-sky-galaxy-swirl-rotator,
+  .bw-sky-galaxy-swirl-core,
+  .bw-sky-milky-way-stars {
+    animation: none !important;
+  }
 }
 
+/* ─── Tagesabhängig rotierender Nachthimmel (Standard, Milchstraße & Galaxienwirbel) ─── */
+.bw-night-sky-host {
+  --bw-night-overlay-alpha: 0;
+}
+
+.bw-sky-night-base {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  mix-blend-mode: screen;
+  filter: contrast(1.16) brightness(0.76);
+  opacity: calc(var(--bw-night-overlay-alpha, 0) * 0.56);
+  transition: opacity 0.6s ease;
+}
+
+.bw-sky-milky-way {
+  position: absolute;
+  inset: -28%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  transform: translate3d(var(--bw-mw-ox, 0%), var(--bw-mw-oy, 0%), 0)
+    rotate(var(--bw-mw-angle, -24deg));
+  opacity: calc(var(--bw-night-overlay-alpha, 0) * var(--bw-mw-opacity, 0.24));
+  mask-image: radial-gradient(
+    ellipse 72% 48% at 50% 50%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.72) 48%,
+    rgba(0, 0, 0, 0) 86%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 72% 48% at 50% 50%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.72) 48%,
+    rgba(0, 0, 0, 0) 86%
+  );
+}
+
+.bw-sky-milky-way-nebula {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 68% 18% at 50% 50%,
+      rgba(165, 180, 252, 0.52) 0%,
+      rgba(99, 102, 241, 0.34) 34%,
+      rgba(55, 48, 163, 0.16) 62%,
+      rgba(30, 27, 75, 0) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(49, 46, 129, 0) 0%,
+      rgba(67, 56, 202, 0.24) 32%,
+      rgba(129, 140, 248, 0.36) 49%,
+      rgba(99, 102, 241, 0.22) 66%,
+      rgba(49, 46, 129, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 34% 12% at 36% 47%,
+      rgba(196, 181, 253, 0.32) 0%,
+      rgba(196, 181, 253, 0) 78%
+    ),
+    radial-gradient(
+      ellipse 28% 11% at 64% 53%,
+      rgba(147, 197, 253, 0.3) 0%,
+      rgba(147, 197, 253, 0) 76%
+    );
+  filter: blur(22px);
+}
+
+.bw-sky-milky-way-stars {
+  position: absolute;
+  inset: 8% 0;
+  background-image:
+    radial-gradient(1px 1px at 12% 38%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.2px 1.2px at 21% 52%, rgba(224, 231, 255, 0.85), transparent 100%),
+    radial-gradient(0.9px 0.9px at 29% 44%, rgba(255, 255, 255, 0.78), transparent 100%),
+    radial-gradient(1.1px 1.1px at 35% 57%, rgba(199, 210, 254, 0.9), transparent 100%),
+    radial-gradient(1px 1px at 42% 48%, rgba(255, 255, 255, 0.95), transparent 100%),
+    radial-gradient(1.4px 1.4px at 48% 51%, rgba(224, 242, 254, 0.9), transparent 100%),
+    radial-gradient(0.9px 0.9px at 54% 43%, rgba(255, 255, 255, 0.8), transparent 100%),
+    radial-gradient(1.1px 1.1px at 61% 55%, rgba(221, 214, 254, 0.85), transparent 100%),
+    radial-gradient(1px 1px at 68% 49%, rgba(255, 255, 255, 0.92), transparent 100%),
+    radial-gradient(1.2px 1.2px at 76% 45%, rgba(199, 210, 254, 0.84), transparent 100%),
+    radial-gradient(0.9px 0.9px at 84% 53%, rgba(255, 255, 255, 0.76), transparent 100%),
+    radial-gradient(1px 1px at 91% 46%, rgba(224, 231, 255, 0.8), transparent 100%);
+  background-size: 260px 180px;
+  background-repeat: repeat;
+  opacity: 0.92;
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.65) 36%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.65) 64%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.65) 36%,
+    rgba(0, 0, 0, 1) 50%,
+    rgba(0, 0, 0, 0.65) 64%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  animation: bwSkyMicroShimmer 11s ease-in-out infinite alternate;
+}
+
+.bw-sky-galaxy-swirl {
+  position: absolute;
+  left: var(--bw-galaxy-x, 50%);
+  top: var(--bw-galaxy-y, 28%);
+  width: min(72vmax, 880px);
+  height: min(72vmax, 880px);
+  transform: translate(-50%, -50%) scale(var(--bw-galaxy-scale, 1));
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: calc(var(--bw-night-overlay-alpha, 0) * var(--bw-galaxy-opacity, 0.2));
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.78) 28%,
+    rgba(0, 0, 0, 0.28) 54%,
+    rgba(0, 0, 0, 0) 76%
+  );
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.78) 28%,
+    rgba(0, 0, 0, 0.28) 54%,
+    rgba(0, 0, 0, 0) 76%
+  );
+}
+
+.bw-sky-galaxy-swirl-rotator {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from var(--bw-galaxy-rot, 0deg) at 50% 50%,
+    rgba(30, 27, 75, 0) 0deg,
+    rgba(99, 102, 241, 0.62) 38deg,
+    rgba(139, 92, 246, 0.34) 76deg,
+    rgba(15, 23, 42, 0) 118deg,
+    rgba(30, 58, 138, 0.08) 152deg,
+    rgba(96, 165, 250, 0.56) 198deg,
+    rgba(129, 140, 248, 0.3) 244deg,
+    rgba(15, 23, 42, 0) 292deg,
+    rgba(79, 70, 229, 0.24) 334deg,
+    rgba(30, 27, 75, 0) 360deg
+  );
+  filter: blur(42px);
+  animation: bwSkyGalaxySpin var(--bw-galaxy-spin-dur, 180s) linear infinite;
+  will-change: transform;
+}
+
+.bw-sky-galaxy-swirl-core {
+  position: absolute;
+  inset: 16%;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(224, 231, 255, 0.72) 0%,
+    rgba(129, 140, 248, 0.42) 22%,
+    rgba(79, 70, 229, 0.16) 46%,
+    rgba(30, 27, 75, 0) 76%
+  );
+  filter: blur(24px);
+  animation: bwSkyGalaxyBreath var(--bw-galaxy-breath-dur, 18s) ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bwSkyGalaxySpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bwSkyGalaxyBreath {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+}
+
+@keyframes bwSkyMicroShimmer {
+  0% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0.98;
+  }
+}

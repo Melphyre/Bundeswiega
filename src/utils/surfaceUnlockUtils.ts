@@ -86,6 +86,7 @@ export const SURFACE_ANIMATION_QUESTS: Record<
     '#waves': { questId: 'col_waves_15_hundred', minLevel: 7 },
     '#sakura-branches': { questId: 'col_sakura_setup', minLevel: 8 },
     '#pumpkin-spook': { questId: 'col_pumpkin_3_night', minLevel: 8 },
+    '#fir_baubles': { questId: 'season_dec_fir_column_7', minLevel: 9 },
   },
   tableRow: {
     '#carbon': { questId: 'tbl_carbon_50_games', minLevel: 7 },
@@ -100,6 +101,7 @@ export const SURFACE_ANIMATION_QUESTS: Record<
     '#waves': { questId: 'tbl_waves_25_hundred', minLevel: 9 },
     '#sakura-branches': { questId: 'tbl_sakura_win', minLevel: 10 },
     '#pumpkin-spook': { questId: 'tbl_pumpkin_5_night', minLevel: 10 },
+    '#fir_baubles': { questId: 'season_dec_fir_tablerow_9', minLevel: 11 },
   },
 };
 
@@ -251,17 +253,31 @@ export function isSurfaceAnimationUnlocked(
   return ctx.level >= rule.minLevel && hasCompletedQuest(ctx.quests, rule.questId);
 }
 
-export function getSurfaceIntensity(mode: SurfaceRenderMode): {
+export function getSurfaceIntensity(
+  mode: SurfaceRenderMode,
+  animationId?: NameBgAnimationId | string | null
+): {
   opacity: number;
   scrimAlpha: number;
 } {
+  if (animationId === 'matrix') {
+    switch (mode) {
+      case 'nametag':
+        return { opacity: 1, scrimAlpha: 0.08 };
+      case 'column':
+        return { opacity: 1, scrimAlpha: 0.14 };
+      case 'tableRow':
+        return { opacity: 0.96, scrimAlpha: 0.18 };
+    }
+  }
+
   switch (mode) {
     case 'nametag':
       return { opacity: 1, scrimAlpha: 0.15 };
     case 'column':
-      return { opacity: 0.55, scrimAlpha: 0.45 };
+      return { opacity: 0.82, scrimAlpha: 0.3 };
     case 'tableRow':
-      return { opacity: 0.4, scrimAlpha: 0.55 };
+      return { opacity: 0.65, scrimAlpha: 0.42 };
   }
 }
 

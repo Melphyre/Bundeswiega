@@ -94,11 +94,34 @@ function isCompactAvatarSize(size: string | undefined, className: string): boole
   return false;
 }
 
-function stripStaticBorderClasses(classes: string): string {
+function stripStaticAvatarWrapperClasses(classes: string): string {
   return classes
     .split(/\s+/)
-    .filter((token) => token && !/^(?:[a-z]+:)?border(?:-[a-z0-9/[\].-]+)?$/i.test(token))
+    .filter(
+      (token) =>
+        token &&
+        !/^(?:[a-z]+:)?(?:border(?:-[a-z0-9/[\].-]+)?|shadow(?:-[a-z0-9/[\].-]+)?|ring(?:-[a-z0-9/[\].-]+)?|object-[a-z0-9-]+|rounded(?:-[a-z0-9/[\].-]+)?)$/i.test(
+          token
+        )
+    )
     .join(' ');
+}
+
+function stripStaticFrameInlineStyle(style?: React.CSSProperties): React.CSSProperties | undefined {
+  if (!style) return undefined;
+  const {
+    border: _b,
+    borderColor: _bc,
+    borderWidth: _bw,
+    borderStyle: _bs,
+    borderTop: _bt,
+    borderRight: _br,
+    borderBottom: _bb,
+    borderLeft: _bl,
+    boxShadow: _sh,
+    ...rest
+  } = style;
+  return Object.keys(rest).length > 0 ? rest : undefined;
 }
 
 /**
@@ -144,16 +167,17 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   let avatarVisual: React.ReactNode;
 
   if (unifiedPatternId) {
-    const wrapperClass = stripStaticBorderClasses(`${sizeClass} ${className}`.trim());
+    const wrapperClass = stripStaticAvatarWrapperClasses(`${sizeClass} ${className}`.trim());
+    const wrapperStyle = stripStaticFrameInlineStyle(style);
     avatarVisual = (
       <UnifiedFrameOverlay
         patternId={unifiedPatternId}
         colorHex={parsed.colorHex}
         shape="circle"
         compact={compact}
-        className={`${wrapperClass} ${frameClass}`}
+        className={`${wrapperClass} ${frameClass} bw-no-box-contour`.trim()}
         innerClassName="overflow-hidden block"
-        style={style}
+        style={wrapperStyle}
         title={title}
       >
         <img
@@ -162,7 +186,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
           title={title}
           onClick={onClick}
           onError={handleAvatarError}
-          className={`w-full h-full rounded-full object-cover select-none block ${onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''}`}
+          className={`relative z-10 w-full h-full rounded-full object-cover opacity-100 select-none block ${onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''}`}
           loading="lazy"
         />
       </UnifiedFrameOverlay>

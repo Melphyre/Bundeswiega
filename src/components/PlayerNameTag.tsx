@@ -4,6 +4,7 @@ import { resolveUnifiedFramePatternId } from '../constants/frameStylesConfig';
 import { UnifiedFrameOverlay } from './UnifiedFrameOverlay';
 import { SakuraBranchesBg } from './SakuraBranchesBg';
 import { PumpkinSpookBg } from './PumpkinSpookBg';
+import { FirBaublesBg } from './FirBaublesBg';
 import { WaterSurfaceBackground } from './WaterSurfaceBackground';
 import { FireSurfaceBackground } from './cosmetics/backgrounds/FireSurfaceBackground';
 
@@ -200,6 +201,9 @@ export const PlayerNameTag: React.FC<PlayerNameTagProps> = ({
       {bgOption.animationId === 'pumpkin-spook' && (
         <PumpkinSpookBg color={bgOption.colorOption?.bgHex} />
       )}
+      {bgOption.animationId === 'fir_baubles' && (
+        <FirBaublesBg color={bgOption.colorOption?.bgHex} surface="nametag" />
+      )}
       <span
         className={`relative z-20 ${
           vertical
@@ -215,7 +219,7 @@ export const PlayerNameTag: React.FC<PlayerNameTagProps> = ({
             ? '0 2px 5px rgba(0, 0, 0, 0.95), 0 0 10px var(--selected-color, #ef4444)'
             : bgOption.animationId === 'snow'
             ? '0 0 4px #000000, 0 0 8px #000000, 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 12px var(--selected-color, #38bdf8), 0 0 20px var(--selected-color, #38bdf8)'
-            : (bgOption.animationId === 'fire' || bgOption.animationId === 'lightning' || bgOption.animationId === 'waves' || bgOption.animationId === 'sakura-branches' || bgOption.animationId === 'pumpkin-spook')
+            : (bgOption.animationId === 'fire' || bgOption.animationId === 'lightning' || bgOption.animationId === 'waves' || bgOption.animationId === 'sakura-branches' || bgOption.animationId === 'pumpkin-spook' || bgOption.animationId === 'fir_baubles')
             ? '0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.9)'
             : undefined
         }}
@@ -255,14 +259,17 @@ export const PlayerNameTag: React.FC<PlayerNameTagProps> = ({
       ...cleanBgStyle
     };
 
+    const paddingTokens = className.split(/\s+/).filter((t) => /^(?:[a-z]+:)?p[xy]?-[a-z0-9/[\].-]+$/i.test(t)).join(' ');
+    const outerExtraClasses = className.split(/\s+/).filter((t) => t && !/^(?:[a-z]+:)?p[xy]?-[a-z0-9/[\].-]+$/i.test(t)).join(' ');
+
     return (
       <UnifiedFrameOverlay
         patternId={unifiedId}
         colorHex={glowOption.colorHex || '#3B82F6'}
         shape="rect"
         vertical={vertical}
-        className={`${glowOption.glowClass || ''} w-fit max-w-full ${className}`.trim()}
-        innerClassName={innerClasses}
+        className={`${glowOption.glowClass || ''} bw-no-box-contour w-fit max-w-full ${outerExtraClasses}`.trim()}
+        innerClassName={`bw-no-box-contour ${innerClasses} ${paddingTokens}`.trim()}
         style={style}
         innerStyle={innerStyles}
         title={tooltipText}
@@ -279,7 +286,7 @@ export const PlayerNameTag: React.FC<PlayerNameTagProps> = ({
         vertical
           ? 'inline-flex flex-col items-center justify-center px-1.5 py-1.5 min-w-[24px] w-fit max-w-full'
           : 'inline-flex items-center px-2.5 py-0.5 min-w-0 w-fit max-w-full'
-      } rounded-lg font-black tracking-wide transition-all shadow-sm ${bgOption.cssClasses} ${className}`}
+      } rounded-lg font-black tracking-wide transition-all shadow-sm bw-no-box-contour ${bgOption.cssClasses} ${className}`}
       style={{
         position: 'relative',
         overflow: 'hidden',

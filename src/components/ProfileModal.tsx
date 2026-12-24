@@ -2021,10 +2021,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                     darkMode={darkMode}
                                     unlockContext={colUnlockCtx}
                                   />
-                                  <div className="relative z-10">
-                                    <div className="text-[10px] font-black opacity-70">RUNDE 1</div>
+                                  <div
+                                    className={`relative z-10 inline-block ${
+                                      colEffective.parsedEffective.animationId === 'matrix'
+                                        ? 'bg-black/65 border border-white/10 rounded-lg px-2 py-1 text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]'
+                                        : colEffective.parsedEffective.isActive
+                                        ? darkMode
+                                          ? '[text-shadow:0_1px_2px_rgba(0,0,0,0.85)]'
+                                          : '[text-shadow:0_1px_2px_rgba(255,255,255,0.85)]'
+                                        : ''
+                                    }`}
+                                  >
+                                    <div className="text-[10px] font-black opacity-90">RUNDE 1</div>
                                     <div className="font-black text-sm my-0.5">250g</div>
-                                    <div className="text-[9px] text-emerald-500 font-bold">🎯 Ziel 250g</div>
+                                    <div
+                                      className={`text-[9px] font-bold ${
+                                        colEffective.parsedEffective.animationId === 'matrix' || darkMode
+                                          ? 'text-emerald-300'
+                                          : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      🎯 Ziel 250g
+                                    </div>
                                   </div>
                                 </div>
                               </div>
@@ -2042,21 +2060,53 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                               <div className="space-y-1">
                                 <span className="text-[10px] font-bold opacity-60">Vorschau Ranglisten-Eintrag:</span>
                                 <div
-                                  className="relative overflow-hidden isolate p-2.5 rounded-xl flex items-center justify-between text-xs font-bold border border-gray-200 dark:border-slate-700"
+                                  className="relative overflow-visible isolate p-2.5 rounded-xl flex items-center justify-between gap-2 text-xs font-bold border border-gray-200 dark:border-slate-700"
                                   style={getSurfaceContainerBorderStyle(rowEffective.effectiveKey, 'tableRow', darkMode)}
                                 >
-                                  <SurfaceBackgroundLayer
-                                    designKey={selectedRowTheme}
-                                    surface="tableRow"
-                                    darkMode={darkMode}
-                                    unlockContext={rowUnlockCtx}
-                                  />
-                                  <div className="relative z-10 flex items-center space-x-2">
-                                    <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black">#1</span>
-                                    <PlayerAvatar url={currentAvatarUrl} avatar_frame={selectedAvatarFrame} name={currentName} showPodium={false} className="w-6 h-6 border" />
-                                    <span>{currentName}</span>
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+                                  >
+                                    <SurfaceBackgroundLayer
+                                      designKey={selectedRowTheme}
+                                      surface="tableRow"
+                                      darkMode={darkMode}
+                                      unlockContext={rowUnlockCtx}
+                                    />
                                   </div>
-                                  <span className="relative z-10 font-mono text-emerald-500 font-black">1.250 XP</span>
+                                  <div className="relative z-10 flex items-center gap-2.5 min-w-0 overflow-visible">
+                                    <span className="w-5 h-5 rounded-full bg-amber-400 text-black flex items-center justify-center text-[10px] font-black shadow-[0_1px_6px_rgba(0,0,0,0.85)] shrink-0">#1</span>
+                                    <div className="shrink-0 py-0.5 px-0.5 overflow-visible isolate">
+                                      <PlayerAvatar
+                                        url={currentAvatarUrl}
+                                        avatar_frame={selectedAvatarFrame}
+                                        name={currentName}
+                                        showPodium={false}
+                                        className="w-9 h-9 border-2 border-slate-500/50 dark:border-slate-600/70 shadow-sm shrink-0"
+                                      />
+                                    </div>
+                                    <PlayerNameTag
+                                      name={currentName}
+                                      colorKey={selectedNameBgColor}
+                                      glowKey={selectedNameGlow}
+                                      className="px-2.5 py-0.5 text-xs max-w-full"
+                                    />
+                                  </div>
+                                  <span
+                                    className={`relative z-10 font-mono font-black shrink-0 ${
+                                      rowEffective.parsedEffective.animationId === 'matrix'
+                                        ? 'text-emerald-300 bg-black/65 border border-white/10 px-2 py-0.5 rounded-lg [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]'
+                                        : `${darkMode ? 'text-emerald-300' : 'text-emerald-700'} ${
+                                            rowEffective.parsedEffective.isActive
+                                              ? darkMode
+                                                ? '[text-shadow:0_1px_2px_rgba(0,0,0,0.85)]'
+                                                : '[text-shadow:0_1px_2px_rgba(255,255,255,0.85)]'
+                                              : ''
+                                          }`
+                                    }`}
+                                  >
+                                    1.250 XP
+                                  </span>
                                 </div>
                               </div>
                             );

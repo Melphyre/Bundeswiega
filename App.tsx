@@ -9,6 +9,7 @@ import { calculateAverageDistance, calculateCompetitionRanks, calculateTeamCompe
 
 import {
   MASTER_ACHIEVEMENTS_DEFINITIONS,
+  getAchievementMeta,
   getTeamAlternatingPlayerSequence,
   checkAchievements,
   checkSpeedAchievements,
@@ -36,6 +37,7 @@ import {
   getPlayerColor,
   parseRecords,
   GAME_MODES,
+  GAME_MODE_META,
   normalizeGameMode,
   matchesGameMode,
   calculateUserModeStats
@@ -116,6 +118,7 @@ import {
   removeFriend as apiRemoveFriend
 } from './src/services/friendService';
 import { LiveGamesModal } from './src/components/LiveGamesModal';
+import { DuelModeModal } from './src/components/DuelModeModal';
 import { SpectatorView } from './src/components/SpectatorView';
 import { LiveSpectatorPresence } from './src/components/LiveSpectatorPresence';
 import {
@@ -133,8 +136,11 @@ import {
   cleanupFinishedActiveGames,
   adminClearAllActiveGames,
   fetchFriendsActiveGames,
-  ActiveGame
+  fetchResumableActiveGames,
+  ActiveGame,
+  ResumableGameSummary
 } from './src/services/activeGamesService';
+import { ResumeGameModal } from './src/components/ResumeGameModal';
 import { syncExistingPushSubscription } from './src/services/pushService';
 import { PushNotificationPanel } from './src/components/PushNotificationPanel';
 
@@ -259,6 +265,7 @@ const App: React.FC = () => {
       return;
     }
     supabase.auth.getSession().then(({ data: { session } }) => {
+      accessTokenRef.current = session?.access_token ?? null;
       setSupabaseSession(session);
       setSupabaseUser(session?.user ?? null);
       setAuthLoading(false);
@@ -269,6 +276,7 @@ const App: React.FC = () => {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
+        accessTokenRef.current = session?.access_token ?? null;
         setSupabaseSession(session);
         setSupabaseUser(session?.user ?? null);
       }
@@ -505,6 +513,22 @@ const App: React.FC = () => {
   const [adminUsersLoading, setAdminUsersLoading] = useState(false);
   const [adminUsersError, setAdminUsersError] = useState<string | null>(null);
   const [accountResultsSaved, setAccountResultsSaved] = useState<string[]>([]);
+  const accessTokenRef = useRef<string | null>(null);
+  const [autoSaveErrors, setAutoSaveErrors] = useState<Array<{
+    userId: string;
+    playerName: string;
+    status: number;
+    message: string;
+    avg: number;
+    schnaepse: number;
+    gameMode: string;
+    extraFields: Record<string, any>;
+    achievementsPayload: any[];
+    pendingIncrements: Record<string, any>;
+    savedDate?: string;
+    savedTotal?: number;
+  }>>([]);
+  const [autoSaveRetrying, setAutoSaveRetrying] = useState(false);
   const [userTitle, setUserTitle] = useState<string>('');
   const [userNameBgColor, setUserNameBgColor] = useState<string>('none');
   const [userNameGlow, setUserNameGlow] = useState<string>('none');
@@ -2357,8 +2381,18 @@ const App: React.FC = () => {
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
   const activeGameIdRef = useRef<string | null>(null);
   activeGameIdRef.current = activeGameId;
+  const lastSyncedActivePayloadRef = useRef<string>('');
+  const liveSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveSyncRetryCountRef = useRef<number>(0);
+  const liveSyncDiscreteSigRef = useRef<string>('');
+  const latestActiveSnapshotRef = useRef<(() => { currentRound: number; players: any[]; gameData: Record<string, any> } | null) | null>(null);
 
   const [showLiveGamesModal, setShowLiveGamesModal] = useState(false);
+  const [showResumeGameModal, setShowResumeGameModal] = useState(false);
+  const [resumableGames, setResumableGames] = useState<ResumableGameSummary[]>([]);
+  const [resumableLoading, setResumableLoading] = useState(false);
+  const [duelAutoResumeId, setDuelAutoResumeId] = useState<string | null>(null);
   const [showPushModal, setShowPushModal] = useState(false);
   const [spectatingGame, setSpectatingGame] = useState<ActiveGame | null>(null);
   const [activeFriendsGamesCount, setActiveFriendsGamesCount] = useState<number>(0);
@@ -2424,36 +2458,70 @@ const App: React.FC = () => {
     }
   }, [authLoading, isSignedIn]);
 
-  // Zähler der aktiven Spiele von Freunden aktualisieren & 30-Minuten-Löschung ausführen
+  const refreshResumableGames = useCallback(async () => {
+    if (!isSignedIn || !supabaseUser?.id) {
+      setResumableGames([]);
+      return;
+    }
+    setResumableLoading(true);
+    try {
+      const res = await fetchResumableActiveGames(accessTokenRef.current);
+      if (res.success) {
+        setResumableGames(res.games);
+      }
+    } finally {
+      setResumableLoading(false);
+    }
+  }, [isSignedIn, supabaseUser?.id]);
+
+  // Zähler der aktiven Spiele von Freunden & eigene fortsetzbare Spiele aktualisieren
   useEffect(() => {
     cleanupFinishedActiveGames();
     if (isSignedIn && supabaseUser?.id && gameState === GameState.START) {
       fetchFriendsActiveGames(supabaseUser.id, { viewerIsAdmin: isAdmin })
         .then(games => setActiveFriendsGamesCount(games.length))
         .catch(() => {});
+      void refreshResumableGames();
+    } else if (!isSignedIn) {
+      setResumableGames([]);
     }
-  }, [isSignedIn, supabaseUser?.id, gameState, isAdmin]);
+  }, [isSignedIn, supabaseUser?.id, gameState, isAdmin, refreshResumableGames]);
 
-  // Spielabbruch beim Verlassen/Schließen der App (aktiviert den 30-Minuten Löschtimer für das Spiel)
+  // Bei Fenster-Fokus im Hauptmenü fortsetzbare Spiele erneut prüfen
+  useEffect(() => {
+    if (!isSignedIn || !supabaseUser?.id || gameState !== GameState.START) return;
+    const handleFocus = () => {
+      void refreshResumableGames();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [isSignedIn, supabaseUser?.id, gameState, refreshResumableGames]);
+
+  // Beim Verlassen/Neuladen: Spiel bleibt in_progress; aktueller Stand wird optional per keepalive gesichert
   useEffect(() => {
     const handleAppExit = () => {
       const gId = activeGameIdRef.current;
-      if (gId) {
-        try {
-          const payload = JSON.stringify({ gameId: gId });
-          if (navigator.sendBeacon) {
-            navigator.sendBeacon('/api/active-games/finish', payload);
-          } else {
-            fetch('/api/active-games/finish', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: payload,
-              keepalive: true
-            }).catch(() => {});
-          }
-        } catch {}
-        abortActiveGame(gId);
-      }
+      if (!gId || !accessTokenRef.current) return;
+      const snap = latestActiveSnapshotRef.current?.();
+      if (!snap) return;
+      try {
+        fetch('/api/active-games/snapshot', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessTokenRef.current}`
+          },
+          body: JSON.stringify({
+            gameId: gId,
+            currentRound: snap.currentRound,
+            players: snap.players,
+            gameData: snap.gameData
+          }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
     };
 
     window.addEventListener('pagehide', handleAppExit);
@@ -2811,7 +2879,7 @@ const App: React.FC = () => {
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [recordsError, setRecordsError] = useState<string | null>(null);
   const [activeRecordsTab, setActiveRecordsTab] = useState<'Wiegschaften' | 'Spiele' | 'Achievements'>('Wiegschaften');
-  const [recordsGamesSubTab, setRecordsGamesSubTab] = useState<'Standardspiel' | 'Speedwiegen' | 'Teamwiegen'>('Standardspiel');
+  const [recordsGamesSubTab, setRecordsGamesSubTab] = useState<'Standardspiel' | '1v1' | 'Speedwiegen' | 'Teamwiegen'>('Standardspiel');
   const [activeAchSubTab, setActiveAchSubTab] = useState<'Alle' | 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen' | 'Turnier'>('Alle');
   const [expandedAchIds, setExpandedAchIds] = useState<Record<string, boolean>>({});
 
@@ -2819,6 +2887,8 @@ const App: React.FC = () => {
   const [standardspielSizeTab, setStandardspielSizeTab] = useState<'500ml' | '0,33L'>('500ml');
   const [standardMinGamesFilter, setStandardMinGamesFilter] = useState<'all' | '3plus'>('3plus');
   const [speedwiegenSizeTab, setSpeedwiegenSizeTab] = useState<'500ml' | '0,33L'>('500ml');
+  const [duelSizeTab, setDuelSizeTab] = useState<'500ml' | '0,33L'>('500ml');
+  const [showDuelModal, setShowDuelModal] = useState(false);
   const [selectedPlayerForDetails, setSelectedPlayerForDetails] = useState<string | null>(null);
   const [playerDetailsInitialSubTab, setPlayerDetailsInitialSubTab] = useState<'overview' | 'history' | 'achievements'>('overview');
   const [activePlayerNameTab, setActivePlayerNameTab] = useState<string | null>(null);
@@ -3016,6 +3086,296 @@ const App: React.FC = () => {
   const roundsAreaRef = useRef<HTMLDivElement>(null);
   const statsAreaRef = useRef<HTMLDivElement>(null);
 
+  // ─── BLOCK 3: Live-Synchronisation jeder relevanten Eingabe nach active_games ───
+  const isSpeedSyncState =
+    gameState === GameState.SPEED_COUNTDOWN ||
+    gameState === GameState.SPEED_GAMEPLAY;
+  const isStandardTeamSyncState =
+    gameState === GameState.ROUND_TARGET ||
+    gameState === GameState.GAMEPLAY ||
+    gameState === GameState.FINAL_ROUND_TARGETS ||
+    gameState === GameState.FINAL_ROUND_RESULTS ||
+    gameState === GameState.TEAM_ROUND_TARGET ||
+    gameState === GameState.TEAM_GAMEPLAY;
+
+  const buildActiveGameSnapshot = useCallback((): { currentRound: number; players: any[]; gameData: Record<string, any> } | null => {
+    if (isSpeedSyncState) {
+      const speedAvatar = getPlayerAvatarUrl(speedUserId || undefined) || getPlayerAvatarUrl(speedPlayerName) || null;
+      const maxLvl = Math.max(1, parseInt(speedLevels) || 3);
+      return {
+        currentRound: Math.min(maxLvl, (speedActiveStageIndex || 0) + 1),
+        players: [{
+          id: 'speed_1',
+          name: speedPlayerName || 'Gast',
+          userId: speedUserId || undefined,
+          avatar_url: speedAvatar,
+          imageUrl: speedAvatar
+        }],
+        gameData: {
+          gameState,
+          speedLevels,
+          speedTargets,
+          speedResults,
+          speedIsShortMode,
+          speedPlayerName,
+          speedPlayerAvatar: speedAvatar,
+          speedStartTime,
+          speedActiveStageIndex,
+          speedUserId,
+          speedGuestOverride,
+          speedEmptyGuess,
+          speedEmptyActual,
+          emptyWeightGuess,
+          emptyWeightActual,
+          scaleEnabledInGame: scale.scaleEnabledInGame
+        }
+      };
+    }
+
+    if (isStandardTeamSyncState) {
+      return {
+        currentRound: Math.max(1, rounds.length),
+        players: enrichPlayersForActiveGame(players),
+        gameData: {
+          gameState,
+          rounds,
+          teams,
+          currentRoundResults,
+          currentRoundWeightSources,
+          currentRoundTargets,
+          announcingPlayerIndex,
+          nextTargetInput,
+          teamStepIndex,
+          isShortMode,
+          tournamentMode,
+          activeTournamentTable,
+          selectedTournamentName,
+          activeTournamentTableId,
+          playerAccountLinks,
+          teamMemberAccountLinks,
+          finalTriggered,
+          scaleEnabledInGame: scale.scaleEnabledInGame
+        }
+      };
+    }
+
+    return null;
+  }, [
+    isSpeedSyncState,
+    isStandardTeamSyncState,
+    gameState,
+    players,
+    rounds,
+    teams,
+    currentRoundResults,
+    currentRoundWeightSources,
+    currentRoundTargets,
+    announcingPlayerIndex,
+    nextTargetInput,
+    teamStepIndex,
+    isShortMode,
+    tournamentMode,
+    activeTournamentTable,
+    selectedTournamentName,
+    activeTournamentTableId,
+    playerAccountLinks,
+    teamMemberAccountLinks,
+    finalTriggered,
+    speedLevels,
+    speedTargets,
+    speedResults,
+    speedIsShortMode,
+    speedPlayerName,
+    speedStartTime,
+    speedActiveStageIndex,
+    speedUserId,
+    speedGuestOverride,
+    speedEmptyGuess,
+    speedEmptyActual,
+    emptyWeightGuess,
+    emptyWeightActual,
+    scale.scaleEnabledInGame
+  ]);
+
+  latestActiveSnapshotRef.current = buildActiveGameSnapshot;
+
+  const pushActiveGameSnapshot = useCallback(async (reason: string) => {
+    const LIVE_SYNC_RETRY_DELAYS_MS = [3000, 6000, 12000];
+    const gId = activeGameIdRef.current;
+    if (!gId) return;
+    const snap = latestActiveSnapshotRef.current?.();
+    if (!snap) return;
+
+    let sig = '';
+    try {
+      sig = JSON.stringify(snap);
+    } catch {
+      return;
+    }
+    if (sig === lastSyncedActivePayloadRef.current) return;
+
+    if (reason !== 'retry') {
+      liveSyncRetryCountRef.current = 0;
+    }
+
+    const scheduleQuietRetry = (err?: unknown) => {
+      if (liveSyncRetryTimerRef.current) return;
+      if (liveSyncRetryCountRef.current >= LIVE_SYNC_RETRY_DELAYS_MS.length) {
+        console.debug(
+          `[live-sync] active_games retry limit reached (${LIVE_SYNC_RETRY_DELAYS_MS.length}), waiting for next input:`,
+          reason,
+          ...(err !== undefined ? [err] : [])
+        );
+        return;
+      }
+      const delayMs = LIVE_SYNC_RETRY_DELAYS_MS[liveSyncRetryCountRef.current];
+      liveSyncRetryCountRef.current += 1;
+      console.debug(
+        `[live-sync] active_games update failed, scheduling quiet retry ${liveSyncRetryCountRef.current}/${LIVE_SYNC_RETRY_DELAYS_MS.length} in ${delayMs}ms:`,
+        reason,
+        ...(err !== undefined ? [err] : [])
+      );
+      liveSyncRetryTimerRef.current = setTimeout(() => {
+        liveSyncRetryTimerRef.current = null;
+        void pushActiveGameSnapshot('retry');
+      }, delayMs);
+    };
+
+    try {
+      const ok = await updateActiveGame(gId, {
+        currentRound: snap.currentRound,
+        players: snap.players,
+        gameData: snap.gameData
+      });
+      if (ok) {
+        lastSyncedActivePayloadRef.current = sig;
+        liveSyncRetryCountRef.current = 0;
+        if (liveSyncRetryTimerRef.current) {
+          clearTimeout(liveSyncRetryTimerRef.current);
+          liveSyncRetryTimerRef.current = null;
+        }
+      } else {
+        scheduleQuietRetry();
+      }
+    } catch (err) {
+      scheduleQuietRetry(err);
+    }
+  }, []);
+
+  // Automatische Synchronisation: sofort bei Struktur-/Statuswechseln, 500ms Debounce bei reinen Texteingaben
+  useEffect(() => {
+    if (!activeGameId || (!isSpeedSyncState && !isStandardTeamSyncState)) return;
+
+    const discreteSig = (() => {
+      try {
+        return JSON.stringify({
+          gameState,
+          roundsLen: rounds.length,
+          rounds,
+          teams,
+          players,
+          announcingPlayerIndex,
+          teamStepIndex,
+          finalTriggered,
+          currentRoundWeightSources,
+          speedActiveStageIndex,
+          speedStartTime,
+          speedEmptyGuess,
+          speedEmptyActual,
+          scaleEnabledInGame: scale.scaleEnabledInGame
+        });
+      } catch {
+        return '';
+      }
+    })();
+
+    const isDiscreteChange = discreteSig !== liveSyncDiscreteSigRef.current;
+    liveSyncDiscreteSigRef.current = discreteSig;
+
+    if (liveSyncTimerRef.current) {
+      clearTimeout(liveSyncTimerRef.current);
+      liveSyncTimerRef.current = null;
+    }
+
+    if (isDiscreteChange) {
+      void pushActiveGameSnapshot('discrete');
+    } else {
+      liveSyncTimerRef.current = setTimeout(() => {
+        liveSyncTimerRef.current = null;
+        void pushActiveGameSnapshot('debounced-input');
+      }, 500);
+    }
+
+    return () => {
+      if (liveSyncTimerRef.current) {
+        clearTimeout(liveSyncTimerRef.current);
+        liveSyncTimerRef.current = null;
+      }
+    };
+  }, [
+    activeGameId,
+    isSpeedSyncState,
+    isStandardTeamSyncState,
+    gameState,
+    players,
+    rounds,
+    teams,
+    currentRoundResults,
+    currentRoundWeightSources,
+    currentRoundTargets,
+    announcingPlayerIndex,
+    nextTargetInput,
+    teamStepIndex,
+    finalTriggered,
+    speedLevels,
+    speedTargets,
+    speedResults,
+    speedStartTime,
+    speedActiveStageIndex,
+    speedEmptyGuess,
+    speedEmptyActual,
+    emptyWeightGuess,
+    emptyWeightActual,
+    scale.scaleEnabledInGame,
+    pushActiveGameSnapshot
+  ]);
+
+  // Sofortiges Speichern beim Verlassen eines Eingabefelds (Blur)
+  useEffect(() => {
+    if (!activeGameId || (!isSpeedSyncState && !isStandardTeamSyncState)) return;
+    const handleBlur = (e: FocusEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        if (liveSyncTimerRef.current) {
+          clearTimeout(liveSyncTimerRef.current);
+          liveSyncTimerRef.current = null;
+        }
+        void pushActiveGameSnapshot('blur');
+      }
+    };
+    document.addEventListener('blur', handleBlur, true);
+    return () => {
+      document.removeEventListener('blur', handleBlur, true);
+    };
+  }, [activeGameId, isSpeedSyncState, isStandardTeamSyncState, pushActiveGameSnapshot]);
+
+  // Cleanup von Retry-Timern bei Unmount / Spielwechsel
+  useEffect(() => {
+    if (!activeGameId) {
+      lastSyncedActivePayloadRef.current = '';
+      liveSyncDiscreteSigRef.current = '';
+      liveSyncRetryCountRef.current = 0;
+      if (liveSyncRetryTimerRef.current) {
+        clearTimeout(liveSyncRetryTimerRef.current);
+        liveSyncRetryTimerRef.current = null;
+      }
+    }
+  }, [activeGameId]);
+
   // QR Expiry timer effect
   useEffect(() => {
     if (!qrExpiry) return;
@@ -3103,9 +3463,16 @@ const App: React.FC = () => {
       }
 
       const pendingIncrements = consumePendingQuestIncrements(userId);
+      const saveHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: sessData } = await supabase.auth.getSession();
+        if (sessData?.session?.access_token) {
+          saveHeaders.Authorization = `Bearer ${sessData.session.access_token}`;
+        }
+      } catch {}
       const res = await fetch('/api/users/save-game-result', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: saveHeaders,
         body: JSON.stringify({
           userId,
           gameResult: {
@@ -4231,10 +4598,12 @@ const App: React.FC = () => {
     const autoSaveAccounts = async () => {
       if (gameState !== GameState.RESULT_SCREEN && gameState !== GameState.SPEED_RESULT) {
         resultSavedRef.current = false;
+        setAutoSaveErrors([]);
         return;
       }
       if (resultSavedRef.current) return;
       resultSavedRef.current = true;
+      setAutoSaveErrors([]);
 
       const today = new Date().toLocaleDateString('de-DE');
 
@@ -4256,6 +4625,22 @@ const App: React.FC = () => {
 
         console.log(`Speichere für ${playerName} (${userId}):`, { gameMode, avg, schnaepse, total, isSpeed, timeSec });
 
+        const targetNameLower = String(playerName || '').trim().toLowerCase();
+        const achievementsPayload = earnedAchievements
+          .filter(a => a.earnedBy?.some(eb => String(eb || '').trim().toLowerCase() === targetNameLower))
+          .map(a => ({
+            id: a.id,
+            title: a.title,
+            description: a.description || '',
+            icon: a.icon || '',
+            rarity: a.rarity,
+            earnedBy: [playerName],
+            earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1),
+            ...(a.roundNumber !== undefined ? { roundNumber: a.roundNumber, round_number: a.roundNumber } : {}),
+            ...(a.createdAt ? { createdAt: a.createdAt, created_at: a.createdAt } : {})
+          }));
+        let pendingIncrements: Record<string, any> = {};
+
         try {
           const isTeamAuto = String(gameMode || '').toLowerCase().includes('team') || Boolean(extraFields.isTeamMode || extraFields.isTeamGame);
           const isTourneyAuto = String(gameMode || '').toLowerCase().includes('turnier');
@@ -4269,11 +4654,17 @@ const App: React.FC = () => {
           if (!isSpeed && !isTeamAuto && !isTourneyAuto && berlinHour >= 0 && berlinHour < 3) {
             recordQuestStat(userId, 'standard_night_0_3_count', 1);
           }
-          const pendingIncrements = consumePendingQuestIncrements(userId);
-          const targetNameLower = String(playerName || '').trim().toLowerCase();
+          pendingIncrements = consumePendingQuestIncrements(userId);
+          const saveHeadersAuto: Record<string, string> = { 'Content-Type': 'application/json' };
+          try {
+            const { data: sessData } = await supabase.auth.getSession();
+            if (sessData?.session?.access_token) {
+              saveHeadersAuto.Authorization = `Bearer ${sessData.session.access_token}`;
+            }
+          } catch {}
           const res = await fetch('/api/users/save-game-result', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: saveHeadersAuto,
             body: JSON.stringify({
               userId,
               gameResult: {
@@ -4285,29 +4676,41 @@ const App: React.FC = () => {
                 player_name: playerName,
                 ...extraFields
               },
-              achievements: earnedAchievements
-                .filter(a => a.earnedBy?.some(eb => String(eb || '').trim().toLowerCase() === targetNameLower))
-                .map(a => ({
-                  id: a.id,
-                  title: a.title,
-                  description: a.description || '',
-                  icon: a.icon || '',
-                  rarity: a.rarity,
-                  earnedBy: [playerName],
-                  earnedTogether: Boolean(a.earnedTogether && (a.earnedBy?.length || 0) > 1),
-                  ...(a.roundNumber !== undefined ? { roundNumber: a.roundNumber, round_number: a.roundNumber } : {}),
-                  ...(a.createdAt ? { createdAt: a.createdAt, created_at: a.createdAt } : {})
-                })),
+              achievements: achievementsPayload,
               questStats: pendingIncrements,
               roundIncrements: pendingIncrements
             })
           });
 
-          const json = await res.json();
-          if (!res.ok) {
-            console.error(`Speichern fehlgeschlagen für ${playerName}:`, json.error);
+          const json = await res.json().catch(() => ({} as any));
+          if (!res.ok || json?.success === false) {
+            const errText =
+              res.status === 401
+                ? 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an und tippe auf „Erneut speichern“.'
+                : res.status === 403
+                  ? (json?.error || 'Keine Berechtigung zum Speichern dieses Ergebnisses.')
+                  : (json?.error || `Speichern fehlgeschlagen (HTTP ${res.status}).`);
+            console.error(`Speichern fehlgeschlagen für ${playerName}:`, errText);
+            setAutoSaveErrors(prev => [
+              ...prev.filter(item => item.userId !== userId),
+              {
+                userId,
+                playerName,
+                status: res.status,
+                message: errText,
+                avg,
+                schnaepse,
+                gameMode,
+                extraFields,
+                achievementsPayload,
+                pendingIncrements,
+                savedDate: today,
+                savedTotal: total
+              }
+            ]);
           } else {
             console.log(`✅ Erfolgreich gespeichert für ${playerName}`, json);
+            setAutoSaveErrors(prev => prev.filter(item => item.userId !== userId));
             if (Number(json.xpEarned) > 0) {
               recordDailyXpClient(userId, Number(json.xpEarned));
             }
@@ -4344,8 +4747,25 @@ const App: React.FC = () => {
             fetchAllProfiles();
             window.dispatchEvent(new Event('questProgressUpdated'));
           }
-        } catch (err) {
+        } catch (err: any) {
           console.error(`Netzwerkfehler beim Speichern für ${playerName}:`, err);
+          setAutoSaveErrors(prev => [
+            ...prev.filter(item => item.userId !== userId),
+            {
+              userId,
+              playerName,
+              status: 0,
+              message: err?.message || 'Netzwerkfehler beim Speichern. Bitte erneut versuchen.',
+              avg,
+              schnaepse,
+              gameMode,
+              extraFields,
+              achievementsPayload,
+              pendingIncrements,
+              savedDate: today,
+              savedTotal: total
+            }
+          ]);
         }
       };
 
@@ -4478,6 +4898,97 @@ const App: React.FC = () => {
 
     autoSaveAccounts();
   }, [gameState]);
+
+  const handleRetryAutoSave = async () => {
+    if (autoSaveErrors.length === 0 || autoSaveRetrying) return;
+    setAutoSaveRetrying(true);
+    try {
+      const today = new Date().toLocaleDateString('de-DE');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: sessData } = await supabase.auth.getSession();
+        const freshToken = sessData?.session?.access_token ?? accessTokenRef.current;
+        if (freshToken) {
+          accessTokenRef.current = freshToken;
+          headers.Authorization = `Bearer ${freshToken}`;
+        }
+      } catch {}
+
+      const snapshot = [...autoSaveErrors];
+      const remaining: typeof autoSaveErrors = [];
+
+      for (const item of snapshot) {
+        try {
+          const res = await fetch('/api/users/save-game-result', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              userId: item.userId,
+              gameResult: {
+                game_mode: normalizeGameMode(item.gameMode),
+                date: item.savedDate || today,
+                avg: Number(item.avg.toFixed(2)),
+                schnaepse: item.schnaepse,
+                total:
+                  item.savedTotal !== undefined
+                    ? item.savedTotal
+                    : item.extraFields.total !== undefined
+                      ? Number(item.extraFields.total)
+                      : Number((item.avg + item.schnaepse).toFixed(2)),
+                player_name: item.playerName,
+                ...item.extraFields
+              },
+              achievements: item.achievementsPayload,
+              questStats: item.pendingIncrements,
+              roundIncrements: item.pendingIncrements
+            })
+          });
+          const json = await res.json().catch(() => ({} as any));
+          if (!res.ok || json?.success === false) {
+            const errText =
+              res.status === 401
+                ? 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an und tippe auf „Erneut speichern“.'
+                : res.status === 403
+                  ? (json?.error || 'Keine Berechtigung zum Speichern dieses Ergebnisses.')
+                  : (json?.error || `Speichern fehlgeschlagen (HTTP ${res.status}).`);
+            remaining.push({ ...item, status: res.status, message: errText });
+            continue;
+          }
+          setAccountResultsSaved(prev => (prev.includes(item.userId) ? prev : [...prev, item.userId]));
+          if (json.xpEarned !== undefined) {
+            setRoundPlayerXp(prev => ({
+              ...prev,
+              [item.playerName]: {
+                xpEarned: json.xpEarned,
+                newLevel: json.newLevel || 1,
+                newXp: json.newXp || 0,
+                levelUp: json.levelUp,
+                xpBreakdown: json.xpBreakdown
+              }
+            }));
+          }
+          if (supabaseUser && item.userId === supabaseUser.id) {
+            if (json.newLevel) setUserLevel(json.newLevel);
+            if (json.newXp !== undefined) setUserXp(json.newXp);
+            loadProfileStats(item.userId);
+            loadMyProfileData(item.userId);
+          }
+          fetchAllProfiles();
+          window.dispatchEvent(new Event('questProgressUpdated'));
+        } catch (err: any) {
+          remaining.push({
+            ...item,
+            status: 0,
+            message: err?.message || 'Netzwerkfehler beim Speichern. Bitte erneut versuchen.'
+          });
+        }
+      }
+
+      setAutoSaveErrors(remaining);
+    } finally {
+      setAutoSaveRetrying(false);
+    }
+  };
 
   const handleAssignAndSaveParticipants = async () => {
     const currentTournamentName = selectedTournamentName || activeTournamentData?.config?.name;
@@ -4700,6 +5211,7 @@ const App: React.FC = () => {
 
       const newlySavedUserIds = new Set<string>(accountResultsSaved);
       const persistedTourneyPlayerNames = new Set<string>();
+      const failedTourneySaves: string[] = [];
 
       // Speichere Spieler-Einzelergebnisse in der Datenbank
       for (const p of playerResults) {
@@ -4754,9 +5266,16 @@ const App: React.FC = () => {
             }
           }
           const pendingIncrements = resolvedUserId ? consumePendingQuestIncrements(resolvedUserId) : {};
+          const saveHeadersTourney: Record<string, string> = { 'Content-Type': 'application/json' };
+          try {
+            const { data: sessData } = await supabase.auth.getSession();
+            if (sessData?.session?.access_token) {
+              saveHeadersTourney.Authorization = `Bearer ${sessData.session.access_token}`;
+            }
+          } catch {}
           const res = await fetch('/api/users/save-game-result', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: saveHeadersTourney,
             body: JSON.stringify({
               userId: resolvedUserId || null,
               gameResult: {
@@ -4824,10 +5343,27 @@ const App: React.FC = () => {
               }
               loadProfileStats(resolvedUserId);
             }
+          } else {
+            const errJson = await res.json().catch(() => ({} as any));
+            const reason =
+              res.status === 401
+                ? 'Sitzung abgelaufen (bitte neu anmelden)'
+                : res.status === 403
+                  ? (errJson?.error || 'Keine Berechtigung')
+                  : (errJson?.error || `HTTP ${res.status}`);
+            failedTourneySaves.push(`${p.name}: ${reason}`);
           }
-        } catch (e) {
+        } catch (e: any) {
           console.warn('Fehler beim Speichern des Turnierspieler-Ergebnisses:', e);
+          failedTourneySaves.push(`${p.name}: ${e?.message || 'Netzwerkfehler'}`);
         }
+      }
+
+      if (failedTourneySaves.length > 0) {
+        setTournamentTableSaveState('error');
+        setTournamentTableSaveMessage(
+          `Einzelergebnis(se) noch nicht gespeichert (${failedTourneySaves.join('; ')}). Das Ergebnis bleibt erhalten – bitte erneut versuchen.`
+        );
       }
 
       // Persistiere Turnier-Achievements auch für Nicht-Finalisten (z.B. Final-Favorit, Schnaps-König, Nah dran)
@@ -5583,18 +6119,32 @@ const App: React.FC = () => {
             ? `Turnierspiel (${activeTournamentTable.tableName || activeTournamentTable.tournamentName || 'Tisch'})`
             : (isShortMode ? 'Standardspiel (0,33L)' : 'Standardspiel (500ml)'));
 
+      const initialGameData = {
+        gameState: teams.length > 0 ? GameState.TEAM_ROUND_TARGET : GameState.ROUND_TARGET,
+        rounds: [],
+        teams: teams || [],
+        currentRoundResults: {},
+        currentRoundWeightSources: {},
+        currentRoundTargets: {},
+        announcingPlayerIndex: 0,
+        nextTargetInput: '',
+        teamStepIndex: 0,
+        isShortMode,
+        tournamentMode,
+        activeTournamentTable,
+        selectedTournamentName,
+        activeTournamentTableId,
+        playerAccountLinks,
+        teamMemberAccountLinks,
+        finalTriggered: false
+      };
+
       createActiveGame({
         hostUserId: supabaseUser.id,
         gameMode: modeName,
         currentRound: 1,
         players: updatedPlayers,
-        gameData: {
-          rounds: [],
-          teams: teams || [],
-          isShortMode,
-          tournamentMode,
-          activeTournamentTable
-        }
+        gameData: initialGameData
       }).then(newId => {
         if (newId) {
           setActiveGameId(newId);
@@ -5664,14 +6214,24 @@ const App: React.FC = () => {
         currentRound: newRounds.length,
         players: enrichPlayersForActiveGame(players),
         gameData: {
+          gameState: teams.length > 0 ? GameState.TEAM_GAMEPLAY : GameState.GAMEPLAY,
           rounds: newRounds,
           teams,
           currentRoundResults: {},
+          currentRoundWeightSources: {},
           currentRoundTargets,
+          announcingPlayerIndex,
+          nextTargetInput: '',
+          teamStepIndex: 0,
           isShortMode,
           tournamentMode,
           activeTournamentTable,
-          finalTriggered
+          selectedTournamentName,
+          activeTournamentTableId,
+          playerAccountLinks,
+          teamMemberAccountLinks,
+          finalTriggered,
+          scaleEnabledInGame: scale.scaleEnabledInGame
         }
       });
     }
@@ -6127,14 +6687,24 @@ const App: React.FC = () => {
         currentRound: updatedRounds.length,
         players: enrichPlayersForActiveGame(updatedPlayers),
         gameData: {
+          gameState,
           rounds: updatedRounds,
           teams,
           currentRoundResults: {},
+          currentRoundWeightSources: {},
           currentRoundTargets,
+          announcingPlayerIndex: announcingPlayerIndex + 1,
+          nextTargetInput,
+          teamStepIndex,
           isShortMode,
           tournamentMode,
           activeTournamentTable,
-          finalTriggered
+          selectedTournamentName,
+          activeTournamentTableId,
+          playerAccountLinks,
+          teamMemberAccountLinks,
+          finalTriggered,
+          scaleEnabledInGame: scale.scaleEnabledInGame
         }
       });
     }
@@ -6440,12 +7010,19 @@ const App: React.FC = () => {
           imageUrl: speedAvatar
         }],
         gameData: {
+          gameState: GameState.SPEED_COUNTDOWN,
           speedLevels,
           speedTargets,
           speedResults: {},
           speedIsShortMode,
           speedPlayerName: effectiveName,
-          speedPlayerAvatar: speedAvatar
+          speedPlayerAvatar: speedAvatar,
+          speedStartTime: null,
+          speedActiveStageIndex: 0,
+          speedUserId: effectiveUid || null,
+          speedGuestOverride,
+          speedEmptyGuess: null,
+          speedEmptyActual: null
         }
       }).then(newId => {
         if (newId) setActiveGameId(newId);
@@ -6567,12 +7144,17 @@ const App: React.FC = () => {
           imageUrl: speedAvatar
         }],
         gameData: {
+          gameState: GameState.SPEED_RESULT,
           speedLevels,
           speedTargets,
           speedResults: updatedResults,
           speedIsShortMode,
           speedPlayerName: effectiveSpeedName,
           speedPlayerAvatar: speedAvatar,
+          speedStartTime,
+          speedActiveStageIndex: Math.max(0, lastLevel - 1),
+          speedUserId: effectiveSpeedUserId || null,
+          speedGuestOverride,
           speedEmptyGuess: guessVal,
           speedEmptyActual: actualVal
         }
@@ -6896,13 +7478,24 @@ const App: React.FC = () => {
         currentRound: updatedRounds.length,
         players: enrichPlayersForActiveGame(players),
         gameData: {
+          gameState,
           rounds: updatedRounds,
           teams: updatedTeams,
           currentRoundResults: {},
+          currentRoundWeightSources: {},
+          currentRoundTargets,
+          announcingPlayerIndex: announcingPlayerIndex + 1,
+          nextTargetInput,
+          teamStepIndex,
           isShortMode,
           tournamentMode,
           activeTournamentTable,
-          finalTriggered
+          selectedTournamentName,
+          activeTournamentTableId,
+          playerAccountLinks,
+          teamMemberAccountLinks,
+          finalTriggered,
+          scaleEnabledInGame: scale.scaleEnabledInGame
         }
       });
     }
@@ -7669,14 +8262,14 @@ const App: React.FC = () => {
                   return false;
                 })
                 .map(a => {
-                  const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id);
+                  const meta = getAchievementMeta(a.achievement_id, a);
                   return {
                     id: a.achievement_id,
-                    title: mDef?.title || a.title,
-                    icon: mDef?.icon || a.icon,
-                    rarity: mDef?.rarity || a.rarity,
+                    title: meta.title,
+                    icon: meta.icon,
+                    rarity: meta.rarity,
                     earnedBy: a.player_name ? [a.player_name] : [],
-                    earnedTogether: a.earned_together
+                    earnedTogether: Boolean(a.earned_together || meta.earnedTogether)
                   };
                 });
 
@@ -8030,12 +8623,12 @@ const App: React.FC = () => {
             />
             <h1 className="text-3xl sm:text-5xl font-black mb-8 sm:mb-12 tracking-tighter uppercase bw-text-contour-lg px-2 whitespace-nowrap" style={{ color: '#2dd4bf' }}>1. Bundeswiega</h1>
             <div className="flex flex-col space-y-3 w-full max-w-sm sm:max-w-md mx-auto px-4">
-              {/* 1. OBERER BEREICH: 2 Spalten (Links: Standardspiel hochkant, Rechts: Teamwiegen + Speedwiegen übereinander) */}
+              {/* 1. OBERER BEREICH: 2 Spalten (Links: Standardspiel hochkant, Rechts: 1 gegen 1 oben, Speedwiegen Mitte, Teamwiegen unten) */}
               <div className="grid grid-cols-2 gap-3 w-full">
                 {/* Links: Große vertikale Kachel "Standardspiel starten" */}
                 <button
                   onClick={startGame}
-                  className="flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl shadow-xl active:scale-95 transition-transform text-white font-black text-center cursor-pointer min-h-[160px] sm:min-h-[180px] h-full border-2 border-black"
+                  className="flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl shadow-xl active:scale-95 transition-transform text-white font-black text-center cursor-pointer min-h-[168px] sm:min-h-[192px] h-full border-2 border-black"
                   style={{ backgroundColor: BRAND_COLOR }}
                 >
                   <div className="bw-no-box-contour w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 flex items-center justify-center mb-2.5 sm:mb-3 shadow-inner">
@@ -8046,26 +8639,52 @@ const App: React.FC = () => {
                   </span>
                 </button>
 
-                {/* Rechts: Zwei übereinanderliegende Kacheln */}
-                <div className="flex flex-col gap-3 h-full">
-                  {/* Obere rechte Kachel: Teamwiegen */}
+                {/* Rechts: Drei übereinanderliegende Kacheln (1. 1 gegen 1, 2. Speedwiegen, 3. Teamwiegen) */}
+                <div className="flex flex-col gap-2.5 h-full">
+                  {/* 1. Oberste Kachel: 1 gegen 1 (nur für eingeloggte Spieler) */}
                   <button
-                    onClick={startTeamwiegen}
-                    className="flex-1 flex items-center justify-center space-x-2 px-3 py-3 rounded-2xl shadow-lg active:scale-95 transition-transform text-white font-bold text-sm sm:text-base cursor-pointer"
+                    type="button"
+                    id="btn-duel-mode"
+                    onClick={() => {
+                      if (!isSignedIn) {
+                        setAuthMode('login');
+                        setAuthError(null);
+                        setShowAuthModal(true);
+                        return;
+                      }
+                      setShowDuelModal(true);
+                    }}
+                    className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-2xl shadow-lg active:scale-95 transition-transform text-white font-bold text-sm sm:text-base cursor-pointer relative ${
+                      !isSignedIn ? 'opacity-75' : ''
+                    }`}
                     style={{ backgroundColor: DARK_GRAY }}
+                    title={!isSignedIn ? 'Anmelden erforderlich für 1 gegen 1' : '1 gegen 1 Live-Duell starten oder beitreten'}
                   >
-                    <i className="fas fa-users text-base sm:text-lg text-teal-300"></i>
-                    <span className="font-extrabold">Teamwiegen</span>
+                    <span className="text-base sm:text-lg leading-none">{GAME_MODE_META.duel.emoji}</span>
+                    <span className="font-extrabold">1 gegen 1</span>
+                    {!isSignedIn && (
+                      <i className="fas fa-lock text-[10px] opacity-80 ml-0.5" aria-hidden="true"></i>
+                    )}
                   </button>
 
-                  {/* Untere rechte Kachel: Speedwiegen */}
+                  {/* 2. Mittlere Kachel: Speedwiegen */}
                   <button
                     onClick={startSpeedwiegen}
-                    className="flex-1 flex items-center justify-center space-x-2 px-3 py-3 rounded-2xl shadow-lg active:scale-95 transition-transform text-white font-bold text-sm sm:text-base cursor-pointer"
+                    className="flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-2xl shadow-lg active:scale-95 transition-transform text-white font-bold text-sm sm:text-base cursor-pointer"
                     style={{ backgroundColor: DARK_GRAY }}
                   >
-                    <i className="fas fa-bolt text-base sm:text-lg text-yellow-300"></i>
+                    <span className="text-base sm:text-lg leading-none">{GAME_MODE_META.speed.emoji}</span>
                     <span className="font-extrabold">Speedwiegen</span>
+                  </button>
+
+                  {/* 3. Untere Kachel: Teamwiegen */}
+                  <button
+                    onClick={startTeamwiegen}
+                    className="flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-2xl shadow-lg active:scale-95 transition-transform text-white font-bold text-sm sm:text-base cursor-pointer"
+                    style={{ backgroundColor: DARK_GRAY }}
+                  >
+                    <span className="text-base sm:text-lg leading-none">{GAME_MODE_META.team.emoji}</span>
+                    <span className="font-extrabold">Teamwiegen</span>
                   </button>
                 </div>
               </div>
@@ -8108,32 +8727,59 @@ const App: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Rechts: Livestream */}
-                  <button
-                    type="button"
-                    id="btn-spectator-mode"
-                    onClick={() => {
-                      setShowLiveGamesModal(true);
-                    }}
-                    className="w-full h-full flex flex-col items-center justify-center p-3 sm:p-4 rounded-2xl shadow-lg active:scale-95 transition-transform text-white cursor-pointer relative overflow-hidden min-h-[100px] sm:min-h-[110px]"
-                    style={{ backgroundColor: '#DC2626' }}
-                  >
-                    <div className="flex items-center justify-center space-x-1.5 mb-1.5">
-                      <span className="relative flex h-2.5 w-2.5">
+                  {/* Rechts: Geteilte Kachel (Livestream + Spiel fortsetzen) */}
+                  <div className="flex flex-col gap-2.5 h-full min-h-[100px] sm:min-h-[110px]">
+                    <button
+                      type="button"
+                      id="btn-spectator-mode"
+                      onClick={() => {
+                        setShowLiveGamesModal(true);
+                      }}
+                      className="flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-2xl shadow-lg active:scale-95 transition-transform text-white font-extrabold text-xs sm:text-sm cursor-pointer relative overflow-hidden"
+                      style={{ backgroundColor: '#DC2626' }}
+                    >
+                      <span className="relative flex h-2 w-2 shrink-0">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
                       </span>
-                      <i className="fas fa-satellite-dish text-red-100 text-2xl sm:text-3xl"></i>
+                      <i className="fas fa-satellite-dish text-red-100 text-sm sm:text-base"></i>
+                      <span>Livestream</span>
                       {activeFriendsGamesCount > 0 && (
-                        <span className="bg-white text-red-600 text-xs px-1.5 py-0.5 rounded-full font-black animate-pulse shadow-sm">
+                        <span className="bg-white text-red-600 text-[11px] px-1.5 py-0.5 rounded-full font-black animate-pulse shadow-sm">
                           {activeFriendsGamesCount}
                         </span>
                       )}
-                    </div>
-                    <span className="text-xs sm:text-sm md:text-base font-extrabold leading-tight text-center tracking-tight">
-                      Livestream
-                    </span>
-                  </button>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="btn-resume-game"
+                      disabled={resumableGames.length === 0}
+                      onClick={() => {
+                        if (resumableGames.length === 0) return;
+                        void refreshResumableGames();
+                        setShowResumeGameModal(true);
+                      }}
+                      className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-2xl shadow-lg transition-all text-xs sm:text-sm font-extrabold ${
+                        resumableGames.length > 0
+                          ? 'text-white active:scale-95 cursor-pointer bg-teal-600 hover:bg-teal-500'
+                          : 'text-white/50 bg-slate-600/50 cursor-not-allowed'
+                      }`}
+                      title={
+                        resumableGames.length > 0
+                          ? `${resumableGames.length} laufende(s) Spiel(e) fortsetzen`
+                          : 'Keine eigenen fortsetzbaren Spiele vorhanden'
+                      }
+                    >
+                      <i className="fas fa-play-circle text-sm sm:text-base"></i>
+                      <span>Spiel fortsetzen</span>
+                      {resumableGames.length > 0 && (
+                        <span className="bg-white text-teal-700 text-[11px] px-1.5 py-0.5 rounded-full font-black shadow-sm">
+                          {resumableGames.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -9701,12 +10347,31 @@ const App: React.FC = () => {
             </div>
             <button onClick={handleExitToMainMenu} className="w-full py-4 rounded-2xl border-2 font-bold uppercase mb-4">Hauptmenü</button>
 
-            {(hasSpeedGuest || speedAccountSaved) && (
+            {(hasSpeedGuest || speedAccountSaved || autoSaveErrors.length > 0) && (
               <div className="mt-4 p-4 rounded-2xl border border-dashed border-gray-500/30 flex flex-col items-center justify-center space-y-2">
                 {speedAccountSaved && (
                   <div className="w-full p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs font-bold text-center flex items-center justify-center space-x-1.5">
                     <span>✅</span>
                     <span>Ergebnis automatisch im Account "{speedPlayerName}" gespeichert</span>
+                  </div>
+                )}
+                {autoSaveErrors.length > 0 && (
+                  <div className="w-full p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-500 text-xs font-bold text-center space-y-2">
+                    <div>
+                      ❌ Ergebnis konnte nicht gespeichert werden: {autoSaveErrors.map(e => `${e.playerName} (${e.message})`).join(' • ')}
+                    </div>
+                    <p className="text-[11px] font-semibold opacity-85">
+                      Dein Ergebnis bleibt im Speicher erhalten, bis das Speichern klappt.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={autoSaveRetrying}
+                      onClick={handleRetryAutoSave}
+                      className="px-4 py-2 rounded-xl text-white font-black text-xs uppercase cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: BRAND_COLOR }}
+                    >
+                      {autoSaveRetrying ? 'Speichere …' : 'Erneut speichern'}
+                    </button>
                   </div>
                 )}
                 {hasSpeedGuest && (
@@ -10115,7 +10780,7 @@ const App: React.FC = () => {
               {(() => {
                 const hasGuests = hasGuestsInCurrentGame();
                 const hasAccountsSaved = accountResultsSaved.length > 0;
-                if (!hasGuests && !hasAccountsSaved && !uploadMessage) return null;
+                if (!hasGuests && !hasAccountsSaved && !uploadMessage && autoSaveErrors.length === 0) return null;
 
                 return (
                   <div className="mt-4 p-4 rounded-2xl border border-dashed border-gray-500/30 flex flex-col items-center justify-center space-y-2">
@@ -10123,6 +10788,25 @@ const App: React.FC = () => {
                       <div className="w-full p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs font-bold text-center flex items-center justify-center space-x-1.5">
                         <span>✅</span>
                         <span>Ergebnisse automatisch in {accountResultsSaved.length} Account(s) gespeichert</span>
+                      </div>
+                    )}
+                    {autoSaveErrors.length > 0 && (
+                      <div className="w-full p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-500 text-xs font-bold text-center space-y-2">
+                        <div>
+                          ❌ Ergebnisse nicht vollständig gespeichert: {autoSaveErrors.map(e => `${e.playerName} (${e.message})`).join(' • ')}
+                        </div>
+                        <p className="text-[11px] font-semibold opacity-85">
+                          Die Ergebnisse bleiben im Speicher erhalten, bis sie erfolgreich gespeichert wurden.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={autoSaveRetrying}
+                          onClick={handleRetryAutoSave}
+                          className="px-4 py-2 rounded-xl text-white font-black text-xs uppercase cursor-pointer disabled:opacity-50"
+                          style={{ backgroundColor: BRAND_COLOR }}
+                        >
+                          {autoSaveRetrying ? 'Speichere …' : 'Erneut speichern'}
+                        </button>
                       </div>
                     )}
                     {hasGuests && (
@@ -10878,9 +11562,10 @@ const App: React.FC = () => {
                   >
                     <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar scroll-smooth pb-0.5 sm:pb-0">
                       {([
-                        { id: 'Standardspiel', label: 'Standard', icon: 'fas fa-balance-scale' },
-                        { id: 'Speedwiegen', label: 'Speedwiegen', icon: 'fas fa-stopwatch' },
-                        { id: 'Teamwiegen', label: 'Teamwiegen', icon: 'fas fa-users' },
+                        { id: 'Standardspiel', label: GAME_MODE_META.standard.shortLabel, emoji: GAME_MODE_META.standard.emoji },
+                        { id: '1v1', label: GAME_MODE_META.duel.shortLabel, emoji: GAME_MODE_META.duel.emoji },
+                        { id: 'Speedwiegen', label: GAME_MODE_META.speed.shortLabel, emoji: GAME_MODE_META.speed.emoji },
+                        { id: 'Teamwiegen', label: GAME_MODE_META.team.shortLabel, emoji: GAME_MODE_META.team.emoji },
                       ] as const).map(sub => {
                         const isActive = recordsGamesSubTab === sub.id;
                         return (
@@ -10892,13 +11577,14 @@ const App: React.FC = () => {
                               setRecordsGamesSubTab(sub.id);
                             }}
                             title={!isActive ? sub.label : undefined}
+                            aria-label={sub.label}
                             className={`px-3 sm:px-3.5 py-1.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap cursor-pointer flex items-center space-x-1.5 shrink-0 relative group ${
                               isActive
                                 ? 'bg-[#238183] text-white shadow-sm'
                                 : 'opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'
                             }`}
                           >
-                            <i className={`${sub.icon} text-[11px] shrink-0`}></i>
+                            <span className="text-sm leading-none shrink-0">{sub.emoji}</span>
                             <span className={isActive ? 'inline' : 'hidden md:inline'}>
                               {sub.label}
                             </span>
@@ -10912,8 +11598,8 @@ const App: React.FC = () => {
                       })}
                     </div>
 
-                    {/* Schieberegler an der rechten Seite wenn Standard oder Speedwiegen aktiv */}
-                    {(recordsGamesSubTab === 'Standardspiel' || recordsGamesSubTab === 'Speedwiegen') && (
+                    {/* Schieberegler an der rechten Seite wenn Standard, 1v1 oder Speedwiegen aktiv */}
+                    {(recordsGamesSubTab === 'Standardspiel' || recordsGamesSubTab === '1v1' || recordsGamesSubTab === 'Speedwiegen') && (
                       <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                         {recordsGamesSubTab === 'Standardspiel' && (
                           <div
@@ -10988,10 +11674,11 @@ const App: React.FC = () => {
                             onClick={() => {
                               playGlobalClickSound();
                               if (recordsGamesSubTab === 'Standardspiel') setStandardspielSizeTab('500ml');
+                              else if (recordsGamesSubTab === '1v1') setDuelSizeTab('500ml');
                               else setSpeedwiegenSizeTab('500ml');
                             }}
                             className={`text-xs font-bold transition-all cursor-pointer ${
-                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '500ml'
+                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : recordsGamesSubTab === '1v1' ? duelSizeTab : speedwiegenSizeTab) === '500ml'
                                 ? 'text-[#238183] font-black'
                                 : 'opacity-60 hover:opacity-100'
                             }`}
@@ -11004,26 +11691,28 @@ const App: React.FC = () => {
                             type="button"
                             id="records-volume-switch"
                             role="switch"
-                            aria-checked={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'}
+                            aria-checked={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : recordsGamesSubTab === '1v1' ? duelSizeTab : speedwiegenSizeTab) === '0,33L'}
                             aria-label="Flaschengröße umschalten zwischen 500ml und 0,33L"
                             onClick={() => {
                               playGlobalClickSound();
                               if (recordsGamesSubTab === 'Standardspiel') {
                                 setStandardspielSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
+                              } else if (recordsGamesSubTab === '1v1') {
+                                setDuelSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
                               } else {
                                 setSpeedwiegenSizeTab(prev => prev === '500ml' ? '0,33L' : '500ml');
                               }
                             }}
                             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer focus:outline-none shrink-0 ${
-                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'
+                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : recordsGamesSubTab === '1v1' ? duelSizeTab : speedwiegenSizeTab) === '0,33L'
                                 ? 'bg-[#238183]'
                                 : (darkMode ? 'bg-slate-700' : 'bg-gray-300')
                             }`}
-                            title={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L' ? 'Aktiv: 0,33L (Klicken für 500ml)' : 'Inaktiv: 500ml (Klicken für 0,33L)'}
+                            title={(recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : recordsGamesSubTab === '1v1' ? duelSizeTab : speedwiegenSizeTab) === '0,33L' ? 'Aktiv: 0,33L (Klicken für 500ml)' : 'Inaktiv: 500ml (Klicken für 0,33L)'}
                           >
                             <span
                               className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform duration-200 ease-in-out ${
-                                (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L' ? 'translate-x-6' : 'translate-x-1'
+                                (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : recordsGamesSubTab === '1v1' ? duelSizeTab : speedwiegenSizeTab) === '0,33L' ? 'translate-x-6' : 'translate-x-1'
                               }`}
                             />
                           </button>
@@ -11034,10 +11723,11 @@ const App: React.FC = () => {
                             onClick={() => {
                               playGlobalClickSound();
                               if (recordsGamesSubTab === 'Standardspiel') setStandardspielSizeTab('0,33L');
+                              else if (recordsGamesSubTab === '1v1') setDuelSizeTab('0,33L');
                               else setSpeedwiegenSizeTab('0,33L');
                             }}
                             className={`text-xs font-bold transition-all cursor-pointer ${
-                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : speedwiegenSizeTab) === '0,33L'
+                              (recordsGamesSubTab === 'Standardspiel' ? standardspielSizeTab : recordsGamesSubTab === '1v1' ? duelSizeTab : speedwiegenSizeTab) === '0,33L'
                                 ? 'text-[#238183] font-black'
                                 : 'opacity-60 hover:opacity-100'
                             }`}
@@ -11090,14 +11780,14 @@ const App: React.FC = () => {
 
                     const ensureAchGroup = (achId: string, achMeta?: any) => {
                       if (!achGroupMap[achId]) {
-                        const mDef = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === achId);
+                        const meta = getAchievementMeta(achId, achMeta);
                         achGroupMap[achId] = {
                           id: achId,
-                          title: mDef?.title || achMeta?.title || achId,
-                          description: mDef?.description || achMeta?.description || '',
-                          icon: mDef?.icon || achMeta?.icon || '🏆',
-                          rarity: mDef?.rarity || achMeta?.rarity || 'common',
-                          earnedTogether: Boolean(mDef?.earnedTogether || achMeta?.earnedTogether || achMeta?.earned_together || TOGETHER_ACHIEVEMENT_IDS.includes(achId)),
+                          title: meta.title,
+                          description: meta.description,
+                          icon: meta.icon,
+                          rarity: meta.rarity,
+                          earnedTogether: Boolean(meta.earnedTogether || achMeta?.earnedTogether || achMeta?.earned_together || TOGETHER_ACHIEVEMENT_IDS.includes(achId)),
                           awards: []
                         };
                       }
@@ -11122,7 +11812,7 @@ const App: React.FC = () => {
                       const ownerName = String(ownerNameRaw || '').trim();
                       if (!ownerName || ownerName.toLowerCase() === 'und andere') return;
 
-                      const canonicalId = resolveCanonicalAchievementId({ id: achId, title: achMeta?.title }) || achId;
+                      const canonicalId = resolveCanonicalAchievementId({ id: achId }) || achId;
                       const group = ensureAchGroup(canonicalId, achMeta);
                       const normMode = normalizeGameMode(mode || '').toLowerCase();
                       const ownerKey = ownerUserId
@@ -11818,11 +12508,14 @@ const App: React.FC = () => {
                     );
                   }
 
-                  const effectiveGameTab = activeRecordsTab === 'Spiele' ? recordsGamesSubTab : (activeRecordsTab as 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen');
+                  const effectiveGameTab = activeRecordsTab === 'Spiele' ? recordsGamesSubTab : (activeRecordsTab as 'Standardspiel' | '1v1' | 'Speedwiegen' | 'Teamwiegen');
 
                   let filtered: any[] = [];
                   if (effectiveGameTab === 'Standardspiel') {
                     const target = standardspielSizeTab === '500ml' ? 'Standardspiel (500ml)' : 'Standardspiel (0,33L)';
+                    filtered = list.filter(r => matchesGameMode(r.game_mode || r.gameMode, target));
+                  } else if (effectiveGameTab === '1v1') {
+                    const target = duelSizeTab === '500ml' ? '1v1 (500ml)' : '1v1 (0,33L)';
                     filtered = list.filter(r => matchesGameMode(r.game_mode || r.gameMode, target));
                   } else if (effectiveGameTab === 'Speedwiegen') {
                     const target = speedwiegenSizeTab === '500ml' ? 'Speedwiegen (500ml)' : 'Speedwiegen (0,33L)';
@@ -11832,11 +12525,21 @@ const App: React.FC = () => {
                   }
 
                   if (filtered.length === 0) {
-                    if (effectiveGameTab === 'Speedwiegen') {
+                    if (effectiveGameTab === '1v1') {
+                      return (
+                        <div className="space-y-6 max-h-[60vh] sm:max-h-[65vh] overflow-y-auto pr-2 pb-12">
+                          <div className="text-center py-16 opacity-60">
+                            <div className="text-4xl mb-3">{GAME_MODE_META.duel.emoji}</div>
+                            <p className="font-bold text-sm">Keine Einträge für 1v1 ({duelSizeTab}) gefunden.</p>
+                            <p className="text-[11px] opacity-75 mt-1">Starte ein 1-gegen-1-Live-Duell mit einem Freund, um diesen Bereich zu füllen!</p>
+                          </div>
+                        </div>
+                      );
+                    } else if (effectiveGameTab === 'Speedwiegen') {
                       return (
                         <div className="space-y-6 max-h-[60vh] sm:max-h-[65vh] overflow-y-auto pr-2 pb-12">
                           <div className="text-center py-16 opacity-55">
-                            <i className="fas fa-stopwatch text-4xl mb-3 text-amber-500"></i>
+                            <span className="text-4xl mb-3 block">{GAME_MODE_META.speed.emoji}</span>
                             <p className="font-bold text-sm">Keine Einträge für den {speedwiegenSizeTab === '500ml' ? '500 ml Modus' : '0,33 L Modus'} im Speedwiegen gefunden.</p>
                             <p className="text-[10px] opacity-75 mt-1">Spiele eine Runde Speedwiegen im entsprechenden Format und lade dein Ergebnis hoch!</p>
                           </div>
@@ -13979,7 +14682,9 @@ const App: React.FC = () => {
         playerName={selectedPlayerForDetails}
         initialSubTab={playerDetailsInitialSubTab}
         activeTab={
-          recordsGamesSubTab === 'Speedwiegen'
+          recordsGamesSubTab === '1v1'
+            ? '1v1'
+            : recordsGamesSubTab === 'Speedwiegen'
             ? 'Speedwiegen'
             : recordsGamesSubTab === 'Teamwiegen'
             ? 'Teamwiegen'
@@ -16517,6 +17222,124 @@ const App: React.FC = () => {
         onSelectPlayer={(name) => {
           setSelectedPlayerForDetails(name);
           if (!recordsData) fetchRecords();
+        }}
+      />
+
+      {/* ⏸️ SPIEL FORTSETZEN MODAL */}
+      <ResumeGameModal
+        isOpen={showResumeGameModal}
+        onClose={() => setShowResumeGameModal(false)}
+        games={resumableGames}
+        loading={resumableLoading}
+        onRefresh={() => { void refreshResumableGames(); }}
+        darkMode={darkMode}
+        accessToken={accessTokenRef.current}
+        onResumeConfirmed={(res) => {
+          setShowResumeGameModal(false);
+          setShowLiveGamesModal(false);
+
+          // 1v1: über den bestehenden maskierten DuelModeModal-Ablauf öffnen
+          if (res.isDuel) {
+            setDuelAutoResumeId(res.gameId);
+            setShowDuelModal(true);
+            return;
+          }
+
+          const g = res.game;
+          if (!g) return;
+          const gd = (g.game_data && typeof g.game_data === 'object') ? g.game_data : {};
+          const restoredPlayers = Array.isArray(g.players) ? g.players : [];
+          const restoredRounds = Array.isArray(gd.rounds) ? gd.rounds : [];
+          const restoredTeams = Array.isArray(gd.teams) ? gd.teams : [];
+
+          // 1. Standard / gemeinsame Basis
+          lastSyncedActivePayloadRef.current = '';
+          liveSyncDiscreteSigRef.current = '';
+          setActiveGameId(g.id);
+          setPlayers(restoredPlayers);
+          setRounds(restoredRounds);
+          setCurrentRoundResults(gd.currentRoundResults && typeof gd.currentRoundResults === 'object' ? gd.currentRoundResults : {});
+          setCurrentRoundWeightSources(gd.currentRoundWeightSources && typeof gd.currentRoundWeightSources === 'object' ? gd.currentRoundWeightSources : {});
+          setAnnouncingPlayerIndex(typeof gd.announcingPlayerIndex === 'number' ? gd.announcingPlayerIndex : 0);
+          setNextTargetInput(typeof gd.nextTargetInput === 'string' ? gd.nextTargetInput : '');
+          setIsShortMode(Boolean(gd.isShortMode));
+          setFinalTriggered(Boolean(gd.finalTriggered));
+          setPlayerAccountLinks(gd.playerAccountLinks && typeof gd.playerAccountLinks === 'object' ? gd.playerAccountLinks : {});
+          setResultsSaved(false);
+          setShowSummary(false);
+          setShowAchievements(false);
+          setShowStartPlayerModal(false);
+
+          // 2. Teamwiegen
+          setTeams(restoredTeams);
+          setCurrentRoundTargets(gd.currentRoundTargets && typeof gd.currentRoundTargets === 'object' ? gd.currentRoundTargets : {});
+          setTeamStepIndex(typeof gd.teamStepIndex === 'number' ? gd.teamStepIndex : 0);
+          setTeamMemberAccountLinks(gd.teamMemberAccountLinks && typeof gd.teamMemberAccountLinks === 'object' ? gd.teamMemberAccountLinks : {});
+
+          // 3. Turnier (zuletzt)
+          const hasTournament = Boolean(gd.tournamentMode || gd.activeTournamentTable || (gd.selectedTournamentName && gd.activeTournamentTableId));
+          setTournamentMode(Boolean(gd.tournamentMode));
+          setActiveTournamentTable(gd.activeTournamentTable || null);
+          setSelectedTournamentName(gd.selectedTournamentName || gd.activeTournamentTable?.tournamentName || null);
+          setActiveTournamentTableId(gd.activeTournamentTableId || gd.activeTournamentTable?.tableId || null);
+          if (hasTournament) {
+            setTournamentTableSaved(false);
+          }
+
+          // Spielphase exakt wiederherstellen (mit sicherem Fallback für alte Zeilen ohne gameState)
+          const allowedStates: GameState[] = [
+            GameState.ROUND_TARGET,
+            GameState.GAMEPLAY,
+            GameState.FINAL_ROUND_TARGETS,
+            GameState.FINAL_ROUND_RESULTS,
+            GameState.TEAM_ROUND_TARGET,
+            GameState.TEAM_GAMEPLAY,
+          ];
+          const storedState = gd.gameState as GameState | undefined;
+          if (storedState && allowedStates.includes(storedState)) {
+            setGameState(storedState);
+          } else if (restoredTeams.length > 0) {
+            const lastR = restoredRounds[restoredRounds.length - 1];
+            const incomplete = lastR && (!lastR.results || Object.keys(lastR.results).length < restoredPlayers.length);
+            setGameState(incomplete ? GameState.TEAM_GAMEPLAY : GameState.TEAM_ROUND_TARGET);
+          } else {
+            const lastR = restoredRounds[restoredRounds.length - 1];
+            if (lastR?.isFinal) {
+              setGameState(GameState.FINAL_ROUND_RESULTS);
+            } else {
+              const incomplete = lastR && (!lastR.results || Object.keys(lastR.results).length < restoredPlayers.length);
+              setGameState(incomplete ? GameState.GAMEPLAY : GameState.ROUND_TARGET);
+            }
+          }
+        }}
+      />
+
+      {/* ⚔️ 1-GEGEN-1 LIVE-DUELL MODAL */}
+      <DuelModeModal
+        isOpen={showDuelModal}
+        onClose={() => {
+          setShowDuelModal(false);
+          setDuelAutoResumeId(null);
+          if (isSignedIn && supabaseUser?.id && gameState === GameState.START) {
+            void refreshResumableGames();
+          }
+        }}
+        supabaseUser={supabaseUser}
+        darkMode={darkMode}
+        scale={scale}
+        autoResumeGameId={duelAutoResumeId}
+        onAutoResumeHandled={() => setDuelAutoResumeId(null)}
+        onOpenAuthModal={() => {
+          setAuthMode('login');
+          setAuthError(null);
+          setShowAuthModal(true);
+        }}
+        onGameFinished={() => {
+          fetchRecords();
+          if (supabaseUser?.id) {
+            loadProfileStats(supabaseUser.id);
+            void refreshResumableGames();
+          }
         }}
       />
 

@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../supabaseClient';
 import {
   ActiveGame,
   fetchFriendsActiveGames,
   cleanupFinishedActiveGames,
-  adminClearAllActiveGames
+  adminClearAllActiveGames,
+  isUserParticipantInGame
 } from '../services/activeGamesService';
+import { useLiveSync, type LiveSyncRefreshReason } from '../hooks/useLiveSync';
+import { LiveSyncStatusBadge } from './LiveSyncStatusBadge';
 import PlayerAvatar from './PlayerAvatar';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import PlayerLevelBadge from './PlayerLevelBadge';
@@ -39,6 +42,7 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
   const [clearing, setClearing] = useState(false);
   const [showAdminConfirm, setShowAdminConfirm] = useState(false);
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
+  const lastGamesSigRef = useRef<string>('');
 
   // Timer zur Aktualisierung der verstrichenen Zeit
   useEffect(() => {
@@ -48,20 +52,20 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
   }, [isOpen]);
 
   // Spiele laden (inkl. automatischer Bereinigung von Spielen > 30 Min.)
-  const loadGames = async () => {
+  const loadGames = useCallback(async () => {
     if (!currentUserId) return;
     setLoading(true);
     try {
       // 30-Minuten-Löschung für beendete / inaktive Spiele ausführen
       await cleanupFinishedActiveGames();
       const active = await fetchFriendsActiveGames(currentUserId, { viewerIsAdmin: isAdmin });
-      setGames(active);
+      setGames(active.filter(g => !isUserParticipantInGame(g, currentUserId)));
     } catch (e) {
       console.error('Error loading friends active games:', e);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUserId, isAdmin]);
 
   // Admin-Funktion: Alle Livespiele entfernen
   const handleClearAllGames = async () => {
@@ -78,6 +82,7 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
       if (res.success) {
         setAdminMessage(`${res.count || 0} Livespiel(e) erfolgreich entfernt.`);
         setShowAdminConfirm(false);
+        lastGamesSigRef.current = '';
         await loadGames();
       } else {
         setAdminMessage(res.error || 'Fehler beim Entfernen der Livespiele.');
@@ -90,30 +95,56 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
     }
   };
 
+  // Initiales Laden beim Öffnen
   useEffect(() => {
     if (!isOpen || !currentUserId) return;
-    loadGames();
+    lastGamesSigRef.current = '';
+    void loadGames();
+  }, [isOpen, currentUserId, loadGames]);
 
-    // Realtime-Updates bei Änderungen an active_games
-    const channel = supabase
-      .channel('public_active_games_changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'active_games'
-        },
-        () => {
-          loadGames();
-        }
-      )
-      .subscribe();
+  const handleSyncRefresh = useCallback(async (reason: LiveSyncRefreshReason) => {
+    if (!currentUserId) return;
+    if (reason === 'poll') {
+      const { data: rows, error } = await supabase
+        .from('active_games')
+        .select('id, updated_at, status')
+        .eq('status', 'in_progress');
+      if (error || !Array.isArray(rows)) return;
+      const sig = rows
+        .map(r => `${r.id}:${r.updated_at || ''}:${r.status || ''}`)
+        .sort()
+        .join('|');
+      if (sig === lastGamesSigRef.current) return;
+      lastGamesSigRef.current = sig;
+    }
+    await loadGames();
+  }, [currentUserId, loadGames]);
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [isOpen, currentUserId, isAdmin]);
+  const { syncStatus } = useLiveSync({
+    enabled: isOpen && Boolean(currentUserId),
+    channelKey: `live_games_list_${currentUserId || 'none'}`,
+    pollIntervalMs: 4000,
+    createChannel: (onStatus) =>
+      supabase
+        .channel('public_active_games_changes')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'active_games'
+          },
+          () => {
+            lastGamesSigRef.current = '';
+            void loadGames();
+          }
+        )
+        .subscribe(onStatus),
+    removeChannel: (ch) => {
+      supabase.removeChannel(ch);
+    },
+    onRefresh: handleSyncRefresh,
+  });
 
   if (!isOpen) return null;
 
@@ -143,6 +174,9 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
     }
     if (lower.includes('turnier')) {
       return { icon: 'fas fa-trophy', label: mode, badgeBg: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' };
+    }
+    if (lower.includes('1v1')) {
+      return { icon: 'fas fa-user-friends', label: mode, badgeBg: 'bg-sky-500/20 text-sky-400 border-sky-500/30' };
     }
     return { icon: 'fas fa-balance-scale', label: mode, badgeBg: 'bg-teal-500/20 text-teal-400 border-teal-500/30' };
   };
@@ -183,6 +217,7 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
             </div>
           </div>
           <div className="flex items-center space-x-2">
+            <LiveSyncStatusBadge status={syncStatus} darkMode={darkMode} />
             {isAdmin && (
               <button
                 type="button"
@@ -417,8 +452,18 @@ export const LiveGamesModal: React.FC<LiveGamesModalProps> = ({
         {/* Footer */}
         <div className="pt-4 border-t border-gray-500/20 mt-4 flex justify-between items-center flex-shrink-0">
           <span className="text-xs opacity-50 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            Echtzeit-Synchronisation aktiv
+            <span className={`w-2 h-2 rounded-full ${
+              syncStatus === 'live'
+                ? 'bg-emerald-400 animate-pulse'
+                : syncStatus === 'polling'
+                  ? 'bg-amber-400'
+                  : 'bg-rose-400'
+            }`}></span>
+            {syncStatus === 'live'
+              ? 'Echtzeit-Synchronisation aktiv'
+              : syncStatus === 'polling'
+                ? 'Polling aktiv (alle 4 s)'
+                : 'Verbindung getrennt'}
           </span>
           <button
             type="button"

@@ -97,23 +97,9 @@ export const SurfaceBackgroundLayer: React.FC<SurfaceBackgroundLayerProps> = ({
     ? `rgba(15, 23, 42, ${scrimAlpha})`
     : `rgba(255, 255, 255, ${Math.min(0.48, scrimAlpha)})`;
 
-  // Spezialdesigns (Level 11/12 Cyberpunk Pink/Gelb, Level 15 Aurora, Level 16/17 Galaxie)
+  // Entfernte Spezialdesigns werden sicher ignoriert (Fallback auf Standard / Ohne Effekt)
   if (parsed.specialId) {
-    return (
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0 ${className}`}
-      >
-        <div
-          className={`surface-bg-anim-fill surface-special-${parsed.specialId}`}
-          style={{ opacity }}
-        />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{ backgroundColor: scrimColor }}
-        />
-      </div>
-    );
+    return null;
   }
 
   const { bgOption, animationId, colorOption } = parsed;

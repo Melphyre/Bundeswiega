@@ -3,6 +3,45 @@ import { createClient } from '@supabase/supabase-js';
 import * as webpushModule from 'web-push';
 import { calculateGuildLevelAndXP, getGuildCosmetics } from '../src/utils/guildLevel.js';
 import { isTestRoleUser, isAdminRoleUser, normalizeUserRole } from '../src/utils/roleUtils.js';
+import crypto from 'node:crypto';
+import {
+  buildMaskedDuelView,
+  computeAutoDuelTarget,
+  computeDuelResultsSummary,
+  evaluateDuelAchievements,
+  evaluateDuelRound,
+  generateDuelInviteCode,
+  getDuelGameModeName,
+  getDuelMinStartWeight,
+  getPreviousWeightsForTargetRange,
+  getRevealTargetRound,
+  validateDuelTargetWeight,
+} from '../src/utils/duelRules.js';
+import type { DuelPlayerProfile, DuelRoundStored, DuelStoredGameData } from '../src/types/duel.js';
+import { getAchievementMeta, hasAchievementDefinition } from '../src/achievementsData.js';
+
+/**
+ * Erstellt die NOT-NULL-Metadatenfelder (achievement_id, title, rarity) für Inserts in public.achievements
+ * ausschließlich aus der Code-Liste. description & icon werden bewusst weggelassen (nullable).
+ * Unbekannte IDs werden sichtbar per console.error protokolliert und übersprungen.
+ */
+function buildAchievementInsertFields(
+  rawAchId: unknown,
+  context: string
+): { achievement_id: string; title: string; rarity: string } | null {
+  const normalizedId = String(rawAchId ?? '').trim();
+  if (!normalizedId) return null;
+  if (!hasAchievementDefinition(normalizedId)) {
+    console.error(`[Achievements][${context}] Unbekannte achievement_id beim Speichern übersprungen: "${normalizedId}"`);
+    return null;
+  }
+  const meta = getAchievementMeta(normalizedId);
+  return {
+    achievement_id: meta.id,
+    title: meta.title,
+    rarity: meta.rarity,
+  };
+}
 
 const webpush: typeof webpushModule = (webpushModule as any).default || webpushModule;
 
@@ -571,13 +610,14 @@ async function handleRecords(req: VercelRequest, res: VercelResponse) {
         : null;
       const ownerName = resolvedAchUsername || String(a.player_name || '').trim();
       const ownerLower = ownerName.toLowerCase();
+      const achMeta = getAchievementMeta(a.achievement_id, a);
       const achPayload = {
         id: a.achievement_id,
-        title: a.title,
-        icon: a.icon,
-        rarity: a.rarity,
+        title: achMeta.title,
+        icon: achMeta.icon,
+        rarity: achMeta.rarity,
         earnedBy: ownerName ? [ownerName] : [],
-        earnedTogether: !!a.earned_together
+        earnedTogether: Boolean(a.earned_together || achMeta.earnedTogether)
       };
 
       const dateStr = a.date || '';
@@ -781,8 +821,9 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
           };
 
           achievements.forEach((ach: any) => {
-            const achId = ach.id || ach.achievement_id;
-            if (!achId) return;
+            const insertMeta = buildAchievementInsertFields(ach?.id || ach?.achievement_id, 'guest-upload');
+            if (!insertMeta) return;
+            const achId = insertMeta.achievement_id;
             const roundVal = ach.roundNumber ?? ach.round_number;
 
             const rawEarnedBy: string[] = Array.isArray(ach.earnedBy)
@@ -820,11 +861,7 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
                 seenGuestAchRoundKeys.add(roundDedupKey);
 
                 achInserts.push({
-                  achievement_id: achId,
-                  title: ach.title || achId,
-                  description: ach.description || '',
-                  icon: ach.icon || '🏆',
-                  rarity: ach.rarity || 'common',
+                  ...insertMeta,
                   earned_with: [pName],
                   earned_together: isTogether,
                   date: safeDate,
@@ -841,11 +878,7 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
               if (!seenGuestAchRoundKeys.has(roundDedupKey)) {
                 seenGuestAchRoundKeys.add(roundDedupKey);
                 achInserts.push({
-                  achievement_id: achId,
-                  title: ach.title || achId,
-                  description: ach.description || '',
-                  icon: ach.icon || '🏆',
-                  rarity: ach.rarity || 'common',
+                  ...insertMeta,
                   earned_with: [fallbackGuestName],
                   earned_together: false,
                   date: safeDate,
@@ -884,7 +917,10 @@ async function handleUpload(req: VercelRequest, res: VercelResponse) {
               });
             }
             if (filteredGuestInserts.length > 0) {
-              await supabaseAdmin.from('achievements').insert(filteredGuestInserts);
+              const { error: guestAchErr } = await supabaseAdmin.from('achievements').insert(filteredGuestInserts);
+              if (guestAchErr) {
+                console.error('Fehler beim Speichern von Gast-Achievements:', guestAchErr);
+              }
             }
           }
         }
@@ -1914,11 +1950,11 @@ async function runServerEvaluateQuestsForUser(
       supabaseAdmin.from('teamwiegen_players').select('game_id').eq('user_id', userId),
       supabaseAdmin.from('user_quest_progress').select('*').eq('user_id', userId),
       supabaseAdmin.from('user_titles').select('title').eq('user_id', userId),
-      supabaseAdmin.from('achievements').select('achievement_id, title, created_at').eq('user_id', userId),
+      supabaseAdmin.from('achievements').select('achievement_id, created_at').eq('user_id', userId),
       supabaseAdmin.auth?.admin?.getUserById ? supabaseAdmin.auth.admin.getUserById(userId).catch(() => ({ data: null })) : Promise.resolve({ data: null })
     ]);
 
-    const allAchRows: Array<{ achievement_id?: string; title?: string; created_at?: string | null }> = Array.isArray(achRes?.data) ? achRes.data : [];
+    const allAchRows: Array<{ achievement_id?: string; created_at?: string | null }> = Array.isArray(achRes?.data) ? achRes.data : [];
 
     const profile = profRes?.data;
     const authUserMeta: Record<string, any> = authUserRes?.data?.user?.user_metadata || {};
@@ -2053,7 +2089,9 @@ async function runServerEvaluateQuestsForUser(
         const ms = getServerEventTimestampMs(a);
         return ms !== null && ms >= questCreatedAtMs;
       });
-      const questAchievementIds = new Set(questAchRows.map(a => a.achievement_id || a.title));
+      const questAchievementIds = new Set(
+        questAchRows.map(a => String(a.achievement_id || '').trim()).filter(Boolean)
+      );
 
       const isEventEligible = !options?.isDuplicateGame && !isNaN(eventTsMs) && eventTsMs >= questCreatedAtMs;
       const metricInc = isEventEligible ? Number(roundIncrements[q.metric] || 0) : 0;
@@ -2401,7 +2439,7 @@ async function runServerEvaluateQuestsForUser(
         case 'standard_3_bullseyes_game_count': {
           let count = storedProgress + metricInc;
           const hasStdBullseyeKing = questAchRows.some(
-            (a: any) => String(a.achievement_id || a.title) === 'bullseye_king'
+            (a: any) => String(a.achievement_id || '') === 'bullseye_king'
           );
           if (hasStdBullseyeKing) count = Math.max(count, 1);
           progress = Math.max(progress, count);
@@ -2764,7 +2802,29 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
 
     const payload = parseBody(req);
     const gameResultData = payload.gameResult || payload;
+    const rawModeStr = String(gameResultData.game_mode || payload.game_mode || '').toLowerCase();
+    if (
+      rawModeStr.includes('1v1') ||
+      rawModeStr.includes('1vs1') ||
+      rawModeStr.includes('1 gegen 1') ||
+      rawModeStr.includes('duell') ||
+      rawModeStr.includes('duel')
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: '1v1-Ergebnisse werden ausschließlich serverseitig nach Spielende gespeichert.'
+      });
+    }
     const userId = payload.userId || payload.user_id || gameResultData.user_id || null;
+    if (userId) {
+      const caller = await resolveCallerContext(req);
+      if (!caller.userId) {
+        return res.status(401).json({
+          success: false,
+          error: 'Anmeldung erforderlich, um Ergebnisse für ein Spielerkonto zu speichern.'
+        });
+      }
+    }
     const teamPlayerUserIds = payload.teamPlayerUserIds || gameResultData.teamPlayerUserIds;
     const memberUserIds = payload.memberUserIds || gameResultData.memberUserIds;
     const isTeamFlag = payload.isTeamGame || gameResultData.isTeamGame;
@@ -2933,7 +2993,9 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
             return true;
           })
           .map((ach: any) => {
-            const achId = String(ach.id || ach.achievement_id);
+            const insertMeta = buildAchievementInsertFields(ach?.id || ach?.achievement_id, 'save-game-result');
+            if (!insertMeta) return null;
+            const achId = insertMeta.achievement_id;
             const ownerName = insertPayload.player_name ? String(insertPayload.player_name).trim() : '';
             const rawEarnedWith = ach.earnedBy || ach.earned_with || [];
             const earnedWithArr = ownerName
@@ -2957,11 +3019,7 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
 
             return {
               user_id: userId || null,
-              achievement_id: achId,
-              title: ach.title || achId,
-              description: ach.description || '',
-              icon: ach.icon || '🏆',
-              rarity: ach.rarity || 'common',
+              ...insertMeta,
               game_mode: insertPayload.game_mode,
               earned_with: earnedWithArr,
               earned_together: Boolean(ach.earnedTogether),
@@ -2970,7 +3028,8 @@ async function handleSaveGameResult(req: VercelRequest, res: VercelResponse) {
               is_guest: !userId,
               player_name: insertPayload.player_name
             };
-          });
+          })
+          .filter((row: any): row is NonNullable<typeof row> => row !== null);
 
         if (achInserts.length > 0) {
           // Idempotenz-Schutz für Monats-Achievements: nie doppelt pro User/Gast & Monat einfügen
@@ -4260,8 +4319,9 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
       const seenPlayerAch = new Set<string>();
 
       for (const ach of incomingAchievements) {
-        const achId = typeof ach?.id === 'string' ? ach.id.trim() : '';
-        if (!achId) continue;
+        const insertMeta = buildAchievementInsertFields(ach?.id || ach?.achievement_id, 'tournament');
+        if (!insertMeta) continue;
+        const achId = insertMeta.achievement_id;
 
         const earnedByList: string[] = Array.isArray(ach.earnedBy)
           ? ach.earnedBy.map((n: any) => String(n || '').trim()).filter(Boolean)
@@ -4282,11 +4342,7 @@ async function handleTournamentSave(req: VercelRequest, res: VercelResponse) {
 
           achInserts.push({
             user_id: matchedUserId,
-            achievement_id: achId,
-            title: String(ach.title || achId),
-            description: String(ach.description || ''),
-            icon: String(ach.icon || '🏆'),
-            rarity: String(ach.rarity || 'common'),
+            ...insertMeta,
             game_mode: 'Turnierspiel',
             earned_with: [pName],
             earned_together: Boolean(ach.earnedTogether && earnedByList.length > 1),
@@ -5531,13 +5587,298 @@ async function handleGuildLeaderboard(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ success: true, leaderboard: [], error: err?.message });
   }
 }
-// ─── 17. ACTIVE GAMES (LIVE ZUSCHAUEN) ───
+// ─── 17. ACTIVE GAMES (LIVE ZUSCHAUEN & FORTSETZEN) ───
+const RESUMABLE_MAX_AGE_MS = 30 * 60 * 1000;
+
+function isSpeedGameRow(row: any): boolean {
+  return String(row?.game_mode || '').toLowerCase().includes('speed');
+}
+
+function isDuelGameRow(row: any): boolean {
+  return (
+    String(row?.game_mode || '').toLowerCase().startsWith('1v1') ||
+    Boolean(row?.game_data?.isDuel)
+  );
+}
+
+function isCallerParticipantInActiveGame(row: any, userId: string): boolean {
+  if (!row || !userId) return false;
+  if (row.host_user_id === userId) return true;
+  if (Array.isArray(row.players)) {
+    if (row.players.some((p: any) => p && (p.userId === userId || p.id === userId))) {
+      return true;
+    }
+  }
+  const gd = row.game_data;
+  if (gd && typeof gd === 'object') {
+    if (gd.hostId === userId || gd.guestId === userId) return true;
+    const checkLinks = (links: any) => {
+      if (!links || typeof links !== 'object') return false;
+      return Object.values(links).some((l: any) => l && l.userId === userId);
+    };
+    if (checkLinks(gd.playerAccountLinks) || checkLinks(gd.teamMemberAccountLinks)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function handleActiveGamesResumable(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (req.method !== 'GET') {
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  if (!supabaseAdmin) {
+    return res.status(500).json({ success: false, error: 'Database not initialized', games: [] });
+  }
+  try {
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.', games: [] });
+    }
+
+    const cutoffIso = new Date(Date.now() - RESUMABLE_MAX_AGE_MS).toISOString();
+    const { data: rows, error } = await supabaseAdmin
+      .from('active_games')
+      .select('id, host_user_id, game_mode, status, current_round, players, game_data, created_at, updated_at')
+      .eq('status', 'in_progress')
+      .gte('updated_at', cutoffIso)
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      return res.status(500).json({ success: false, error: error.message, games: [] });
+    }
+
+    const games = (rows || [])
+      .filter((row: any) => {
+        if (isSpeedGameRow(row)) return false;
+        if (isDuelGameRow(row) && (row.game_data?.phase === 'finished' || row.game_data?.phase === 'aborted')) {
+          return false;
+        }
+        return isCallerParticipantInActiveGame(row, caller.userId!);
+      })
+      .map((row: any) => {
+        const duel = isDuelGameRow(row);
+        const modeLower = String(row.game_mode || '').toLowerCase();
+        const isTeam = !duel && modeLower.includes('team');
+        const isTournament =
+          !duel &&
+          (modeLower.includes('turnier') ||
+            Boolean(row.game_data?.selectedTournamentName && row.game_data?.activeTournamentTableId));
+        const safePlayers = Array.isArray(row.players)
+          ? row.players.map((p: any) => ({
+              id: p?.id,
+              userId: p?.userId,
+              name: p?.name || 'Spieler',
+              avatar_url: p?.avatar_url || p?.imageUrl || null,
+            }))
+          : [];
+        return {
+          id: row.id,
+          host_user_id: row.host_user_id,
+          isHost: row.host_user_id === caller.userId,
+          game_mode: row.game_mode,
+          current_round: row.current_round || 1,
+          players: safePlayers,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+          isDuel: duel,
+          isTeam,
+          isTournament,
+          phase: duel ? row.game_data?.phase || 'waiting' : null,
+          gameState: !duel ? row.game_data?.gameState || null : null,
+        };
+      });
+
+    return res.status(200).json({
+      success: true,
+      maxAgeMs: RESUMABLE_MAX_AGE_MS,
+      games,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err), games: [] });
+  }
+}
+
+async function handleActiveGamesResume(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (req.method !== 'POST') {
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  if (!supabaseAdmin) {
+    return res.status(500).json({ success: false, error: 'Database not initialized' });
+  }
+  try {
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+    }
+
+    let body = req.body;
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body); } catch {}
+    }
+    const gameId = typeof body?.gameId === 'string' ? body.gameId.trim() : '';
+    if (!gameId) {
+      return res.status(400).json({ success: false, error: 'gameId fehlt.' });
+    }
+
+    const { data: row, error: fetchErr } = await supabaseAdmin
+      .from('active_games')
+      .select('*')
+      .eq('id', gameId)
+      .maybeSingle();
+
+    if (fetchErr || !row) {
+      return res.status(404).json({ success: false, error: 'Spiel nicht gefunden.' });
+    }
+
+    if (isSpeedGameRow(row)) {
+      return res.status(409).json({ success: false, error: 'Speedwiegen kann nicht fortgesetzt werden.' });
+    }
+
+    if (!isCallerParticipantInActiveGame(row, caller.userId)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Keine Berechtigung zum Fortsetzen dieses Spiels.',
+      });
+    }
+
+    if (row.status !== 'in_progress') {
+      return res.status(409).json({
+        success: false,
+        error: 'Dieses Spiel wurde bereits beendet.',
+      });
+    }
+
+    const updatedMs = new Date(row.updated_at).getTime();
+    if (!Number.isFinite(updatedMs) || Date.now() - updatedMs > RESUMABLE_MAX_AGE_MS) {
+      return res.status(409).json({
+        success: false,
+        error: 'Dieses Spiel ist abgelaufen (älter als 30 Minuten).',
+      });
+    }
+
+    const duel = isDuelGameRow(row);
+    if (duel && (row.game_data?.phase === 'finished' || row.game_data?.phase === 'aborted')) {
+      return res.status(409).json({
+        success: false,
+        error: 'Dieses 1v1-Duell ist bereits beendet oder abgebrochen.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    await supabaseAdmin
+      .from('active_games')
+      .update({ updated_at: nowIso })
+      .eq('id', gameId);
+
+    if (duel) {
+      return res.status(200).json({
+        success: true,
+        isDuel: true,
+        gameId: row.id,
+        gameMode: row.game_mode,
+        status: row.status,
+        updatedAt: nowIso,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      isDuel: false,
+      game: {
+        ...row,
+        updated_at: nowIso,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
+async function handleActiveGamesSnapshot(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (req.method !== 'POST') {
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  if (!supabaseAdmin) {
+    return res.status(500).json({ success: false, error: 'Database not initialized' });
+  }
+  try {
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+    }
+
+    let body = req.body;
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body); } catch {}
+    }
+    const gameId = typeof body?.gameId === 'string' ? body.gameId.trim() : '';
+    if (!gameId) {
+      return res.status(400).json({ success: false, error: 'gameId fehlt.' });
+    }
+
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from('active_games')
+      .select('id, host_user_id, game_mode, status, players, game_data')
+      .eq('id', gameId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return res.status(404).json({ success: false, error: 'Spiel nicht gefunden.' });
+    }
+    if (isDuelGameRow(existing)) {
+      return res.status(403).json({ success: false, error: '1v1-Snapshots laufen über Duell-Aktionen.' });
+    }
+    if (!caller.isAdmin && !isCallerParticipantInActiveGame(existing, caller.userId)) {
+      return res.status(403).json({ success: false, error: 'Keine Berechtigung.' });
+    }
+    if (existing.status !== 'in_progress') {
+      return res.status(409).json({ success: false, error: 'Spiel bereits beendet.' });
+    }
+
+    const updatePayload: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (typeof body.currentRound === 'number' && Number.isFinite(body.currentRound)) {
+      updatePayload.current_round = Math.max(1, Math.round(body.currentRound));
+    }
+    if (Array.isArray(body.players)) {
+      updatePayload.players = body.players;
+    }
+    if (body.gameData && typeof body.gameData === 'object') {
+      updatePayload.game_data = body.gameData;
+    }
+
+    const { error: updErr } = await supabaseAdmin
+      .from('active_games')
+      .update(updatePayload)
+      .eq('id', gameId)
+      .eq('status', 'in_progress');
+
+    if (updErr) {
+      return res.status(500).json({ success: false, error: updErr.message });
+    }
+
+    return res.status(200).json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
 async function handleActiveGamesCleanup(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json');
   if (!supabaseAdmin) {
     return res.status(200).json({ success: false, message: 'Database not initialized', deleted: 0 });
   }
   try {
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.', deleted: 0 });
+    }
+
     const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
 
     // 1. Spiele löschen, die status = 'finished' haben und vor mehr als 30 Minuten beendet wurden
@@ -5574,6 +5915,14 @@ async function handleActiveGamesClearAll(req: VercelRequest, res: VercelResponse
     return res.status(200).json({ success: false, message: 'Database not initialized', deleted: 0 });
   }
   try {
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+    }
+    if (!caller.isAdmin) {
+      return res.status(403).json({ success: false, error: 'Nur Administratoren dürfen alle Live-Spiele löschen.' });
+    }
+
     const { count, error } = await supabaseAdmin
       .from('active_games')
       .delete({ count: 'exact' })
@@ -5594,6 +5943,11 @@ async function handleActiveGamesFinish(req: VercelRequest, res: VercelResponse) 
     return res.status(200).json({ success: false, message: 'Database not initialized' });
   }
   try {
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+    }
+
     let body = req.body;
     if (typeof body === 'string') {
       try { body = JSON.parse(body); } catch {}
@@ -5602,6 +5956,34 @@ async function handleActiveGamesFinish(req: VercelRequest, res: VercelResponse) 
     if (!gameId) {
       return res.status(400).json({ success: false, error: 'gameId required' });
     }
+
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from('active_games')
+      .select('id, host_user_id, game_mode, game_data')
+      .eq('id', gameId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return res.status(404).json({ success: false, error: 'Spiel nicht gefunden.' });
+    }
+
+    const isDuelRow =
+      String(existing.game_mode || '').toLowerCase().startsWith('1v1') ||
+      Boolean((existing.game_data as any)?.isDuel);
+    if (isDuelRow) {
+      return res.status(403).json({
+        success: false,
+        error: '1v1-Spiele können nur über die Duell-Aktionen beendet werden.'
+      });
+    }
+
+    if (!caller.isAdmin && existing.host_user_id !== caller.userId) {
+      return res.status(403).json({
+        success: false,
+        error: 'Nur der Host oder ein Administrator darf dieses Spiel beenden.'
+      });
+    }
+
     const { error } = await supabaseAdmin
       .from('active_games')
       .update({
@@ -5619,122 +6001,1217 @@ async function handleActiveGamesFinish(req: VercelRequest, res: VercelResponse) 
   }
 }
 
-// ─── ADMIN: ACHIEVEMENTS SQL SYNC ───
-async function handleSyncAchievements(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Content-Type', 'application/json');
-  if (req.method !== 'POST') {
-    return res.status(405).json({ success: false, error: 'Method not allowed' });
+// ─── 1-GEGEN-1 DUELL LIVE-MODUS (SERVER-AUTORITATIV & MASKIERT) ───
+async function loadDuelPlayerProfile(userId: string): Promise<DuelPlayerProfile> {
+  const fallback: DuelPlayerProfile = {
+    id: userId,
+    username: 'Spieler',
+    level: 1,
+  };
+  if (!supabaseAdmin || !userId) return fallback;
+  try {
+    const { data: prof } = await supabaseAdmin
+      .from('profiles')
+      .select('id, username, avatar_url, avatar_frame, selected_title, active_title, title, name_bg_color, name_glow, level, xp')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!prof) return fallback;
+    const xpVal = typeof prof.xp === 'number' ? prof.xp : 0;
+    const computedLevel = calculateLevelFromXp(xpVal).level;
+    return {
+      id: prof.id,
+      username: prof.username || 'Spieler',
+      avatar_url: prof.avatar_url || null,
+      avatar_frame: prof.avatar_frame || null,
+      title: prof.selected_title || prof.active_title || prof.title || null,
+      name_bg_color: prof.name_bg_color || null,
+      name_glow: prof.name_glow || null,
+      level: Math.max(1, Number(prof.level) || computedLevel || 1),
+      xp: xpVal,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+async function getAcceptedFriendIdsForUser(userId: string): Promise<string[]> {
+  if (!supabaseAdmin || !userId) return [];
+  const { data: friendships } = await supabaseAdmin
+    .from('friendships')
+    .select('requester_id, receiver_id')
+    .eq('status', 'accepted')
+    .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`);
+  const ids = new Set<string>();
+  (friendships || []).forEach((f: any) => {
+    if (f.requester_id === userId && f.receiver_id) ids.add(String(f.receiver_id));
+    if (f.receiver_id === userId && f.requester_id) ids.add(String(f.requester_id));
+  });
+  return Array.from(ids);
+}
+
+function buildDuelPlayersColumn(data: DuelStoredGameData) {
+  const ids = [data.hostId, ...(data.guestId ? [data.guestId] : [])];
+  return ids.map((id) => {
+    const meta = data.playersMeta[id];
+    return {
+      id,
+      userId: id,
+      name: meta?.username || 'Spieler',
+      avatar_url: meta?.avatar_url || null,
+      imageUrl: meta?.avatar_url || null,
+      avatar_frame: meta?.avatar_frame || null,
+      title: meta?.title || null,
+      name_bg_color: meta?.name_bg_color || null,
+      name_glow: meta?.name_glow || null,
+      level: meta?.level || 1,
+      points: (data.ruleSchnaepse[id] || 0) + (data.peekSchnaepse[id] || 0),
+    };
+  });
+}
+
+function nextUpdatedAtIso(prevIso?: string | null): string {
+  const nowMs = Date.now();
+  const prevMs = prevIso ? Date.parse(prevIso) : NaN;
+  if (Number.isFinite(prevMs) && nowMs <= prevMs) {
+    return new Date(prevMs + 1).toISOString();
+  }
+  return new Date(nowMs).toISOString();
+}
+
+const DUEL_SAVE_CLAIM_LEASE_MS = 60_000;
+
+interface PersistDuelResultOutcome {
+  savedResultPlayerIds: string[];
+  savedXpPlayerIds: string[];
+  savedAchievementPlayerIds: string[];
+  errors: string[];
+  allComplete: boolean;
+}
+
+async function persistDuelFinishedResults(data: DuelStoredGameData): Promise<PersistDuelResultOutcome> {
+  const savedResultSet = new Set<string>(Array.isArray(data.savedResultPlayerIds) ? data.savedResultPlayerIds : []);
+  const savedXpSet = new Set<string>(Array.isArray(data.savedXpPlayerIds) ? data.savedXpPlayerIds : []);
+  const savedAchSet = new Set<string>(Array.isArray(data.savedAchievementPlayerIds) ? data.savedAchievementPlayerIds : []);
+  const errors: string[] = [];
+
+  if (!supabaseAdmin || !data.guestId) {
+    return {
+      savedResultPlayerIds: Array.from(savedResultSet),
+      savedXpPlayerIds: Array.from(savedXpSet),
+      savedAchievementPlayerIds: Array.from(savedAchSet),
+      errors: !supabaseAdmin ? ['Database not initialized'] : ['guestId fehlt'],
+      allComplete: false,
+    };
   }
 
+  const summary = computeDuelResultsSummary(data);
+  const duelAchievementsByPlayer = evaluateDuelAchievements(data);
+  const gameMode = getDuelGameModeName(data.isShortMode);
+  const finishedMs = data.finishedAt ? Date.parse(data.finishedAt) : NaN;
+  const dateStr = Number.isFinite(finishedMs)
+    ? new Date(finishedMs).toLocaleDateString('de-DE')
+    : new Date().toLocaleDateString('de-DE');
+  const dedupeSinceIso = new Date(
+    (Number.isFinite(finishedMs) ? finishedMs : Date.now()) - 60_000
+  ).toISOString();
+
+  for (const row of summary) {
+    // 1. game_results (nur wenn für diesen Spieler noch nicht bestätigt)
+    if (!savedResultSet.has(row.userId)) {
+      try {
+        const { data: existingRows, error: checkErr } = await supabaseAdmin
+          .from('game_results')
+          .select('id')
+          .eq('user_id', row.userId)
+          .eq('game_mode', gameMode)
+          .eq('avg', row.avg)
+          .eq('schnaepse', row.totalSchnaepse)
+          .eq('total', row.total)
+          .gte('created_at', dedupeSinceIso)
+          .limit(1);
+
+        if (checkErr) {
+          throw new Error(checkErr.message || 'game_results-Prüfung fehlgeschlagen');
+        }
+
+        if (existingRows && existingRows.length > 0) {
+          savedResultSet.add(row.userId);
+        } else {
+          const { error: insErr } = await supabaseAdmin.from('game_results').insert([
+            {
+              user_id: row.userId,
+              player_name: row.username,
+              game_mode: gameMode,
+              date: dateStr,
+              avg: row.avg,
+              schnaepse: row.totalSchnaepse,
+              total: row.total,
+              is_guest: false,
+            },
+          ]);
+          if (insErr) {
+            throw new Error(insErr.message || 'game_results-Insert fehlgeschlagen');
+          }
+          savedResultSet.add(row.userId);
+        }
+      } catch (err: any) {
+        const msg = `game_results(${row.userId}): ${err?.message || String(err)}`;
+        console.error('persistDuelFinishedResults error:', msg);
+        errors.push(msg);
+      }
+    }
+
+    // 2. XP in profiles (nur wenn für diesen Spieler noch nicht bestätigt, mit bedingtem Update)
+    if (!savedXpSet.has(row.userId)) {
+      try {
+        let xpUpdated = false;
+        let lastXpErr = 'XP-Update fehlgeschlagen';
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const { data: prof, error: profErr } = await supabaseAdmin
+            .from('profiles')
+            .select('xp, level')
+            .eq('id', row.userId)
+            .maybeSingle();
+
+          if (profErr || !prof) {
+            throw new Error(profErr?.message || 'Profil nicht gefunden');
+          }
+
+          const prevXp = Number(prof.xp) || 0;
+          const newXp = Math.max(0, prevXp + row.xpEarned);
+          const newLevel = calculateLevelFromXp(newXp).level;
+
+          let updQuery = supabaseAdmin
+            .from('profiles')
+            .update({ xp: newXp, level: newLevel })
+            .eq('id', row.userId);
+          updQuery = prof.xp === null ? updQuery.is('xp', null) : updQuery.eq('xp', prof.xp);
+
+          const { data: updatedProf, error: xpUpdErr } = await updQuery.select('id');
+          if (xpUpdErr) {
+            lastXpErr = xpUpdErr.message || lastXpErr;
+            break;
+          }
+          if (updatedProf && updatedProf.length > 0) {
+            xpUpdated = true;
+            break;
+          }
+        }
+        if (!xpUpdated) {
+          throw new Error(lastXpErr);
+        }
+        savedXpSet.add(row.userId);
+      } catch (xpErr: any) {
+        const msg = `xp(${row.userId}): ${xpErr?.message || String(xpErr)}`;
+        console.error('persistDuelFinishedResults error:', msg);
+        errors.push(msg);
+      }
+    }
+
+    // 3. 1v1-Achievements idempotent speichern (nur nach phase === 'finished')
+    if (!savedAchSet.has(row.userId)) {
+      try {
+        const playerAchs = duelAchievementsByPlayer[row.userId] || [];
+        if (playerAchs.length > 0) {
+          const achIds = playerAchs.map((a) => a.id);
+          const { data: existingAchRows, error: achCheckErr } = await supabaseAdmin
+            .from('achievements')
+            .select('achievement_id')
+            .eq('user_id', row.userId)
+            .eq('game_mode', gameMode)
+            .in('achievement_id', achIds)
+            .gte('created_at', dedupeSinceIso);
+
+          if (achCheckErr) {
+            throw new Error(achCheckErr.message || 'achievements-Prüfung fehlgeschlagen');
+          }
+
+          const existingSet = new Set(
+            (existingAchRows || []).map((r: any) => String(r.achievement_id || ''))
+          );
+          const createdAtIso = Number.isFinite(finishedMs)
+            ? new Date(finishedMs).toISOString()
+            : new Date().toISOString();
+
+          const toInsert = playerAchs
+            .filter((a) => !existingSet.has(a.id))
+            .map((a) => {
+              const insertMeta = buildAchievementInsertFields(a.id, 'duel-finish');
+              if (!insertMeta) return null;
+              return {
+                user_id: row.userId,
+                ...insertMeta,
+                game_mode: gameMode,
+                earned_with: a.earnedWith,
+                earned_together: Boolean(a.earnedTogether),
+                date: dateStr,
+                created_at: createdAtIso,
+                is_guest: false,
+                player_name: row.username,
+              };
+            })
+            .filter((r): r is NonNullable<typeof r> => r !== null);
+
+          if (toInsert.length > 0) {
+            const { error: achInsErr } = await supabaseAdmin
+              .from('achievements')
+              .insert(toInsert);
+            if (achInsErr) {
+              throw new Error(achInsErr.message || 'achievements-Insert fehlgeschlagen');
+            }
+          }
+        }
+        savedAchSet.add(row.userId);
+      } catch (achErr: any) {
+        const msg = `achievements(${row.userId}): ${achErr?.message || String(achErr)}`;
+        console.error('persistDuelFinishedResults error:', msg);
+        errors.push(msg);
+      }
+    }
+  }
+
+  const allComplete = summary.every(
+    (row) =>
+      savedResultSet.has(row.userId) &&
+      savedXpSet.has(row.userId) &&
+      savedAchSet.has(row.userId)
+  );
+
+  return {
+    savedResultPlayerIds: Array.from(savedResultSet),
+    savedXpPlayerIds: Array.from(savedXpSet),
+    savedAchievementPlayerIds: Array.from(savedAchSet),
+    errors,
+    allComplete,
+  };
+}
+
+async function finalizeDuelPersistenceAfterClaim(
+  gameId: string,
+  claimedUpdatedAt: string,
+  gd: DuelStoredGameData
+): Promise<{ updatedAt: string; gd: DuelStoredGameData }> {
+  if (!supabaseAdmin) return { updatedAt: claimedUpdatedAt, gd };
+  let outcome: PersistDuelResultOutcome;
+  try {
+    outcome = await persistDuelFinishedResults(gd);
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    console.error('finalizeDuelPersistenceAfterClaim crash:', msg);
+    outcome = {
+      savedResultPlayerIds: Array.isArray(gd.savedResultPlayerIds) ? gd.savedResultPlayerIds : [],
+      savedXpPlayerIds: Array.isArray(gd.savedXpPlayerIds) ? gd.savedXpPlayerIds : [],
+      savedAchievementPlayerIds: Array.isArray(gd.savedAchievementPlayerIds) ? gd.savedAchievementPlayerIds : [],
+      errors: [msg],
+      allComplete: false,
+    };
+  }
+
+  const nextGd: DuelStoredGameData = {
+    ...gd,
+    savedResultPlayerIds: outcome.savedResultPlayerIds,
+    savedXpPlayerIds: outcome.savedXpPlayerIds,
+    savedAchievementPlayerIds: outcome.savedAchievementPlayerIds,
+    savedToResults: outcome.allComplete,
+    saveClaimedAt: null,
+    lastSaveError: outcome.errors.length > 0 ? outcome.errors.join(' | ').slice(0, 500) : null,
+  };
+
+  if (!outcome.allComplete) {
+    console.error(`1v1-Ergebnisspeicherung unvollständig für Spiel ${gameId}:`, nextGd.lastSaveError);
+  }
+
+  const doneIso = nextUpdatedAtIso(claimedUpdatedAt);
+  const { error: finalizeErr } = await supabaseAdmin
+    .from('active_games')
+    .update({
+      game_data: nextGd,
+      updated_at: doneIso,
+    })
+    .eq('id', gameId)
+    .eq('status', 'finished')
+    .eq('updated_at', claimedUpdatedAt);
+
+  if (finalizeErr) {
+    console.error(`1v1-Speicherstatus konnte nicht zurückgeschrieben werden (${gameId}):`, finalizeErr.message);
+    return { updatedAt: claimedUpdatedAt, gd: nextGd };
+  }
+
+  return { updatedAt: doneIso, gd: nextGd };
+}
+
+async function retryPersistDuelResultsIfNeeded(row: {
+  id: string;
+  status: string;
+  updated_at: string;
+  game_data: DuelStoredGameData;
+}): Promise<{ updatedAt: string; gd: DuelStoredGameData }> {
+  const gd = row.game_data;
+  if (!supabaseAdmin || row.status !== 'finished' || gd.phase !== 'finished' || gd.savedToResults === true) {
+    return { updatedAt: row.updated_at, gd };
+  }
+
+  const claimedMs = gd.saveClaimedAt ? Date.parse(gd.saveClaimedAt) : NaN;
+  if (Number.isFinite(claimedMs) && Date.now() - claimedMs < DUEL_SAVE_CLAIM_LEASE_MS) {
+    return { updatedAt: row.updated_at, gd };
+  }
+
+  const claimIso = nextUpdatedAtIso(row.updated_at);
+  const claimedGd: DuelStoredGameData = {
+    ...structuredClone(gd),
+    finishedAt: gd.finishedAt || row.updated_at || claimIso,
+    savedResultPlayerIds: Array.isArray(gd.savedResultPlayerIds) ? gd.savedResultPlayerIds : [],
+    savedXpPlayerIds: Array.isArray(gd.savedXpPlayerIds) ? gd.savedXpPlayerIds : [],
+    savedAchievementPlayerIds: Array.isArray(gd.savedAchievementPlayerIds) ? gd.savedAchievementPlayerIds : [],
+    saveClaimedAt: claimIso,
+  };
+
+  const { data: claimedRows, error: claimErr } = await supabaseAdmin
+    .from('active_games')
+    .update({
+      game_data: claimedGd,
+      updated_at: claimIso,
+    })
+    .eq('id', row.id)
+    .eq('status', 'finished')
+    .eq('updated_at', row.updated_at)
+    .select('id');
+
+  if (claimErr || !claimedRows || claimedRows.length === 0) {
+    return { updatedAt: row.updated_at, gd };
+  }
+
+  return finalizeDuelPersistenceAfterClaim(row.id, claimIso, claimedGd);
+}
+
+async function handleDuelLobbies(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (!supabaseAdmin) return res.status(503).json({ success: false, error: 'Database not initialized' });
+  try {
+    const userId = await getAuthenticatedUserId(req);
+    if (!userId) return res.status(401).json({ success: false, error: 'Bitte melde dich an, um 1 gegen 1 zu spielen.' });
+
+    const friendIds = await getAcceptedFriendIdsForUser(userId);
+    const friendSet = new Set(friendIds);
+    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+
+    const { data: rows, error } = await supabaseAdmin
+      .from('active_games')
+      .select('id, host_user_id, game_mode, status, game_data, created_at, updated_at')
+      .eq('status', 'in_progress')
+      .ilike('game_mode', '1v1%')
+      .gte('updated_at', thirtyMinutesAgo)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error) return res.status(500).json({ success: false, error: error.message });
+
+    const myActiveGames: any[] = [];
+    const openFriendLobbies: any[] = [];
+
+    for (const row of rows || []) {
+      const gd = row.game_data as DuelStoredGameData | null;
+      if (!gd || !gd.isDuel || gd.phase === 'finished' || gd.phase === 'aborted') continue;
+
+      if (gd.hostId === userId || gd.guestId === userId) {
+        myActiveGames.push(buildMaskedDuelView(row.id, row.status, row.updated_at, gd, userId));
+        continue;
+      }
+
+      if (gd.phase === 'waiting' && !gd.guestId && friendSet.has(gd.hostId)) {
+        const hostProfile = gd.playersMeta[gd.hostId] || { id: gd.hostId, username: 'Freund', level: 1 };
+        openFriendLobbies.push({
+          gameId: row.id,
+          hostUserId: gd.hostId,
+          hostProfile,
+          gameMode: getDuelGameModeName(Boolean(gd.isShortMode)),
+          isShortMode: Boolean(gd.isShortMode),
+          createdAt: row.created_at,
+          isFriend: true,
+        });
+      }
+    }
+
+    return res.status(200).json({ success: true, myActiveGames, openFriendLobbies });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
+async function handleDuelState(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (!supabaseAdmin) return res.status(503).json({ success: false, error: 'Database not initialized' });
+  try {
+    const userId = await getAuthenticatedUserId(req);
+    if (!userId) return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+
+    const gameId = String(req.query?.gameId || '').trim();
+    if (!gameId) return res.status(400).json({ success: false, error: 'gameId fehlt.' });
+
+    const { data: row, error } = await supabaseAdmin
+      .from('active_games')
+      .select('id, status, updated_at, game_data')
+      .eq('id', gameId)
+      .maybeSingle();
+
+    if (error || !row) return res.status(404).json({ success: false, error: 'Duell nicht gefunden.' });
+    const gd = row.game_data as DuelStoredGameData | null;
+    if (!gd || !gd.isDuel) return res.status(404).json({ success: false, error: 'Kein gültiges 1v1-Spiel.' });
+    if (gd.hostId !== userId && gd.guestId !== userId) {
+      return res.status(403).json({ success: false, error: 'Kein Zugriff auf dieses Duell.' });
+    }
+
+    const repaired = await retryPersistDuelResultsIfNeeded({
+      id: row.id,
+      status: row.status,
+      updated_at: row.updated_at,
+      game_data: gd,
+    });
+
+    return res.status(200).json({
+      success: true,
+      game: buildMaskedDuelView(row.id, row.status, repaired.updatedAt, repaired.gd, userId),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
+async function handleDuelCreate(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (!supabaseAdmin) return res.status(503).json({ success: false, error: 'Database not initialized' });
+  try {
+    const userId = await getAuthenticatedUserId(req);
+    if (!userId) return res.status(401).json({ success: false, error: 'Nur eingeloggte Spieler können ein 1v1 starten.' });
+
+    const body = parseBody(req);
+    const isShortMode = Boolean(body?.isShortMode);
+    const hostProfile = await loadDuelPlayerProfile(userId);
+
+    const { data: activeRows } = await supabaseAdmin
+      .from('active_games')
+      .select('game_data')
+      .eq('status', 'in_progress')
+      .ilike('game_mode', '1v1%');
+    const usedCodes = new Set<string>();
+    (activeRows || []).forEach((r: any) => {
+      if (r?.game_data?.inviteCode) usedCodes.add(String(r.game_data.inviteCode));
+    });
+    const inviteCode = generateDuelInviteCode(usedCodes);
+    const nowIso = new Date().toISOString();
+
+    const gameData: DuelStoredGameData = {
+      isDuel: true,
+      inviteCode,
+      isShortMode,
+      phase: 'waiting',
+      hostId: userId,
+      guestId: null,
+      playersMeta: { [userId]: hostProfile },
+      startWeights: {},
+      firstAnnouncerId: null,
+      announcerOrder: [userId],
+      currentAnnouncerId: null,
+      rounds: [],
+      pendingFinalTargets: {},
+      pendingRoundResults: {},
+      ruleSchnaepse: { [userId]: 0 },
+      peekSchnaepse: { [userId]: 0 },
+      finalTriggered: false,
+      triggeringPlayerNames: [],
+      autoTargetPending: false,
+      savedToResults: false,
+      lastEvent: {
+        id: crypto.randomUUID(),
+        type: 'created',
+        message: `${hostProfile.username} hat die 1v1-Lobby eröffnet.`,
+        at: nowIso,
+      },
+    };
+
+    const { data: created, error } = await supabaseAdmin
+      .from('active_games')
+      .insert({
+        host_user_id: userId,
+        game_mode: getDuelGameModeName(isShortMode),
+        status: 'in_progress',
+        current_round: 1,
+        players: buildDuelPlayersColumn(gameData),
+        game_data: gameData,
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select('id, status, updated_at, game_data')
+      .single();
+
+    if (error || !created) {
+      return res.status(500).json({ success: false, error: error?.message || 'Lobby konnte nicht erstellt werden.' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      game: buildMaskedDuelView(created.id, created.status, created.updated_at, gameData, userId),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
+async function handleDuelJoin(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (!supabaseAdmin) return res.status(503).json({ success: false, error: 'Database not initialized' });
+  try {
+    const userId = await getAuthenticatedUserId(req);
+    if (!userId) return res.status(401).json({ success: false, error: 'Bitte melde dich an, um beizutreten.' });
+
+    const body = parseBody(req);
+    const rawGameId = typeof body?.gameId === 'string' ? body.gameId.trim() : '';
+    const rawCode = typeof body?.inviteCode === 'string' ? body.inviteCode.replace(/\D/g, '').slice(0, 4) : '';
+
+    if (!rawGameId && rawCode.length !== 4) {
+      return res.status(400).json({ success: false, error: 'Bitte gib einen gültigen 4-stelligen Code ein.' });
+    }
+
+    let row: any = null;
+    if (rawGameId) {
+      const { data } = await supabaseAdmin
+        .from('active_games')
+        .select('id, status, updated_at, game_data')
+        .eq('id', rawGameId)
+        .maybeSingle();
+      row = data;
+    } else {
+      const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const { data: candidates } = await supabaseAdmin
+        .from('active_games')
+        .select('id, status, updated_at, game_data')
+        .eq('status', 'in_progress')
+        .ilike('game_mode', '1v1%')
+        .gte('updated_at', thirtyMinutesAgo)
+        .order('created_at', { ascending: false });
+      row = (candidates || []).find(
+        (c: any) => c?.game_data?.isDuel && String(c.game_data.inviteCode) === rawCode && c.game_data.phase === 'waiting'
+      );
+    }
+
+    if (!row || !row.game_data?.isDuel) {
+      return res.status(404).json({ success: false, error: 'Keine offene 1v1-Lobby gefunden.' });
+    }
+
+    const gd = structuredClone(row.game_data) as DuelStoredGameData;
+
+    // Bereits Teilnehmer? Direkt fortsetzen
+    if (gd.hostId === userId || gd.guestId === userId) {
+      return res.status(200).json({
+        success: true,
+        game: buildMaskedDuelView(row.id, row.status, row.updated_at, gd, userId),
+      });
+    }
+
+    if (gd.phase !== 'waiting' || gd.guestId) {
+      return res.status(409).json({ success: false, error: 'Dieses 1v1-Spiel ist bereits voll oder gestartet.' });
+    }
+
+    // Beitritt per gameId (ohne Code) nur für akzeptierte Freunde
+    if (!rawCode) {
+      const friendIds = await getAcceptedFriendIdsForUser(userId);
+      if (!friendIds.includes(gd.hostId)) {
+        return res.status(403).json({ success: false, error: 'Beitritt ohne Einladungscode ist nur für Freunde möglich.' });
+      }
+    }
+
+    const guestProfile = await loadDuelPlayerProfile(userId);
+    const firstIdx = crypto.randomInt(0, 2);
+    const announcerOrder = [gd.hostId, userId];
+    const firstAnnouncerId = announcerOrder[firstIdx];
+    const nowIso = new Date().toISOString();
+
+    gd.guestId = userId;
+    gd.playersMeta[userId] = guestProfile;
+    gd.ruleSchnaepse[userId] = 0;
+    gd.peekSchnaepse[userId] = 0;
+    gd.announcerOrder = announcerOrder;
+    gd.firstAnnouncerId = firstAnnouncerId;
+    gd.currentAnnouncerId = firstAnnouncerId;
+    gd.phase = 'start_weights';
+    gd.lastEvent = {
+      id: crypto.randomUUID(),
+      type: 'joined',
+      message: `${guestProfile.username} ist beigetreten! Tragt nun jeweils das Startgewicht des Gegners ein.`,
+      at: nowIso,
+    };
+
+    const { error: updErr } = await supabaseAdmin
+      .from('active_games')
+      .update({
+        players: buildDuelPlayersColumn(gd),
+        game_data: gd,
+        updated_at: nowIso,
+      })
+      .eq('id', row.id);
+
+    if (updErr) return res.status(500).json({ success: false, error: updErr.message });
+
+    return res.status(200).json({
+      success: true,
+      game: buildMaskedDuelView(row.id, 'in_progress', nowIso, gd, userId),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
+async function handleDuelAction(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (!supabaseAdmin) return res.status(503).json({ success: false, error: 'Database not initialized' });
+  try {
+    const userId = await getAuthenticatedUserId(req);
+    if (!userId) return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+
+    const body = parseBody(req);
+    const gameId = String(body?.gameId || '').trim();
+    const action = String(body?.action || '').trim();
+    if (!gameId || !action) return res.status(400).json({ success: false, error: 'gameId und action erforderlich.' });
+
+    const MAX_ATTEMPTS = 3;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const { data: row, error } = await supabaseAdmin
+        .from('active_games')
+        .select('id, status, updated_at, game_data')
+        .eq('id', gameId)
+        .maybeSingle();
+
+      if (error || !row || !row.game_data?.isDuel) {
+        return res.status(404).json({ success: false, error: 'Duell nicht gefunden.' });
+      }
+
+      const gd = structuredClone(row.game_data) as DuelStoredGameData;
+      if (gd.hostId !== userId && gd.guestId !== userId) {
+        return res.status(403).json({ success: false, error: 'Kein Zugriff auf dieses Duell.' });
+      }
+
+      if (gd.phase === 'finished' || gd.phase === 'aborted' || row.status === 'finished') {
+        const repaired = await retryPersistDuelResultsIfNeeded({
+          id: row.id,
+          status: row.status,
+          updated_at: row.updated_at,
+          game_data: gd,
+        });
+        return res.status(409).json({
+          success: false,
+          alreadyFinished: true,
+          error: 'Dieses 1v1-Duell ist bereits beendet.',
+          game: buildMaskedDuelView(row.id, 'finished', repaired.updatedAt, repaired.gd, userId),
+        });
+      }
+
+      const opponentId = userId === gd.hostId ? gd.guestId : gd.hostId;
+      const myName = gd.playersMeta[userId]?.username || 'Spieler';
+      const oppName = opponentId ? gd.playersMeta[opponentId]?.username || 'Gegner' : 'Gegner';
+      const nowIso = nextUpdatedAtIso(row.updated_at);
+      let newStatus: 'in_progress' | 'finished' = row.status === 'finished' ? 'finished' : 'in_progress';
+
+      const isSharedScaleOperator = Boolean(
+        gd.sharedScale?.enabled &&
+        gd.sharedScale.opponentAccepted &&
+        gd.sharedScale.operatorId === userId
+      );
+
+      if (action === 'abort') {
+        gd.phase = 'aborted';
+        gd.abortedByUserId = userId;
+        gd.lastEvent = {
+          id: crypto.randomUUID(),
+          type: 'aborted',
+          message: `${myName} hat das 1v1-Duell beendet.`,
+          at: nowIso,
+        };
+        newStatus = 'finished';
+      } else if (action === 'set_shared_scale_mode') {
+        const enabled = Boolean(body?.enabled);
+        if (!enabled) {
+          gd.sharedScale = {
+            enabled: false,
+            operatorId: null,
+            opponentAccepted: false,
+            requestedAt: null,
+            acceptedAt: null,
+          };
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'shared_scale_off',
+            message: `${myName} hat den Modus „Eine Waage“ beendet. Beide wiegen wieder getrennt.`,
+            at: nowIso,
+          };
+        } else {
+          if (!opponentId) {
+            return res.status(400).json({ success: false, error: 'Warte zuerst auf den zweiten Spieler.' });
+          }
+          gd.sharedScale = {
+            enabled: true,
+            operatorId: userId,
+            opponentAccepted: false,
+            requestedAt: nowIso,
+            acceptedAt: null,
+          };
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'shared_scale_request',
+            message: `${myName} möchte den Modus „Eine Waage“ nutzen (bitte bestätigen).`,
+            at: nowIso,
+          };
+        }
+      } else if (action === 'respond_shared_scale_mode') {
+        if (!gd.sharedScale?.enabled || !gd.sharedScale.operatorId) {
+          return res.status(400).json({ success: false, error: 'Es liegt keine Anfrage für „Eine Waage“ vor.' });
+        }
+        if (gd.sharedScale.operatorId === userId) {
+          return res.status(403).json({ success: false, error: 'Nur dein Gegner kann dem Modus „Eine Waage“ zustimmen.' });
+        }
+        const accept = Boolean(body?.accept);
+        if (accept) {
+          gd.sharedScale = {
+            ...gd.sharedScale,
+            opponentAccepted: true,
+            acceptedAt: nowIso,
+          };
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'shared_scale_accepted',
+            message: `${myName} hat „Eine Waage“ bestätigt. ${oppName} bedient die Waage (Display bitte abdecken!).`,
+            at: nowIso,
+          };
+        } else {
+          gd.sharedScale = {
+            enabled: false,
+            operatorId: null,
+            opponentAccepted: false,
+            requestedAt: null,
+            acceptedAt: null,
+          };
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'shared_scale_declined',
+            message: `${myName} hat „Eine Waage“ abgelehnt. Beide tragen wie gewohnt für den Gegner ein.`,
+            at: nowIso,
+          };
+        }
+      } else if (action === 'submit_start_weight') {
+        if (gd.phase !== 'start_weights' || !opponentId) {
+          return res.status(400).json({ success: false, error: 'Startgewichte können aktuell nicht eingetragen werden.' });
+        }
+        const requestedTarget = typeof body?.targetPlayerId === 'string' ? body.targetPlayerId.trim() : '';
+        const effectiveTargetId = requestedTarget || opponentId;
+        if (effectiveTargetId !== gd.hostId && effectiveTargetId !== gd.guestId) {
+          return res.status(400).json({ success: false, error: 'Ungültiger Zielspieler.' });
+        }
+        if (effectiveTargetId !== opponentId && !isSharedScaleOperator) {
+          return res.status(403).json({
+            success: false,
+            error: 'Eigenes Gewicht darf nur der bestätigte Bediener im Modus „Eine Waage“ eintragen.',
+          });
+        }
+        const weight = Math.round(Number(body?.weight));
+        const minStart = getDuelMinStartWeight(gd.isShortMode);
+        if (!Number.isFinite(weight) || weight < minStart || weight > 2000) {
+          return res.status(400).json({
+            success: false,
+            error: `Das Startgewicht muss zwischen ${minStart} g und 2000 g liegen.`,
+          });
+        }
+        const wasAlreadySet = typeof gd.startWeights[effectiveTargetId] === 'number';
+        if (wasAlreadySet && gd.startWeights[effectiveTargetId] !== weight && !isSharedScaleOperator) {
+          return res.status(409).json({
+            success: false,
+            error: 'Startgewicht wurde bereits eingetragen. Korrektur ist nur im bestätigten Modus „Eine Waage“ erlaubt.',
+          });
+        }
+        if (attempt > 0 && gd.startWeights[effectiveTargetId] === weight) {
+          return res.status(200).json({
+            success: true,
+            game: buildMaskedDuelView(row.id, 'in_progress', row.updated_at, gd, userId),
+          });
+        }
+        gd.startWeights[effectiveTargetId] = weight;
+        const targetName = gd.playersMeta[effectiveTargetId]?.username || 'Spieler';
+        const bothReady =
+          typeof gd.startWeights[gd.hostId] === 'number' && typeof gd.startWeights[gd.guestId!] === 'number';
+        if (bothReady) {
+          gd.phase = 'round_target';
+          const firstName = gd.currentAnnouncerId ? gd.playersMeta[gd.currentAnnouncerId]?.username || 'Spieler' : 'Spieler';
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'start_complete',
+            message: `Beide Startgewichte sind gesetzt! ${firstName} wurde zufällig ausgelost und gibt das erste Zielgewicht ein.`,
+            at: nowIso,
+          };
+        } else {
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'start_weight',
+            message: wasAlreadySet
+              ? `${myName} hat das Startgewicht von ${targetName} korrigiert.`
+              : `${myName} hat das Startgewicht von ${targetName} eingetragen.`,
+            at: nowIso,
+          };
+        }
+      } else if (action === 'submit_target_weight') {
+        if (gd.phase !== 'round_target' || !opponentId) {
+          return res.status(400).json({ success: false, error: 'Aktuell wird kein Zielgewicht erwartet.' });
+        }
+        if (gd.currentAnnouncerId !== userId) {
+          return res.status(403).json({ success: false, error: 'Gerade ist dein Gegner mit dem Zielgewicht dran.' });
+        }
+        const targetWeight = Math.round(Number(body?.targetWeight));
+        const check = validateDuelTargetWeight(targetWeight, gd);
+        if (!check.ok) {
+          return res.status(400).json({ success: false, error: check.error });
+        }
+        const nextRound: DuelRoundStored = {
+          roundNumber: gd.rounds.length + 1,
+          targetWeight,
+          results: {},
+          isFinal: false,
+          announcingPlayerId: userId,
+          revealedSelfByPlayer: {},
+        };
+        gd.rounds.push(nextRound);
+        gd.pendingRoundResults = {};
+        gd.phase = 'round_results';
+        gd.lastEvent = {
+          id: crypto.randomUUID(),
+          type: 'target_set',
+          message: `${myName} hat das Zielgewicht ${targetWeight} g angesagt.`,
+          at: nowIso,
+        };
+      } else if (action === 'submit_final_target') {
+        if (gd.phase !== 'final_targets' || !opponentId) {
+          return res.status(400).json({ success: false, error: 'Aktuell wird kein Leergewicht erwartet.' });
+        }
+        const targetWeight = Math.round(Number(body?.targetWeight));
+        if (!Number.isFinite(targetWeight) || targetWeight < 0 || targetWeight > 1000) {
+          return res.status(400).json({ success: false, error: 'Bitte gib ein gültiges geschätztes Leergewicht ein.' });
+        }
+        gd.pendingFinalTargets[userId] = targetWeight;
+        const bothReady =
+          typeof gd.pendingFinalTargets[gd.hostId] === 'number' &&
+          typeof gd.pendingFinalTargets[gd.guestId!] === 'number';
+        if (bothReady) {
+          const finalRound: DuelRoundStored = {
+            roundNumber: gd.rounds.length + 1,
+            targetWeight: 0,
+            individualTargets: {
+              [gd.hostId]: gd.pendingFinalTargets[gd.hostId],
+              [gd.guestId!]: gd.pendingFinalTargets[gd.guestId!],
+            },
+            results: {},
+            isFinal: true,
+            announcingPlayerId: gd.currentAnnouncerId || gd.hostId,
+            revealedSelfByPlayer: {},
+          };
+          gd.rounds.push(finalRound);
+          gd.pendingFinalTargets = {};
+          gd.pendingRoundResults = {};
+          gd.phase = 'final_results';
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'final_results_start',
+            message: 'Beide Leergewichte sind geschätzt! Tragt nun jeweils das erreichte Gewicht des Gegners ein.',
+            at: nowIso,
+          };
+        } else {
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'final_target',
+            message: `${myName} hat das eigene Leergewicht geschätzt.`,
+            at: nowIso,
+          };
+        }
+      } else if (action === 'submit_round_weight') {
+        if ((gd.phase !== 'round_results' && gd.phase !== 'final_results') || !opponentId) {
+          return res.status(400).json({ success: false, error: 'Aktuell können keine Rundengewichte eingetragen werden.' });
+        }
+        const requestedTarget = typeof body?.targetPlayerId === 'string' ? body.targetPlayerId.trim() : '';
+        const effectiveTargetId = requestedTarget || opponentId;
+        if (effectiveTargetId !== gd.hostId && effectiveTargetId !== gd.guestId) {
+          return res.status(400).json({ success: false, error: 'Ungültiger Zielspieler.' });
+        }
+        if (effectiveTargetId !== opponentId && !isSharedScaleOperator) {
+          return res.status(403).json({
+            success: false,
+            error: 'Eigenes Gewicht darf nur der bestätigte Bediener im Modus „Eine Waage“ eintragen.',
+          });
+        }
+        const weight = Math.round(Number(body?.weight));
+        const minW = gd.phase === 'final_results' ? 0 : 10;
+        if (!Number.isFinite(weight) || weight < minW || weight > 2000) {
+          return res.status(400).json({
+            success: false,
+            error: gd.phase === 'final_results'
+              ? 'Bitte gib ein gültiges Gewicht (0–2000 g) ein.'
+              : 'Das Gewicht muss zwischen 10 g und 2000 g liegen.',
+          });
+        }
+        const activeRoundObj = gd.rounds[gd.rounds.length - 1];
+        const targetAlreadyRevealed = Boolean(activeRoundObj?.revealedSelfByPlayer?.[effectiveTargetId]);
+        const wasAlreadySubmitted = typeof gd.pendingRoundResults[effectiveTargetId] === 'number';
+        // Bei Retry nach Konflikt: Falls genau dieser Wert für den Zielspieler schon gespeichert ist, direkt aktuellen Stand zurückgeben
+        if (attempt > 0 && gd.pendingRoundResults[effectiveTargetId] === weight) {
+          return res.status(200).json({
+            success: true,
+            game: buildMaskedDuelView(row.id, row.status === 'finished' ? 'finished' : 'in_progress', row.updated_at, gd, userId),
+          });
+        }
+        if (wasAlreadySubmitted && targetAlreadyRevealed) {
+          return res.status(409).json({
+            success: false,
+            error: 'Dieses Gewicht wurde bereits aufgedeckt und kann nicht mehr überschrieben werden.',
+            game: buildMaskedDuelView(row.id, 'in_progress', row.updated_at, gd, userId),
+          });
+        }
+        if (wasAlreadySubmitted && gd.pendingRoundResults[effectiveTargetId] !== weight && !isSharedScaleOperator) {
+          return res.status(409).json({
+            success: false,
+            error: 'Gewicht wurde bereits eingetragen. Korrektur ist nur im bestätigten Modus „Eine Waage“ vor dem Aufdecken erlaubt.',
+          });
+        }
+        const targetName = gd.playersMeta[effectiveTargetId]?.username || 'Spieler';
+        gd.pendingRoundResults[effectiveTargetId] = weight;
+        const bothReady =
+          typeof gd.pendingRoundResults[gd.hostId] === 'number' &&
+          typeof gd.pendingRoundResults[gd.guestId!] === 'number';
+
+        if (bothReady) {
+          const currentRound = gd.rounds[gd.rounds.length - 1];
+          currentRound.results = {
+            [gd.hostId]: gd.pendingRoundResults[gd.hostId],
+            [gd.guestId!]: gd.pendingRoundResults[gd.guestId!],
+          };
+          gd.pendingRoundResults = {};
+
+          const outcome = evaluateDuelRound(gd, currentRound);
+          currentRound.summary = {
+            furthestPlayers: outcome.summary.furthestPlayers,
+            specialHits: outcome.summary.specialHits,
+            duplicates: outcome.summary.duplicates,
+            exactHits: outcome.summary.exactHits,
+            isFinal: outcome.summary.isFinal,
+          };
+          currentRound.rulePointsByPlayer = outcome.rulePointsByPlayer;
+          Object.entries(outcome.rulePointsByPlayer).forEach(([pid, pts]) => {
+            gd.ruleSchnaepse[pid] = (gd.ruleSchnaepse[pid] || 0) + pts;
+          });
+
+          if (currentRound.isFinal) {
+            gd.phase = 'finished';
+            newStatus = 'finished';
+            gd.savedToResults = false;
+            gd.savedResultPlayerIds = [];
+            gd.savedXpPlayerIds = [];
+            gd.savedAchievementPlayerIds = [];
+            gd.finishedAt = nowIso;
+            gd.saveClaimedAt = nowIso;
+            gd.lastSaveError = null;
+            gd.lastEvent = {
+              id: crypto.randomUUID(),
+              type: 'finished',
+              message: 'Das 1v1-Duell ist beendet! Alle Gewichte wurden aufgedeckt.',
+              at: nowIso,
+            };
+
+            const { data: claimedRows, error: claimErr } = await supabaseAdmin
+              .from('active_games')
+              .update({
+                status: 'finished',
+                current_round: Math.max(1, gd.rounds.length || 1),
+                players: buildDuelPlayersColumn(gd),
+                game_data: gd,
+                updated_at: nowIso,
+              })
+              .eq('id', row.id)
+              .eq('status', 'in_progress')
+              .eq('updated_at', row.updated_at)
+              .select('id');
+
+            if (claimErr) {
+              return res.status(500).json({ success: false, error: claimErr.message });
+            }
+            if (!claimedRows || claimedRows.length === 0) {
+              // Konflikt: Zustand im nächsten Versuch neu lesen (bis zu 3 Versuche)
+              continue;
+            }
+
+            const finalized = await finalizeDuelPersistenceAfterClaim(row.id, nowIso, gd);
+            return res.status(200).json({
+              success: true,
+              game: buildMaskedDuelView(row.id, 'finished', finalized.updatedAt, finalized.gd, userId),
+            });
+          } else if (outcome.finalTriggered) {
+            gd.finalTriggered = true;
+            gd.triggeringPlayerNames = outcome.triggeringPlayerNames;
+            gd.phase = 'final_targets';
+            gd.lastEvent = {
+              id: crypto.randomUUID(),
+              type: 'final_triggered',
+              message: 'Letzte Runde ausgelöst! Schätzt jetzt beide euer Leergewicht.',
+              at: nowIso,
+            };
+          } else {
+            // Abwechselnder Ansager
+            const nextAnnouncer =
+              currentRound.announcingPlayerId === gd.hostId ? gd.guestId! : gd.hostId;
+            gd.currentAnnouncerId = nextAnnouncer;
+
+            const prevWeights = getPreviousWeightsForTargetRange(gd);
+            const autoTarget = computeAutoDuelTarget(prevWeights);
+            if (autoTarget) {
+              const autoRound: DuelRoundStored = {
+                roundNumber: gd.rounds.length + 1,
+                targetWeight: autoTarget.target,
+                results: {},
+                isFinal: false,
+                announcingPlayerId: nextAnnouncer,
+                revealedSelfByPlayer: {},
+                autoTargetReason: autoTarget.reason,
+              };
+              gd.rounds.push(autoRound);
+              gd.phase = 'round_results';
+              gd.lastEvent = {
+                id: crypto.randomUUID(),
+                type: 'auto_target',
+                message: `Runde ${currentRound.roundNumber} ausgewertet! Automatisches Zielgewicht: ${autoTarget.target} g.`,
+                at: nowIso,
+              };
+            } else {
+              gd.phase = 'round_target';
+              const nextName = gd.playersMeta[nextAnnouncer]?.username || 'Gegner';
+              gd.lastEvent = {
+                id: crypto.randomUUID(),
+                type: 'round_complete',
+                message: `Runde ${currentRound.roundNumber} ausgewertet! ${nextName} sagt das nächste Zielgewicht an.`,
+                at: nowIso,
+              };
+            }
+          }
+        } else {
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'round_weight',
+            message: wasAlreadySubmitted
+              ? `${myName} hat das Gewicht von ${targetName} korrigiert.`
+              : `${myName} hat das Gewicht von ${targetName} eingetragen.`,
+            at: nowIso,
+          };
+        }
+      } else if (action === 'reveal_my_weight') {
+        const target = getRevealTargetRound(gd, userId);
+        if (!target) {
+          return res.status(400).json({ success: false, error: 'Es liegt noch kein eigenes Gewicht zum Aufdecken vor.' });
+        }
+        const roundObj = gd.rounds[target.roundIndex];
+        if (!roundObj.revealedSelfByPlayer) roundObj.revealedSelfByPlayer = {};
+        if (!roundObj.revealedSelfByPlayer[userId]) {
+          roundObj.revealedSelfByPlayer[userId] = true;
+          gd.peekSchnaepse[userId] = (gd.peekSchnaepse[userId] || 0) + 1;
+          gd.lastEvent = {
+            id: crypto.randomUUID(),
+            type: 'peek',
+            message: `${myName} hat das eigene Gewicht in Runde ${roundObj.roundNumber} aufgedeckt (+1 Schnaps).`,
+            at: nowIso,
+          };
+        }
+      } else {
+        return res.status(400).json({ success: false, error: `Unbekannte Aktion: ${action}` });
+      }
+
+      const { data: updatedRows, error: updErr } = await supabaseAdmin
+        .from('active_games')
+        .update({
+          status: newStatus,
+          current_round: Math.max(1, gd.rounds.length || 1),
+          players: buildDuelPlayersColumn(gd),
+          game_data: gd,
+          updated_at: nowIso,
+        })
+        .eq('id', row.id)
+        .eq('status', 'in_progress')
+        .eq('updated_at', row.updated_at)
+        .select('id');
+
+      if (updErr) return res.status(500).json({ success: false, error: updErr.message });
+      if (!updatedRows || updatedRows.length === 0) {
+        // Gleichzeitiges Update erkannt -> frisch neu lesen und erneut prüfen/anwenden
+        continue;
+      }
+
+      return res.status(200).json({
+        success: true,
+        game: buildMaskedDuelView(row.id, newStatus, nowIso, gd, userId),
+      });
+    }
+
+    return res.status(409).json({
+      success: false,
+      error: 'Gleichzeitige Änderung erkannt. Bitte kurz aktualisieren und erneut versuchen.',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+}
+
+// ─── ADMIN: UNBEKANNTE ACHIEVEMENT-IDS (REIN LESEND) ───
+async function handleAdminUnknownAchievementIds(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+  if (req.method !== 'GET') {
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
   if (!supabaseAdmin) {
     return res.status(500).json({ success: false, error: 'Supabase Admin nicht initialisiert' });
   }
 
   try {
-    let body = req.body;
-    if (typeof body === 'string') {
-      try { body = JSON.parse(body); } catch {}
+    const caller = await resolveCallerContext(req);
+    if (!caller.userId) {
+      return res.status(401).json({ success: false, error: 'Nicht angemeldet.' });
+    }
+    if (!caller.isAdmin) {
+      return res.status(403).json({ success: false, error: 'Nur Administratoren dürfen diese Prüfung aufrufen.' });
     }
 
-    const { achievements: customAchs } = body || {};
-    const codeAchs: any[] = Array.isArray(customAchs) && customAchs.length > 0 ? customAchs : [];
-
-    // 1. Alle bestehenden Achievements aus der SQL-Tabelle 'achievements' laden
-    const { data: dbAchs, error: selectErr } = await supabaseAdmin
+    const { data: rows, error: selectErr } = await supabaseAdmin
       .from('achievements')
-      .select('id, achievement_id, title, description, rarity, icon')
+      .select('achievement_id')
       .range(0, 49999);
 
     if (selectErr) {
-      console.error('handleSyncAchievements select error:', selectErr);
+      console.error('handleAdminUnknownAchievementIds select error:', selectErr);
       return res.status(500).json({ success: false, error: selectErr.message });
     }
 
-    const safeDbAchs = dbAchs || [];
-    const updatedItems: Array<{ id: string; title: string; changes: string[] }> = [];
-    let totalRowsUpdated = 0;
+    const safeRows = Array.isArray(rows) ? rows : [];
+    const counts = new Map<string, number>();
 
-    // 2. Für jede Code-Definition prüfen, ob SQL-Einträge abweichen
-    for (const codeAch of codeAchs) {
-      if (!codeAch.id) continue;
-
-      const matchingRows = safeDbAchs.filter(
-        (r: any) => r.achievement_id === codeAch.id || (r.id === codeAch.id && !r.achievement_id) || (r.title && codeAch.title && r.title.toLowerCase() === codeAch.title.toLowerCase())
-      );
-
-      const rowsNeedingUpdate = matchingRows.filter((r: any) => {
-        const titleDiff = codeAch.title && r.title !== codeAch.title;
-        const descDiff = codeAch.description && r.description !== codeAch.description;
-        const rarityDiff = codeAch.rarity && r.rarity !== codeAch.rarity;
-        return titleDiff || descDiff || rarityDiff;
-      });
-
-      if (rowsNeedingUpdate.length > 0) {
-        const changes: string[] = [];
-        const sample = rowsNeedingUpdate[0];
-        if (codeAch.title && sample.title !== codeAch.title) changes.push(`Name: "${sample.title}" -> "${codeAch.title}"`);
-        if (codeAch.rarity && sample.rarity !== codeAch.rarity) changes.push(`Seltenheit: "${sample.rarity}" -> "${codeAch.rarity}"`);
-        if (codeAch.description && sample.description !== codeAch.description) changes.push('Beschreibung aktualisiert');
-
-        const updatePayload: Record<string, any> = {};
-        if (codeAch.title) updatePayload.title = codeAch.title;
-        if (codeAch.description) updatePayload.description = codeAch.description;
-        if (codeAch.rarity) updatePayload.rarity = codeAch.rarity;
-        if (codeAch.icon) updatePayload.icon = codeAch.icon;
-
-        const { error: updateErr } = await supabaseAdmin
-          .from('achievements')
-          .update(updatePayload)
-          .eq('achievement_id', codeAch.id);
-
-        if (codeAch.title) {
-          await supabaseAdmin
-            .from('achievements')
-            .update(updatePayload)
-            .eq('title', codeAch.title);
-        }
-
-        if (updateErr) {
-          console.error(`Fehler beim Aktualisieren von Achievement ${codeAch.id}:`, updateErr);
-        } else {
-          totalRowsUpdated += rowsNeedingUpdate.length;
-          updatedItems.push({
-            id: codeAch.id,
-            title: codeAch.title || codeAch.id,
-            changes
-          });
-        }
+    for (const r of safeRows) {
+      const rawId = typeof (r as any)?.achievement_id === 'string' ? (r as any).achievement_id.trim() : '';
+      if (!rawId) continue;
+      const meta = getAchievementMeta(rawId);
+      if (!meta.isKnown) {
+        counts.set(rawId, (counts.get(rawId) || 0) + 1);
       }
     }
 
-    // Optional: Auch Tabelle 'achievement_definitions' synchronisieren, falls vorhanden
-    try {
-      for (const codeAch of codeAchs) {
-        if (codeAch.id && codeAch.title) {
-          await supabaseAdmin.from('achievement_definitions').upsert({
-            id: codeAch.id,
-            title: codeAch.title,
-            description: codeAch.description || '',
-            icon: codeAch.icon || '🏆',
-            rarity: codeAch.rarity || 'common',
-            condition: codeAch.condition || '',
-            category: codeAch.category || 'misc',
-            updated_at: new Date().toISOString()
-          });
-        }
-      }
-    } catch {}
+    const unknownIds = Array.from(counts.entries())
+      .map(([id, count]) => ({ id, count }))
+      .sort((a, b) => a.id.localeCompare(b.id));
 
     return res.status(200).json({
       success: true,
-      totalChecked: safeDbAchs.length,
-      totalUpdated: totalRowsUpdated,
-      updatedCount: updatedItems.length,
-      updatedAchievements: updatedItems
+      totalRows: safeRows.length,
+      unknownIds,
     });
   } catch (err: any) {
-    console.error('handleSyncAchievements exception:', err);
-    return res.status(500).json({ success: false, error: err.message || String(err) });
+    console.error('handleAdminUnknownAchievementIds exception:', err);
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
   }
 }
 
@@ -6023,9 +7500,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const rawUrl = req.url || '';
     const pathname = rawUrl.split('?')[0].replace(/^\/api/, '').replace(/\/$/, '') || '/';
 
-    // 0. Achievements Admin Sync
-    if (pathname === '/admin/sync-achievements' || pathname === '/sync-achievements') {
-      return await handleSyncAchievements(req, res);
+    // 0. Admin Achievement-Prüfung (rein lesend)
+    if (pathname === '/admin/unknown-achievement-ids') {
+      return await handleAdminUnknownAchievementIds(req, res);
     }
 
     // 1. Records & Upload
@@ -6127,8 +7604,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (pathname === '/active-games/clear-all') {
       return await handleActiveGamesClearAll(req, res);
     }
+    if (pathname === '/active-games/resumable') {
+      return await handleActiveGamesResumable(req, res);
+    }
+    if (pathname === '/active-games/resume') {
+      return await handleActiveGamesResume(req, res);
+    }
+    if (pathname === '/active-games/snapshot') {
+      return await handleActiveGamesSnapshot(req, res);
+    }
     if (pathname === '/active-games/finish') {
       return await handleActiveGamesFinish(req, res);
+    }
+    if (pathname === '/active-games/duel/lobbies') {
+      return await handleDuelLobbies(req, res);
+    }
+    if (pathname === '/active-games/duel/state') {
+      return await handleDuelState(req, res);
+    }
+    if (pathname === '/active-games/duel/create') {
+      return await handleDuelCreate(req, res);
+    }
+    if (pathname === '/active-games/duel/join') {
+      return await handleDuelJoin(req, res);
+    }
+    if (pathname === '/active-games/duel/action') {
+      return await handleDuelAction(req, res);
     }
     if (pathname === '/repair-database') {
       return await handleRepairDatabase(req, res);

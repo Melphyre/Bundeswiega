@@ -41,10 +41,7 @@ export type NameBgColorId =
   | 'pattern_cyberpunk'
   | 'pattern_gold_glitter'
   | 'pattern_matrix'
-  | 'pattern_tartan'
-  | 'cyberpunk_pink_yellow'
-  | 'aurora_name_glow'
-  | 'galaxy_pattern';
+  | 'pattern_tartan';
 
 export interface NameBgColorOption {
   id: NameBgColorId;
@@ -579,15 +576,16 @@ export const parseNameBg = (raw?: string | null): ParsedNameBg => {
     } else if (clean === 'pattern_tartan' || clean === 'tartan') {
       resolvedColorId = 'red';
       resolvedAnimId = 'tartan';
-    } else if (clean === 'cyberpunk_pink_yellow') {
-      resolvedColorId = 'pink';
-      resolvedAnimId = 'cyberpunk';
-    } else if (clean === 'aurora_name_glow') {
-      resolvedColorId = 'turquoise';
-      resolvedAnimId = 'flag';
-    } else if (clean === 'galaxy_pattern') {
-      resolvedColorId = 'deep_purple';
-      resolvedAnimId = 'glitter';
+    } else if (
+      clean === 'cyberpunk_pink_yellow' ||
+      clean === 'aurora_name_glow' ||
+      clean === 'galaxy_pattern' ||
+      clean === 'diamond_crown' ||
+      clean === 'rainbow_aurora'
+    ) {
+      // Entfernte Spezial-Designs fallen sicher auf "Ohne Effekt" / Standard zurück
+      resolvedColorId = 'none';
+      resolvedAnimId = 'none';
     } else {
       // Reiner Farbname
       resolvedColorId = COLOR_ALIAS_MAP[clean] || (clean as NameBgColorId) || 'blue';

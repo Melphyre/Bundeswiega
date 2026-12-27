@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { supabase } from '../../supabaseClient';
 import { ActiveGame } from '../services/activeGamesService';
 import { recordSpectatedFriendGameClient } from '../utils/questEvaluator';
+import { useLiveSync, type LiveSyncRefreshReason } from '../hooks/useLiveSync';
+import { LiveSyncStatusBadge } from './LiveSyncStatusBadge';
+import { buildSpectatorDuelView } from '../utils/duelSpectatorView';
 import { LiveSpectatorPresence } from './LiveSpectatorPresence';
 import {
   useLiveEmojiReactions,
@@ -42,12 +45,13 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
 }) => {
   const [game, setGame] = useState<ActiveGame>(initialGame);
   const [now, setNow] = useState(Date.now());
-  const [isConnected, setIsConnected] = useState(true);
   const recordedGameIdRef = useRef<string | null>(null);
   const accessTokenRef = useRef(accessToken);
   const isAdminRef = useRef(isAdmin);
   const friendIdsRef = useRef(friendIds);
   const hostProfileRoleRef = useRef<string>(String((initialGame.host_profile as any)?.role || '').toLowerCase());
+  const lastUpdatedAtRef = useRef<string | null>(initialGame.updated_at || null);
+  const lastStatusRef = useRef<string | null>(initialGame.status || null);
 
   useEffect(() => {
     accessTokenRef.current = accessToken;
@@ -72,104 +76,136 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Realtime postgres_changes Abonnieren
-  useEffect(() => {
-    if (!game.id) return;
+  const recordSpectateIfEligible = useCallback(async (data: any) => {
+    // Einmalig pro Spiel-ID Livestream-Quest-Fortschritt erfassen (keine Gäste / keine eigenen Spiele / keine Nicht-Freunde)
+    const hostId = typeof data?.host_user_id === 'string' ? data.host_user_id : '';
+    const viewerId = currentUser?.id || '';
+    const currentFriendIds = friendIdsRef.current;
+    const isHostKnownFriend = !Array.isArray(currentFriendIds) || currentFriendIds.includes(hostId);
+    const isHostTestAccount = hostProfileRoleRef.current === 'test';
 
-    // Direkt initiale Zeile laden für absolute Frische & Host-Prüfung (Zuschauer-Quest)
-    supabase
-      .from('active_games')
-      .select('*')
-      .eq('id', game.id)
-      .single()
-      .then(async ({ data, error }) => {
-        if (data && !error) {
-          setGame(prev => ({
-            ...prev,
-            ...data,
-            host_profile: prev.host_profile
-          }));
-
-          // Einmalig pro Spiel-ID Livestream-Quest-Fortschritt erfassen (keine Gäste / keine eigenen Spiele / keine Nicht-Freunde)
-          const hostId = typeof data.host_user_id === 'string' ? data.host_user_id : '';
-          const viewerId = currentUser?.id || '';
-          const currentFriendIds = friendIdsRef.current;
-          const isHostKnownFriend = !Array.isArray(currentFriendIds) || currentFriendIds.includes(hostId);
-          const isHostTestAccount = hostProfileRoleRef.current === 'test';
-
-          if (
-            viewerId &&
-            hostId &&
-            hostId !== viewerId &&
-            isHostKnownFriend &&
-            (!isHostTestAccount || isAdminRef.current) &&
-            recordedGameIdRef.current !== data.id
-          ) {
-            recordedGameIdRef.current = data.id;
-            try {
-              let token = accessTokenRef.current;
-              if (!token) {
-                const { data: sess } = await supabase.auth.getSession();
-                token = sess?.session?.access_token;
-              }
-              if (!token) {
-                recordedGameIdRef.current = null;
-                return;
-              }
-              const res = await fetch('/api/users/record-spectate', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({ gameId: data.id })
-              });
-              if (res.ok) {
-                const json = await res.json();
-                if (json?.success && (json.counted || json.reason === 'already_counted')) {
-                  recordSpectatedFriendGameClient(viewerId, data.id);
-                  if (json.counted || (Array.isArray(json.questProgress) && json.questProgress.length > 0)) {
-                    window.dispatchEvent(new Event('questProgressUpdated'));
-                  }
-                }
-              }
-            } catch {
-              // Stiller Fehlschlag; beim nächsten Öffnen erneut versuchbar
-              recordedGameIdRef.current = null;
+    if (
+      viewerId &&
+      hostId &&
+      hostId !== viewerId &&
+      isHostKnownFriend &&
+      (!isHostTestAccount || isAdminRef.current) &&
+      recordedGameIdRef.current !== data.id
+    ) {
+      recordedGameIdRef.current = data.id;
+      try {
+        let token = accessTokenRef.current;
+        if (!token) {
+          const { data: sess } = await supabase.auth.getSession();
+          token = sess?.session?.access_token;
+        }
+        if (!token) {
+          recordedGameIdRef.current = null;
+          return;
+        }
+        const res = await fetch('/api/users/record-spectate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ gameId: data.id })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && (json.counted || json.reason === 'already_counted')) {
+            recordSpectatedFriendGameClient(viewerId, data.id);
+            if (json.counted || (Array.isArray(json.questProgress) && json.questProgress.length > 0)) {
+              window.dispatchEvent(new Event('questProgressUpdated'));
             }
           }
         }
-      });
+      } catch {
+        // Stiller Fehlschlag; beim nächsten Öffnen erneut versuchbar
+        recordedGameIdRef.current = null;
+      }
+    }
+  }, [currentUser?.id]);
 
-    const channelName = `spectator_game_${game.id}`;
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'active_games',
-          filter: `id=eq.${game.id}`
-        },
-        payload => {
-          if (payload.new) {
-            setGame(prev => ({
-              ...prev,
-              ...(payload.new as any),
-              host_profile: prev.host_profile
-            }));
+  const fetchFullGame = useCallback(async (gameId: string) => {
+    const { data, error } = await supabase
+      .from('active_games')
+      .select('*')
+      .eq('id', gameId)
+      .single();
+
+    if (data && !error) {
+      lastUpdatedAtRef.current = data.updated_at || null;
+      lastStatusRef.current = data.status || null;
+      setGame(prev => ({
+        ...prev,
+        ...data,
+        host_profile: prev.host_profile
+      }));
+      void recordSpectateIfEligible(data);
+    }
+  }, [recordSpectateIfEligible]);
+
+  // Initialer Frisch-Abruf beim Öffnen / Spielwechsel
+  useEffect(() => {
+    if (!game.id) return;
+    void fetchFullGame(game.id);
+  }, [game.id, fetchFullGame]);
+
+  const handleSyncRefresh = useCallback(async (reason: LiveSyncRefreshReason) => {
+    if (!game.id) return;
+    if (reason === 'poll') {
+      const { data: meta, error } = await supabase
+        .from('active_games')
+        .select('updated_at, status')
+        .eq('id', game.id)
+        .maybeSingle();
+
+      if (error || !meta) return;
+      const changed =
+        (meta.updated_at || null) !== lastUpdatedAtRef.current ||
+        (meta.status || null) !== lastStatusRef.current;
+      if (!changed) return;
+    }
+    await fetchFullGame(game.id);
+  }, [game.id, fetchFullGame]);
+
+  const { syncStatus } = useLiveSync({
+    enabled: Boolean(game.id),
+    channelKey: `spectator_game_${game.id}`,
+    pollIntervalMs: 4000,
+    createChannel: (onStatus) => {
+      if (!game.id) return null;
+      return supabase
+        .channel(`spectator_game_${game.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'active_games',
+            filter: `id=eq.${game.id}`
+          },
+          payload => {
+            if (payload.new) {
+              const nextRow = payload.new as any;
+              lastUpdatedAtRef.current = nextRow.updated_at || null;
+              lastStatusRef.current = nextRow.status || null;
+              setGame(prev => ({
+                ...prev,
+                ...nextRow,
+                host_profile: prev.host_profile
+              }));
+            }
           }
-        }
-      )
-      .subscribe((status) => {
-        setIsConnected(status === 'SUBSCRIBED');
-      });
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [game.id, currentUser?.id]);
+        )
+        .subscribe(onStatus);
+    },
+    removeChannel: (ch) => {
+      supabase.removeChannel(ch);
+    },
+    onRefresh: handleSyncRefresh,
+  });
 
   // Formatierung der verstrichenen Zeit
   const formatElapsedTime = (createdAt: string) => {
@@ -183,15 +219,44 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
 
   // Modus-Details
   const gameMode = game.game_mode || 'Standardspiel';
+  const gameData = game.game_data || {};
   const isSpeedMode = gameMode.toLowerCase().includes('speed');
   const isTeamMode = gameMode.toLowerCase().includes('team');
   const isTournament = gameMode.toLowerCase().includes('turnier');
+  const isDuelMode = gameMode.toLowerCase().includes('1v1') || Boolean(gameData.isDuel);
+
+  const duelView = useMemo(
+    () => (isDuelMode ? buildSpectatorDuelView(gameData, game.status) : null),
+    [isDuelMode, gameData, game.status]
+  );
 
   const players = Array.isArray(game.players) ? game.players : [];
-  const gameData = game.game_data || {};
   const rounds = Array.isArray(gameData.rounds) ? gameData.rounds : [];
   const currentRoundResults = gameData.currentRoundResults || {};
-  const isFinished = game.status === 'finished';
+  const isFinished = game.status === 'finished' || (duelView ? duelView.isFinished : false);
+
+  const getDuelPhaseLabel = (phase: string): string => {
+    switch (phase) {
+      case 'waiting':
+        return 'Wartet auf Gegner';
+      case 'start_weights':
+        return 'Startgewichte werden gewogen';
+      case 'round_target':
+        return 'Zielgewicht wird angesagt';
+      case 'round_results':
+        return 'Runde läuft – Gewichte werden eingetragen';
+      case 'final_targets':
+        return 'Finale – Eigene Leergewichte werden geschätzt';
+      case 'final_results':
+        return 'Finale – Abschlussgewichte werden gewogen';
+      case 'finished':
+        return 'Duell beendet';
+      case 'aborted':
+        return 'Duell abgebrochen';
+      default:
+        return phase;
+    }
+  };
 
   return (
     <div className={`min-h-dvh flex flex-col p-3 md:p-6 pb-52 md:pb-24 bg-transparent transition-colors duration-300 ${
@@ -250,7 +315,7 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
           <div className="flex items-center gap-2.5 flex-wrap">
             {/* Modus Badge */}
             <span className="px-3 py-1.5 rounded-xl text-xs font-black bg-teal-500/20 text-teal-400 border border-teal-500/30 flex items-center gap-1.5">
-              <i className={isSpeedMode ? 'fas fa-bolt' : isTeamMode ? 'fas fa-users' : isTournament ? 'fas fa-trophy' : 'fas fa-balance-scale'}></i>
+              <i className={isSpeedMode ? 'fas fa-bolt' : isTeamMode ? 'fas fa-users' : isTournament ? 'fas fa-trophy' : isDuelMode ? 'fas fa-user-friends' : 'fas fa-balance-scale'}></i>
               <span>{gameMode}</span>
             </span>
 
@@ -258,7 +323,11 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
             <span className={`px-3 py-1.5 rounded-xl text-xs font-black border ${
               darkMode ? 'bg-slate-800/75 border-slate-600/60' : 'bg-white/75 border-gray-300/80'
             }`}>
-              {isSpeedMode ? `Level ${game.current_round || 1}` : `Runde ${game.current_round || 1}`}
+              {isSpeedMode
+                ? `Level ${game.current_round || 1}`
+                : isDuelMode && duelView?.phase === 'waiting'
+                  ? 'Lobby'
+                  : `Runde ${isDuelMode && duelView ? duelView.currentRoundNumber : game.current_round || 1}`}
             </span>
 
             {/* Elapsed Time */}
@@ -275,11 +344,8 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
               darkMode={darkMode}
             />
 
-            {/* Connection Status Indicator */}
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-red-400'}`}
-              title={isConnected ? 'Realtime synchronisiert' : 'Verbindung getrennt'}
-            />
+            {/* Sync Status Badge */}
+            <LiveSyncStatusBadge status={syncStatus} darkMode={darkMode} />
           </div>
         </div>
       </header>
@@ -542,8 +608,303 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
           </div>
         )}
 
+        {/* 2b. 1V1-DUELL ZUSCHAUER ANSICHT (Variante A: vollständig unmaskiert) */}
+        {isDuelMode && duelView && (
+          <div className="space-y-6">
+            {/* Status & Phase Banner */}
+            <div className={`p-4 md:p-6 rounded-3xl border backdrop-blur-sm shadow-md ${
+              darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'
+            }`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <span className={`w-2.5 h-2.5 rounded-full ${
+                      duelView.phase === 'finished'
+                        ? 'bg-amber-400'
+                        : duelView.phase === 'aborted'
+                          ? 'bg-rose-400'
+                          : 'bg-teal-400 animate-ping'
+                    }`} />
+                    <h3 className="font-black text-lg">
+                      {getDuelPhaseLabel(duelView.phase)}
+                    </h3>
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                      Live-Ansicht (offen)
+                    </span>
+                  </div>
+                  <p className="text-xs opacity-65">
+                    {duelView.currentAnnouncerName && duelView.phase === 'round_target'
+                      ? `Ansage von ${duelView.currentAnnouncerName}`
+                      : duelView.phase === 'final_targets' || duelView.phase === 'final_results'
+                        ? 'Finalrunde mit individuellen geschätzten Leergewichten'
+                        : duelView.sharedScale.enabled && duelView.sharedScale.opponentAccepted
+                          ? 'Gemeinsame Waage aktiv'
+                          : `Modus: ${duelView.gameMode} · Runde ${duelView.currentRoundNumber}`}
+                  </p>
+                </div>
+
+                {/* Aktuelles Zielgewicht Highlight (reguläre Runde) */}
+                {duelView.pendingTargetWeight !== null && (
+                  <div className={`flex items-center gap-3 border border-teal-500/30 px-5 py-3 rounded-2xl ${
+                    darkMode ? 'bg-slate-800/70' : 'bg-white/75'
+                  }`}>
+                    <div className="text-right">
+                      <span className="text-[10px] font-black uppercase opacity-60 block">Zielgewicht</span>
+                      <span className="text-2xl font-black text-teal-400 font-mono">
+                        {duelView.pendingTargetWeight}g
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Sieger-Banner bei Ende */}
+              {duelView.phase === 'finished' && duelView.players.some(p => p.isWinner) && (
+                <div className="mt-4 p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center gap-2 text-sm font-black text-emerald-400">
+                  <span>🏆</span>
+                  <span>
+                    Sieger: {duelView.players.filter(p => p.isWinner).map(p => p.username).join(' & ')}
+                  </span>
+                </div>
+              )}
+
+              {/* Abgebrochen-Banner */}
+              {duelView.phase === 'aborted' && (
+                <div className="mt-4 p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-center text-sm font-black text-rose-400">
+                  Dieses 1v1-Duell wurde abgebrochen.
+                </div>
+              )}
+
+              {/* Letztes Ereignis */}
+              {duelView.lastEvent?.message && (
+                <div className={`mt-4 px-3.5 py-2 rounded-xl text-xs border ${
+                  darkMode ? 'bg-slate-800/60 border-slate-700/70 text-slate-200' : 'bg-gray-50 border-gray-200 text-gray-700'
+                }`}>
+                  <span className="font-black opacity-60 mr-1.5">Letzte Aktion:</span>
+                  <span>{duelView.lastEvent.message}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Beide Spieler im Direktvergleich (unmaskiert) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {duelView.players.map((p, idx) => {
+                const pendingFinalTarget = duelView.pendingFinalTargets[p.id];
+                const pendingWeight = duelView.pendingRoundResults[p.id];
+                const isAnnouncer = duelView.currentAnnouncerId === p.id && duelView.phase === 'round_target';
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`p-5 rounded-3xl border backdrop-blur-sm shadow-lg space-y-4 ${
+                      p.isWinner
+                        ? darkMode
+                          ? 'bg-emerald-950/35 border-emerald-500/50'
+                          : 'bg-emerald-50/90 border-emerald-400'
+                        : darkMode
+                          ? 'bg-slate-900/75 border-slate-700/80'
+                          : 'bg-white/80 border-gray-200/90'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <PlayerAvatar
+                          url={p.avatar_url}
+                          avatar_url={p.avatar_url}
+                          avatar_frame={p.avatar_frame || undefined}
+                          name={p.username}
+                          className="w-12 h-12 rounded-2xl border-2 border-teal-500 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-black text-base truncate">{p.username}</span>
+                            <PlayerLevelBadge level={p.level} isGuest={false} size="sm" />
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase opacity-60">
+                              {idx === 0 ? 'Host' : 'Gast'}
+                            </span>
+                            {isAnnouncer && (
+                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                                Sagt an
+                              </span>
+                            )}
+                            {p.isWinner && (
+                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                Platz 1
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="text-[10px] font-black uppercase opacity-55 block">Gesamt</span>
+                        <span className="text-2xl font-black font-mono text-teal-400">
+                          {p.total !== null ? p.total.toFixed(2) : '–'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Live-Kennzahlen */}
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className={`p-2.5 rounded-2xl border ${
+                        darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-gray-50 border-gray-200'
+                      }`}>
+                        <span className="text-[9px] font-black uppercase opacity-60 block">Startgewicht</span>
+                        <span className="text-sm font-black font-mono">
+                          {p.startWeight !== null ? `${p.startWeight}g` : '–'}
+                        </span>
+                      </div>
+                      <div className={`p-2.5 rounded-2xl border ${
+                        darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-gray-50 border-gray-200'
+                      }`}>
+                        <span className="text-[9px] font-black uppercase opacity-60 block">Ø Abweichung</span>
+                        <span className="text-sm font-black font-mono">
+                          {p.avg !== null ? `${p.avg.toFixed(2)}g` : '–'}
+                        </span>
+                      </div>
+                      <div className={`p-2.5 rounded-2xl border ${
+                        darkMode ? 'bg-slate-800/65 border-slate-700/70' : 'bg-gray-50 border-gray-200'
+                      }`}>
+                        <span className="text-[9px] font-black uppercase opacity-60 block">Schnäpse</span>
+                        <span className="text-sm font-black font-mono text-amber-400">
+                          {p.totalSchnaepse}
+                        </span>
+                        <span className="text-[9px] opacity-60 block">
+                          {p.ruleSchnaepse}R · {p.peekSchnaepse}A
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Offene Eingaben der laufenden Runde (unmaskiert) */}
+                    {(pendingFinalTarget !== undefined || pendingWeight !== undefined) && (
+                      <div className={`p-3 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        darkMode ? 'bg-sky-950/35 border-sky-500/30' : 'bg-sky-50 border-sky-200'
+                      }`}>
+                        {pendingFinalTarget !== undefined && (
+                          <span>
+                            <span className="opacity-70 mr-1">Geschätztes Leergewicht:</span>
+                            <span className="font-mono font-black text-sky-400">{pendingFinalTarget}g</span>
+                          </span>
+                        )}
+                        {pendingWeight !== undefined && (
+                          <span>
+                            <span className="opacity-70 mr-1">Aktueller Wurf:</span>
+                            <span className="font-mono font-black text-teal-400">{pendingWeight}g</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {duelView.players.length < 2 && (
+                <div className={`p-5 rounded-3xl border border-dashed flex flex-col items-center justify-center text-center gap-2 min-h-[140px] opacity-70 ${
+                  darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-white/60 border-gray-300'
+                }`}>
+                  <i className="fas fa-user-clock text-2xl text-teal-400" />
+                  <p className="text-sm font-black">Warte auf zweiten Spieler…</p>
+                </div>
+              )}
+            </div>
+
+            {/* Vollständige unmaskierte Rundenhistorie */}
+            <div className={`rounded-3xl border backdrop-blur-sm p-3 md:p-5 shadow-lg ${
+              darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'
+            }`}>
+              <h3 className="font-black text-sm mb-3 px-2 flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <i className="fas fa-table text-teal-400" />
+                  <span>1v1 Rundenübersicht</span>
+                </span>
+                <span className="text-[11px] font-normal opacity-50">
+                  {duelView.rounds.length} {duelView.rounds.length === 1 ? 'Runde' : 'Runden'}
+                </span>
+              </h3>
+
+              {duelView.rounds.length === 0 ? (
+                <p className="text-xs opacity-60 text-center py-6">
+                  Noch keine Runden gespielt.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-gray-500/20 font-black opacity-75">
+                        <th className="py-2 px-2">RND</th>
+                        <th className="py-2 px-2">Ansage</th>
+                        <th className="py-2 px-2 text-right">Ziel</th>
+                        {duelView.players.map(p => (
+                          <th key={p.id} className="py-2 px-2 text-center">
+                            {p.username}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {duelView.rounds.map(r => (
+                        <tr key={r.roundNumber} className="border-b border-gray-500/10">
+                          <td className="py-2.5 px-2 font-black whitespace-nowrap">
+                            #{r.roundNumber}
+                            {r.isFinal && (
+                              <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                                FINALE
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 opacity-75 truncate max-w-[100px]">
+                            {r.isFinal ? 'Selbst' : r.announcingPlayerName}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono font-black whitespace-nowrap">
+                            {r.isFinal ? 'Individuell' : `${r.targetWeight}g`}
+                          </td>
+                          {duelView.players.map(p => {
+                            const entry = r.byPlayer[p.id];
+                            return (
+                              <td key={p.id} className="py-2.5 px-2 text-center whitespace-nowrap">
+                                <div className="font-mono font-bold">
+                                  {entry?.weight !== null && entry?.weight !== undefined ? (
+                                    <span className={entry.isPending ? 'text-sky-400' : ''}>
+                                      {entry.weight}g
+                                      {entry.isPending && <span className="ml-1 text-[9px]" title="Laufende Eingabe">⏳</span>}
+                                      {entry.revealedByPeek && <span className="ml-1 text-[9px]" title="Vom Spieler aufgedeckt">👁</span>}
+                                    </span>
+                                  ) : (
+                                    <span className="opacity-40">–</span>
+                                  )}
+                                </div>
+                                {r.isFinal && entry?.target !== null && entry?.target !== undefined && (
+                                  <div className="text-[9px] opacity-60 font-mono">
+                                    Ziel: {entry.target}g
+                                  </div>
+                                )}
+                                {entry?.diff !== null && entry?.diff !== undefined && (
+                                  <div className={`text-[10px] font-bold ${
+                                    entry.diff === 0 ? 'text-emerald-400' : 'opacity-65'
+                                  }`}>
+                                    {entry.diff === 0 ? '🎯 0g' : `±${entry.diff}g`}
+                                    {entry.rulePoints > 0 && (
+                                      <span className="ml-1 text-amber-400">+{entry.rulePoints}🥃</span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* 3. STANDARDSPIEL & TURNIERSPIEL ZUSCHAUER ANSICHT */}
-        {!isSpeedMode && !isTeamMode && (
+        {!isSpeedMode && !isTeamMode && !isDuelMode && (
           <div className="space-y-6">
             {/* Aktuelle Runde Info-Karte */}
             <div className={`p-4 md:p-6 rounded-3xl border backdrop-blur-sm ${darkMode ? 'bg-slate-900/75 border-slate-700/80' : 'bg-white/80 border-gray-200/90'} shadow-md`}>
@@ -605,8 +966,20 @@ export const SpectatorView: React.FC<SpectatorViewProps> = ({
 
       {/* Footer Info */}
       <footer className="max-w-5xl mx-auto w-full mt-6 py-4 text-center text-xs opacity-50 flex items-center justify-center gap-2">
-        <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span>Echtzeit Live-Stream via Supabase Realtime • Änderungen werden sofort übertragen</span>
+        <span className={`w-2 h-2 rounded-full ${
+          syncStatus === 'live'
+            ? 'bg-emerald-400'
+            : syncStatus === 'polling'
+              ? 'bg-amber-400'
+              : 'bg-rose-400'
+        }`}></span>
+        <span>
+          {syncStatus === 'live'
+            ? 'Echtzeit Live-Stream aktiv • Polling-Notnetz (4 s) läuft im Hintergrund'
+            : syncStatus === 'polling'
+              ? 'Polling-Modus aktiv (alle 4 s) • Realtime wird automatisch wieder aufgebaut'
+              : 'Verbindung getrennt • Aktualisiert automatisch bei Rückkehr'}
+        </span>
       </footer>
 
       {/* Mobiler Pufferabstand für Smartphones & Emoji-Bar */}

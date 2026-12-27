@@ -220,14 +220,14 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
             {/* LEVEL 11 */}
             {newLevel === 11 && (
-              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-rose-500/10 border border-rose-500/20">
-                <span className="text-base">🧬</span>
+              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                <span className="text-base">💎</span>
                 <div>
-                  <strong className="block font-black text-rose-500">
-                    Cyberpunk Pink/Gelb Namenshintergrund freigeschaltet!
+                  <strong className="block font-black text-emerald-400">
+                    Spalte Neon-Mint freigeschaltet!
                   </strong>
                   <span className="opacity-70 text-[11px] leading-tight block">
-                    Fetziger Neon-Verlauf von leuchtendem Pink bis zu glühendem Gelb für deinen Namen.
+                    Nutze jetzt die frische Neon-Mint-Farbe für deine Spielspalte.
                   </span>
                 </div>
               </div>
@@ -267,29 +267,14 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
             {/* LEVEL 15 */}
             {newLevel === 15 && (
-              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-teal-500/10 border border-teal-500/20">
-                <span className="text-base">🌌</span>
+              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                <span className="text-base">👑</span>
                 <div>
-                  <strong className="block font-black text-teal-400">
-                    Aurora Borealis Set (Polarlichter) freigeschaltet!
+                  <strong className="block font-black text-amber-400">
+                    Legenden-Status & Gold-Set freigeschaltet!
                   </strong>
                   <span className="opacity-70 text-[11px] leading-tight block">
-                    Schalte den magischen Aurora-Namenshintergrund, Gold-Glow Ranglisten-Design sowie die edle Gold-Spalte frei!
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* LEVEL 16 */}
-            {newLevel === 16 && (
-              <div className="flex items-start space-x-2.5 p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20">
-                <span className="text-base">🪐</span>
-                <div>
-                  <strong className="block font-black text-indigo-400">
-                    Galaxie & Sterne Namenshintergrund freigeschaltet!
-                  </strong>
-                  <span className="opacity-70 text-[11px] leading-tight block">
-                    Tiefes Kosmos-Lila mit schimmernden Sternen-Akzenten für deinen Namen.
+                    Gold-Glow Ranglisten-Design sowie die edle Gold-Spalte stehen dir jetzt zur Verfügung!
                   </span>
                 </div>
               </div>

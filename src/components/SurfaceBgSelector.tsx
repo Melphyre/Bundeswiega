@@ -11,6 +11,7 @@ import {
 } from '../utils/surfaceUnlockUtils';
 import { LEVEL_QUESTS } from '../utils/questEvaluator';
 import { SurfaceBackgroundLayer, getSurfaceContainerBorderStyle } from './SurfaceBackgroundLayer';
+import { getAtmosphericEffectsForTarget } from '../constants/atmosphericEffectsConfig';
 import { QuestProgress } from './QuestList';
 
 interface SurfaceBgSelectorProps {
@@ -61,6 +62,7 @@ export const SurfaceBgSelector: React.FC<SurfaceBgSelectorProps> = ({
 
   const colorOptions = useMemo(() => getSurfaceColorOptions(target), [target]);
   const animationOptions = useMemo(() => getSurfaceAnimationOptions(target), [target]);
+  const plannedEffects = useMemo(() => getAtmosphericEffectsForTarget(target), [target]);
 
   const accentBorder = target === 'column' ? 'border-blue-500/30 bg-blue-500/5' : 'border-emerald-500/30 bg-emerald-500/5';
   const accentText = target === 'column' ? 'text-blue-500 dark:text-blue-400' : 'text-emerald-500 dark:text-emerald-400';
@@ -276,6 +278,19 @@ export const SurfaceBgSelector: React.FC<SurfaceBgSelectorProps> = ({
               </option>
             );
           })}
+          {plannedEffects.length > 0 && (
+            <optgroup label="── In Vorbereitung (Lv. 12–20) ──">
+              {plannedEffects.map(effect => (
+                <option
+                  key={`planned:${effect.id}`}
+                  value={`planned:${effect.id}`}
+                  disabled
+                >
+                  {effect.icon} {effect.label} (Geplant · ab Lv. {effect.slot.minLevel})
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </div>
 

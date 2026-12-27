@@ -1,7 +1,17 @@
 import { Player, ParsedRecord } from '../types';
 import { TOGETHER_ACHIEVEMENT_IDS } from '../utils';
-import { MASTER_ACHIEVEMENTS_DEFINITIONS } from './achievementsData';
-export { MASTER_ACHIEVEMENTS_DEFINITIONS };
+import {
+  MASTER_ACHIEVEMENTS_DEFINITIONS,
+  getAchievementMeta,
+  hasAchievementDefinition,
+  getUnknownAchievementIds,
+} from './achievementsData';
+export {
+  MASTER_ACHIEVEMENTS_DEFINITIONS,
+  getAchievementMeta,
+  hasAchievementDefinition,
+  getUnknownAchievementIds,
+};
 export * from './constants/titlesConfig';
 export { DEFAULT_AVATAR_URL, getAvatarUrl, handleAvatarError } from './supabaseClient';
 
@@ -11,6 +21,48 @@ export const INSTAGRAM_URL = "https://www.instagram.com/bundeswiega/";
 export const BRAND_COLOR = "#238183";
 export const GOLD_COLOR = "#D4AF37";
 export const DARK_GRAY = "#374151";
+
+/**
+ * Einheitliche Symbole & Bezeichnungen für alle Spielmodi (app-weit als Single Source of Truth).
+ */
+export const GAME_MODE_META = {
+  all: {
+    emoji: '📊',
+    faIcon: 'fas fa-chart-bar',
+    label: 'Alle Modis',
+    shortLabel: 'Alle',
+  },
+  standard: {
+    emoji: '⚖️',
+    faIcon: 'fas fa-balance-scale',
+    label: 'Standardspiel',
+    shortLabel: 'Standard',
+  },
+  speed: {
+    emoji: '⚡',
+    faIcon: 'fas fa-bolt',
+    label: 'Speedwiegen',
+    shortLabel: 'Speedwiegen',
+  },
+  team: {
+    emoji: '👥',
+    faIcon: 'fas fa-users',
+    label: 'Teamwiegen',
+    shortLabel: 'Teamwiegen',
+  },
+  tournament: {
+    emoji: '🏆',
+    faIcon: 'fas fa-trophy',
+    label: 'Turnier',
+    shortLabel: 'Turnier',
+  },
+  duel: {
+    emoji: '🍻',
+    faIcon: 'fas fa-beer',
+    label: '1 gegen 1',
+    shortLabel: '1v1',
+  },
+} as const;
 
 export const TOURNAMENT_TABLE_COLORS = [
   '#3B82F6', // Blau
@@ -122,6 +174,8 @@ export const getPlayerColor = (name: string, playersList: Player[] = []): string
 export const GAME_MODES = [
   'Standardspiel (500ml)',
   'Standardspiel (0,33L)',
+  '1v1 (500ml)',
+  '1v1 (0,33L)',
   'Speedwiegen (500ml)',
   'Speedwiegen (0,33L)'
 ] as const;

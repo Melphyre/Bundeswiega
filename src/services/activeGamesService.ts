@@ -241,6 +241,18 @@ export async function deleteActiveGame(gameId: string): Promise<boolean> {
   }
 }
 
+async function getActiveGameAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {}
+  return headers;
+}
+
 /**
  * Beendet oder bricht ein aktives Spiel ab (setzt status = 'finished' und startet den 30-Minuten-Löschtimer)
  */
@@ -248,9 +260,10 @@ export async function abortActiveGame(gameId: string): Promise<boolean> {
   if (!gameId) return false;
   try {
     const url = typeof window !== 'undefined' ? '/api/active-games/finish' : 'http://localhost:3000/api/active-games/finish';
+    const headers = await getActiveGameAuthHeaders();
     fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ gameId }),
       keepalive: true
     }).catch(() => {});
@@ -267,7 +280,11 @@ export async function cleanupFinishedActiveGames(): Promise<number> {
   // 1. Serverseitige Bereinigung über Admin-Rechte (löscht zuverlässig ohne RLS-Blockaden)
   try {
     const url = typeof window !== 'undefined' ? '/api/active-games/cleanup' : 'http://localhost:3000/api/active-games/cleanup';
-    const res = await fetch(url, { method: 'POST' });
+    const headers = await getActiveGameAuthHeaders();
+    const res = await fetch(url, { method: 'POST', headers });
+    if (res.status === 401 || res.status === 403) {
+      return 0;
+    }
     if (res.ok) {
       const json = await res.json();
       if (json && typeof json.deleted === 'number') {
@@ -313,7 +330,16 @@ export async function adminClearAllActiveGames(): Promise<{ success: boolean; co
   // 1. Serverseitig mit Admin Service Role
   try {
     const url = typeof window !== 'undefined' ? '/api/active-games/clear-all' : 'http://localhost:3000/api/active-games/clear-all';
-    const res = await fetch(url, { method: 'POST' });
+    const headers = await getActiveGameAuthHeaders();
+    const res = await fetch(url, { method: 'POST', headers });
+    if (res.status === 401 || res.status === 403) {
+      let errMsg = 'Keine Berechtigung zum Löschen aller Live-Spiele.';
+      try {
+        const errJson = await res.json();
+        if (errJson?.error) errMsg = errJson.error;
+      } catch {}
+      return { success: false, error: errMsg };
+    }
     if (res.ok) {
       const json = await res.json();
       return { success: true, count: json.deleted || 0 };
@@ -341,6 +367,137 @@ export async function adminClearAllActiveGames(): Promise<{ success: boolean; co
   }
 
   return { success: false, error: 'Datenbank nicht erreichbar' };
+}
+
+/**
+ * Prüft, ob ein Nutzer in einem aktiven Spiel als Host, Mitspieler oder 1v1-Gast teilnimmt.
+ */
+export function isUserParticipantInGame(
+  game: Partial<ActiveGame> | null | undefined,
+  userId: string | null | undefined
+): boolean {
+  if (!game || !userId) return false;
+  if (game.host_user_id === userId) return true;
+  if (Array.isArray(game.players)) {
+    if (game.players.some((p: any) => p && (p.userId === userId || p.id === userId))) {
+      return true;
+    }
+  }
+  const gd = game.game_data;
+  if (gd && typeof gd === 'object') {
+    if (gd.hostId === userId || gd.guestId === userId) return true;
+  }
+  return false;
+}
+
+export const RESUMABLE_MAX_AGE_MS = 30 * 60 * 1000;
+
+export interface ResumableGameSummary {
+  id: string;
+  host_user_id: string;
+  isHost: boolean;
+  game_mode: string;
+  current_round: number;
+  players: Array<{
+    id?: string;
+    userId?: string;
+    name: string;
+    avatar_url?: string | null;
+  }>;
+  created_at: string;
+  updated_at: string;
+  isDuel: boolean;
+  isTeam: boolean;
+  isTournament: boolean;
+  phase?: string | null;
+  gameState?: string | null;
+}
+
+/**
+ * Lädt alle eigenen laufenden Spiele innerhalb des 30-Minuten-Zeitfensters (ohne Speedwiegen).
+ */
+export async function fetchResumableActiveGames(
+  accessToken?: string | null
+): Promise<{ success: boolean; games: ResumableGameSummary[]; maxAgeMs?: number; error?: string }> {
+  try {
+    const headers: Record<string, string> = {};
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    } else if (isSupabaseConfigured()) {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.access_token) {
+        headers.Authorization = `Bearer ${data.session.access_token}`;
+      }
+    }
+    if (!headers.Authorization) {
+      return { success: false, games: [], error: 'Nicht angemeldet.' };
+    }
+    const res = await fetch('/api/active-games/resumable', { method: 'GET', headers });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        games: [],
+        error: json?.error || `HTTP ${res.status}`,
+      };
+    }
+    return {
+      success: true,
+      maxAgeMs: typeof json.maxAgeMs === 'number' ? json.maxAgeMs : RESUMABLE_MAX_AGE_MS,
+      games: Array.isArray(json.games) ? json.games : [],
+    };
+  } catch (err: any) {
+    return { success: false, games: [], error: err?.message || String(err) };
+  }
+}
+
+/**
+ * Prüft Berechtigung & Gültigkeit serverseitig und liefert den vollständigen Spielstand zum Fortsetzen.
+ */
+export async function resumeActiveGame(
+  gameId: string,
+  accessToken?: string | null
+): Promise<{
+  success: boolean;
+  status?: number;
+  isDuel?: boolean;
+  gameId?: string;
+  game?: ActiveGame;
+  error?: string;
+}> {
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    } else if (isSupabaseConfigured()) {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.access_token) {
+        headers.Authorization = `Bearer ${data.session.access_token}`;
+      }
+    }
+    const res = await fetch('/api/active-games/resume', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ gameId }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        status: res.status,
+        error: json?.error || `Fehler beim Fortsetzen (HTTP ${res.status})`,
+      };
+    }
+    return {
+      success: true,
+      status: res.status,
+      isDuel: Boolean(json.isDuel),
+      gameId: json.gameId || json.game?.id || gameId,
+      game: json.game,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || String(err) };
+  }
 }
 
 /**
@@ -422,9 +579,11 @@ export async function fetchFriendsActiveGames(
       });
     });
 
-    const visibleGames = viewerIsAdmin
-      ? activeGames
-      : activeGames.filter(g => !testHostIds.has(g.host_user_id));
+    const visibleGames = activeGames.filter(g => {
+      if (isUserParticipantInGame(g, currentUserId)) return false;
+      if (!viewerIsAdmin && testHostIds.has(g.host_user_id)) return false;
+      return true;
+    });
 
     const enrichedGames: ActiveGame[] = visibleGames.map(g => ({
       ...g,

@@ -1,9 +1,8 @@
-import { supabase, isSupabaseConfigured } from '../supabaseClient';
 import { MASTER_ACHIEVEMENTS_DEFINITIONS } from '../achievementsData';
 
 export type AchievementRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
-export type AchievementCategory = 
+export type AchievementCategory =
   | 'precision'
   | 'penalty'
   | 'special'
@@ -12,7 +11,8 @@ export type AchievementCategory =
   | 'announcement'
   | 'speed'
   | 'team'
-  | 'tournament';
+  | 'tournament'
+  | 'duel';
 
 export interface AdminAchievement {
   id: string;
@@ -24,8 +24,11 @@ export interface AdminAchievement {
   category: AchievementCategory;
   categoryLabel: string;
   earnedTogether?: boolean;
-  isCustomized?: boolean;
-  updatedAt?: string;
+}
+
+export interface UnknownDbAchievementEntry {
+  id: string;
+  count: number;
 }
 
 export const CATEGORY_LABELS: Record<AchievementCategory, string> = {
@@ -37,7 +40,8 @@ export const CATEGORY_LABELS: Record<AchievementCategory, string> = {
   announcement: '🔮 Ansage',
   speed: '⚡ Speedwiegen',
   team: '👥 Teamwiegen',
-  tournament: '🥇 Turnier'
+  tournament: '🥇 Turnier',
+  duel: '⚔️ 1v1-Duell',
 };
 
 export const RARITY_LABELS: Record<AchievementRarity, string> = {
@@ -45,10 +49,10 @@ export const RARITY_LABELS: Record<AchievementRarity, string> = {
   uncommon: 'Ungewöhnlich',
   rare: 'Selten',
   epic: 'Episch',
-  legendary: 'Legendär'
+  legendary: 'Legendär',
 };
 
-// Trigger-Bedingungen & Kategorien je Achievement-ID (Titel, Beschreibung, Icon, Rarität & earnedTogether werden direkt aus MASTER_ACHIEVEMENTS_DEFINITIONS referenziert)
+// Trigger-Bedingungen & Kategorien je Achievement-ID (Titel, Beschreibung, Icon, Rarität & earnedTogether kommen ausschließlich aus MASTER_ACHIEVEMENTS_DEFINITIONS)
 const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory; condition: string }> = {
   // --- Präzision ---
   sharpshooter: { category: 'precision', condition: 'streak(dist < 5g) >= 3' },
@@ -146,8 +150,8 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   standard_fallenkarte_aktiviert: { category: 'announcement', condition: 'is_announcer && !isFinal && S = adjacentSchnappszahl(target) && exists_other(weight == S)' },
   standard_ins_eigene_loch_gefallen: { category: 'announcement', condition: 'is_announcer && !isFinal && S = adjacentSchnappszahl(target) && announcer.weight == S' },
   standard_doppelschnappsfalle: { category: 'announcement', condition: 'is_announcer && !isFinal && isSchnappszahl(target)' },
-  standard_vorsichtiger_schluck: { category: 'announcement', condition: 'is_announcer && !isFinal && target <= maxTarget && (maxTarget - target) < 20' },
-  standard_eine_gosch_voll: { category: 'announcement', condition: 'is_announcer && !isFinal && target >= minTarget && (target - minTarget) < 20' },
+  standard_vorsichtiger_schluck: { category: 'announcement', condition: 'is_announcer && !isFinal && target <= maxTarget && (maxTarget - target) < 10' },
+  standard_eine_gosch_voll: { category: 'announcement', condition: 'is_announcer && !isFinal && target >= minTarget && (target - minTarget) < 10' },
 
   // --- Speedwiegen Achievements ---
   speed_blitzpraezise: { category: 'speed', condition: 'speed: avg_dist < 3.0g && total_time < 90s' },
@@ -211,10 +215,11 @@ const ADMIN_ACHIEVEMENT_METADATA: Record<string, { category: AchievementCategory
   tournament_marathon: { category: 'tournament', condition: 'tournament: played_tables >= 3 (Vorrunde, 2nd Chance, Finale)' },
   tournament_pechvogel: { category: 'tournament', condition: 'tournament: min(final_avg_dist) && final_rank > 1' },
   tournament_stehauf: { category: 'tournament', condition: 'tournament: preliminary_rank == last && final_rank < last' },
-  tournament_minimalist: { category: 'tournament', condition: 'tournament: final_rank == 4' }
+  tournament_minimalist: { category: 'tournament', condition: 'tournament: final_rank == 4' },
 };
 
-function inferAchievementCategory(id: string): AchievementCategory {
+export function inferAchievementCategory(id: string): AchievementCategory {
+  if (id.startsWith('duel_')) return 'duel';
   if (id.startsWith('speed_')) return 'speed';
   if (id.startsWith('team_')) return 'team';
   if (id.startsWith('tournament_')) return 'tournament';
@@ -222,10 +227,10 @@ function inferAchievementCategory(id: string): AchievementCategory {
 }
 
 // Katalog direkt über Verweisung aus MASTER_ACHIEVEMENTS_DEFINITIONS erzeugt (Single Source of Truth)
-export const DEFAULT_ACHIEVEMENTS_CATALOG: AdminAchievement[] = MASTER_ACHIEVEMENTS_DEFINITIONS.map(def => {
+export const DEFAULT_ACHIEVEMENTS_CATALOG: AdminAchievement[] = MASTER_ACHIEVEMENTS_DEFINITIONS.map((def) => {
   const meta = ADMIN_ACHIEVEMENT_METADATA[def.id] || {
     category: inferAchievementCategory(def.id),
-    condition: def.description
+    condition: def.description,
   };
   return {
     id: def.id,
@@ -236,187 +241,54 @@ export const DEFAULT_ACHIEVEMENTS_CATALOG: AdminAchievement[] = MASTER_ACHIEVEME
     ...(def.earnedTogether ? { earnedTogether: true } : {}),
     category: meta.category,
     categoryLabel: CATEGORY_LABELS[meta.category],
-    condition: meta.condition
+    condition: meta.condition,
   };
 });
 
-const LOCAL_STORAGE_KEY = 'bundeswiega_custom_achievements_v1';
-
 /**
- * Lädt alle Achievements und wendet gespeicherte Admin-Anpassungen an.
+ * Rein lesend: Gibt alle Achievements ausschließlich aus MASTER_ACHIEVEMENTS_DEFINITIONS zurück.
+ * Alte localStorage-Einträge (bundeswiega_custom_achievements_v1) werden bewusst ignoriert.
  */
 export function loadAdminAchievements(): AdminAchievement[] {
-  let customizedMap: Record<string, Partial<AdminAchievement>> = {};
-  
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (stored) {
-        customizedMap = JSON.parse(stored);
-      }
-    } catch (e) {
-      console.warn('Fehler beim Laden angepasster Achievements aus localStorage:', e);
-    }
-  }
+  return DEFAULT_ACHIEVEMENTS_CATALOG;
+}
 
-  return DEFAULT_ACHIEVEMENTS_CATALOG.map(base => {
-    const custom = customizedMap[base.id];
-    if (!custom) {
-      return { ...base, isCustomized: false };
+/**
+ * Lädt rein lesend alle achievement_ids aus public.achievements, die nicht im Code-Katalog stehen.
+ */
+export async function fetchUnknownDatabaseAchievementIds(accessToken?: string): Promise<{
+  success: boolean;
+  totalRows?: number;
+  unknownIds?: UnknownDbAchievementEntry[];
+  error?: string;
+}> {
+  try {
+    const headers: Record<string, string> = {};
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    const res = await fetch('/api/admin/unknown-achievement-ids', {
+      method: 'GET',
+      headers,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        error: json?.error || `HTTP ${res.status}`,
+      };
     }
     return {
-      ...base,
-      title: custom.title ?? base.title,
-      description: custom.description ?? base.description,
-      icon: custom.icon ?? base.icon,
-      rarity: custom.rarity ?? base.rarity,
-      condition: custom.condition ?? base.condition,
-      isCustomized: true,
-      updatedAt: custom.updatedAt
+      success: true,
+      totalRows: typeof json.totalRows === 'number' ? json.totalRows : 0,
+      unknownIds: Array.isArray(json.unknownIds) ? json.unknownIds : [],
     };
-  });
-}
-
-/**
- * Speichert ein angepasstes Achievement in localStorage und synchronisiert es bei Bedarf mit Supabase.
- */
-export async function saveAdminAchievement(
-  updated: AdminAchievement,
-  options?: { localOnly?: boolean }
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    let customMap: Record<string, Partial<AdminAchievement>> = {};
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (stored) customMap = JSON.parse(stored);
-      } catch (e) {
-        console.warn('Ladefehler customMap:', e);
-      }
-      
-      customMap[updated.id] = {
-        title: updated.title,
-        description: updated.description,
-        icon: updated.icon,
-        rarity: updated.rarity,
-        condition: updated.condition,
-        updatedAt: new Date().toISOString()
-      };
-
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(customMap));
-    }
-
-    // In-Memory MASTER_ACHIEVEMENTS_DEFINITIONS synchronisieren falls vorhanden
-    const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === updated.id);
-    if (def) {
-      def.title = updated.title;
-      def.description = updated.description;
-      def.icon = updated.icon;
-      def.rarity = updated.rarity;
-    }
-
-    // Im Test-Vollzugriff ohne echte Admin-Rolle keine produktiven DB-Tabellen überschreiben
-    if (options?.localOnly) {
-      return { success: true };
-    }
-
-    // Supabase Update versuchen (falls Tabelle 'achievement_definitions' oder 'achievements' existiert)
-    if (isSupabaseConfigured()) {
-      try {
-        // Versuch 1: achievement_definitions Tabelle aktualisieren
-        const { error: defErr } = await supabase
-          .from('achievement_definitions')
-          .upsert({
-            id: updated.id,
-            title: updated.title,
-            description: updated.description,
-            icon: updated.icon,
-            rarity: updated.rarity,
-            condition: updated.condition,
-            category: updated.category,
-            updated_at: new Date().toISOString()
-          });
-        
-        if (defErr) {
-          // Falls keine dedizierte achievement_definitions Tabelle existiert, 
-          // optional bestehende achievements-Metadaten in der achievements-Tabelle aktualisieren
-          await supabase
-            .from('achievements')
-            .update({
-              title: updated.title,
-              description: updated.description,
-              icon: updated.icon,
-              rarity: updated.rarity
-            })
-            .eq('achievement_id', updated.id);
-        }
-      } catch (dbErr: any) {
-        // Nicht blockierend: localStorage hat bereits gesichert
-        console.warn('Supabase Achievement Sync Hinweis:', dbErr?.message || dbErr);
-      }
-    }
-
-    return { success: true };
   } catch (err: any) {
-    console.error('Fehler beim Speichern des Achievements:', err);
-    return { success: false, error: err.message || 'Unbekannter Fehler' };
+    return {
+      success: false,
+      error: err?.message || String(err),
+    };
   }
-}
-
-/**
- * Setzt ein Achievement auf die Standard-Definition zurück.
- */
-export function resetAdminAchievement(id: string): AdminAchievement | undefined {
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (stored) {
-        const customMap: Record<string, Partial<AdminAchievement>> = JSON.parse(stored);
-        delete customMap[id];
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(customMap));
-      }
-    } catch (e) {
-      console.warn('Fehler beim Zurücksetzen in localStorage:', e);
-    }
-  }
-
-  const base = DEFAULT_ACHIEVEMENTS_CATALOG.find(a => a.id === id);
-  if (base) {
-    const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === id);
-    if (def) {
-      def.title = base.title;
-      def.description = base.description;
-      def.icon = base.icon;
-      def.rarity = base.rarity;
-    }
-    return { ...base, isCustomized: false };
-  }
-  return undefined;
-}
-
-/**
- * Setzt alle Achievements auf den Werkszustand zurück.
- */
-export function resetAllAdminAchievements(): AdminAchievement[] {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.removeItem(LOCAL_STORAGE_KEY);
-    } catch (e) {
-      console.warn('Fehler beim Löschen des Achievement-Storage:', e);
-    }
-  }
-
-  DEFAULT_ACHIEVEMENTS_CATALOG.forEach(base => {
-    const def = MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === base.id);
-    if (def) {
-      def.title = base.title;
-      def.description = base.description;
-      def.icon = base.icon;
-      def.rarity = base.rarity;
-    }
-  });
-
-  return DEFAULT_ACHIEVEMENTS_CATALOG.map(b => ({ ...b, isCustomized: false }));
 }
 
 /**
@@ -432,150 +304,31 @@ export function getRarityBadgeProps(rarity: AchievementRarity): {
       return {
         label: 'Gewöhnlich',
         badgeClass: 'bg-slate-700/60 text-slate-300 border-slate-600',
-        dotColor: 'bg-slate-400'
+        dotColor: 'bg-slate-400',
       };
     case 'uncommon':
       return {
         label: 'Ungewöhnlich',
         badgeClass: 'bg-emerald-900/40 text-emerald-300 border-emerald-500/50',
-        dotColor: 'bg-emerald-400'
+        dotColor: 'bg-emerald-400',
       };
     case 'rare':
       return {
         label: 'Selten',
         badgeClass: 'bg-blue-900/40 text-blue-300 border-blue-500/50',
-        dotColor: 'bg-blue-400'
+        dotColor: 'bg-blue-400',
       };
     case 'epic':
       return {
         label: 'Episch',
         badgeClass: 'bg-purple-900/40 text-purple-300 border-purple-500/50',
-        dotColor: 'bg-purple-400'
+        dotColor: 'bg-purple-400',
       };
     case 'legendary':
       return {
         label: 'Legendär',
         badgeClass: 'bg-amber-900/40 text-amber-300 border-amber-500/60 shadow-[0_0_8px_rgba(245,158,11,0.25)]',
-        dotColor: 'bg-amber-400'
+        dotColor: 'bg-amber-400',
       };
   }
 }
-
-/**
- * Überprüft die bereits in SQL (Supabase) eingetragenen Achievements und aktualisiert
- * Name, Seltenheit oder Beschreibung in der Datenbank, falls es im Code Änderungen gibt.
- */
-export async function syncAchievementsWithDatabase(
-  achievementsToSync?: AdminAchievement[]
-): Promise<{
-  success: boolean;
-  totalChecked?: number;
-  totalUpdated?: number;
-  updatedCount?: number;
-  updatedAchievements?: Array<{ id: string; title: string; changes: string[] }>;
-  error?: string;
-}> {
-  const list = achievementsToSync || loadAdminAchievements();
-
-  // Versuch 1: Backend-API-Route (nutzt supabaseAdmin mit Service-Role-Rechten)
-  try {
-    const res = await fetch('/api/sync-achievements', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ achievements: list })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        return data;
-      }
-    }
-  } catch (apiErr) {
-    console.warn('API sync-achievements failed, falling back to direct Supabase client:', apiErr);
-  }
-
-  // Versuch 2: Direkter Supabase-Client Fallback
-  if (!isSupabaseConfigured()) {
-    return { success: false, error: 'Keine Verbindung zu Supabase konfiguriert.' };
-  }
-
-  try {
-    const { data: dbAchs, error: selectErr } = await supabase
-      .from('achievements')
-      .select('id, achievement_id, title, description, rarity, icon')
-      .range(0, 49999);
-
-    if (selectErr) {
-      return { success: false, error: selectErr.message };
-    }
-
-    const safeDbAchs = dbAchs || [];
-    const updatedItems: Array<{ id: string; title: string; changes: string[] }> = [];
-    let totalUpdated = 0;
-
-    for (const codeAch of list) {
-      if (!codeAch.id) continue;
-
-      const matchingRows = safeDbAchs.filter(
-        r => r.achievement_id === codeAch.id || (r.id === codeAch.id && !r.achievement_id) || (r.title && codeAch.title && r.title.toLowerCase() === codeAch.title.toLowerCase())
-      );
-
-      const rowsNeedingUpdate = matchingRows.filter(r => {
-        const titleDiff = codeAch.title && r.title !== codeAch.title;
-        const descDiff = codeAch.description && r.description !== codeAch.description;
-        const rarityDiff = codeAch.rarity && r.rarity !== codeAch.rarity;
-        return titleDiff || descDiff || rarityDiff;
-      });
-
-      if (rowsNeedingUpdate.length > 0) {
-        const changes: string[] = [];
-        const sample = rowsNeedingUpdate[0];
-        if (codeAch.title && sample.title !== codeAch.title) changes.push(`Name: "${sample.title}" -> "${codeAch.title}"`);
-        if (codeAch.rarity && sample.rarity !== codeAch.rarity) changes.push(`Seltenheit: "${sample.rarity}" -> "${codeAch.rarity}"`);
-        if (codeAch.description && sample.description !== codeAch.description) changes.push('Beschreibung aktualisiert');
-
-        const { error: updateErr } = await supabase
-          .from('achievements')
-          .update({
-            title: codeAch.title,
-            description: codeAch.description,
-            rarity: codeAch.rarity,
-            icon: codeAch.icon
-          })
-          .eq('achievement_id', codeAch.id);
-
-        if (codeAch.title) {
-          await supabase
-            .from('achievements')
-            .update({
-              title: codeAch.title,
-              description: codeAch.description,
-              rarity: codeAch.rarity,
-              icon: codeAch.icon
-            })
-            .eq('title', codeAch.title);
-        }
-
-        if (!updateErr) {
-          totalUpdated += rowsNeedingUpdate.length;
-          updatedItems.push({
-            id: codeAch.id,
-            title: codeAch.title,
-            changes
-          });
-        }
-      }
-    }
-
-    return {
-      success: true,
-      totalChecked: safeDbAchs.length,
-      totalUpdated,
-      updatedCount: updatedItems.length,
-      updatedAchievements: updatedItems
-    };
-  } catch (err: any) {
-    return { success: false, error: err?.message || String(err) };
-  }
-}
-

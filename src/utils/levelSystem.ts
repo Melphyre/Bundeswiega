@@ -165,18 +165,18 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 11,
     xpRequiredForLevel: 1000,
     cumulativeXp: 5500,
-    rewardTitle: 'Titel "Gramm-Chirurg" & Cyberpunk Pink/Gelb',
-    rewardDescription: 'Titel "Gramm-Chirurg" + Spezial-Design "Cyberpunk Pink/Gelb" (Namenskärtchen & Spielspalte) + Spalte Neon-Mint + Tabelle Giftgrün/Neon-Orange',
+    rewardTitle: 'Titel "Gramm-Chirurg" & Spalte Neon-Mint',
+    rewardDescription: 'Titel "Gramm-Chirurg" + Spalte Neon-Mint + Tabelle Giftgrün/Neon-Orange',
     rewardType: 'cosmetic',
-    icon: '🧬',
-    badgeText: 'Spezial-Design'
+    icon: '💎',
+    badgeText: 'Titel & Farben'
   },
   {
     level: 12,
     xpRequiredForLevel: 1100,
     cumulativeXp: 6600,
-    rewardTitle: 'Titel "Blind-Wieger" & Cyberpunk-Tabelle',
-    rewardDescription: 'Titel "Blind-Wieger" + Spezial-Design "Cyberpunk Pink/Gelb" für Ranglisten-Zeilen + Tabellen-Farbe Gold',
+    rewardTitle: 'Titel "Blind-Wieger" & Tabelle Gold',
+    rewardDescription: 'Titel "Blind-Wieger" + Tabellen-Farbe Gold (Effekt-Slots Lv. 12–20 in Vorbereitung)',
     rewardType: 'cosmetic',
     icon: '⚡',
     badgeText: 'Titel & Tabelle'
@@ -205,31 +205,31 @@ export const LEVEL_PROGRESSION_TABLE: LevelProgressionEntry[] = [
     level: 15,
     xpRequiredForLevel: 1400,
     cumulativeXp: 10500,
-    rewardTitle: 'Titel "Bundeswiega-Legende" & Aurora Komplett-Set',
-    rewardDescription: 'Titel "Bundeswiega-Legende" + Aurora Polarlichter (Namenskärtchen, Spielspalte & Ranglisten-Zeile)',
+    rewardTitle: 'Titel "Bundeswiega-Legende" & Gold-Set',
+    rewardDescription: 'Titel "Bundeswiega-Legende" + Goldene Spielspalte & Gold-Glow für Ranglisten-Zeilen',
     rewardType: 'cosmetic',
-    icon: '🌌',
-    badgeText: 'Aurora Komplett-Set'
+    icon: '👑',
+    badgeText: 'Gold-Legende'
   },
   {
     level: 16,
     xpRequiredForLevel: 1500,
     cumulativeXp: 12000,
-    rewardTitle: 'Titel "Nicht von dieser Welt" & Galaxie-Design',
-    rewardDescription: 'Titel "Nicht von dieser Welt" + Spezial-Design "Galaxie & Sterne" (Namenskärtchen & Spielspalte)',
-    rewardType: 'cosmetic',
-    icon: '🪐',
-    badgeText: 'Spezial-Design'
+    rewardTitle: 'Titel "Nicht von dieser Welt"',
+    rewardDescription: 'Neuer Spielertitel "Nicht von dieser Welt" (Stufe 16)',
+    rewardType: 'title',
+    icon: '✨',
+    badgeText: 'Titel'
   },
   {
     level: 17,
     xpRequiredForLevel: 1600,
     cumulativeXp: 13600,
-    rewardTitle: 'Titel "Null-Komma-Null" & Galaxie-Tabelle',
-    rewardDescription: 'Titel "Null-Komma-Null" + Spezial-Design "Galaxie & Sterne" für Ranglisten-Zeilen',
-    rewardType: 'cosmetic',
+    rewardTitle: 'Titel "Null-Komma-Null"',
+    rewardDescription: 'Neuer Spielertitel "Null-Komma-Null" (Stufe 17)',
+    rewardType: 'title',
     icon: '💚',
-    badgeText: 'Titel & Tabelle'
+    badgeText: 'Titel'
   },
   {
     level: 18,
@@ -358,16 +358,14 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 11:
       unlockedTitle = 'Gramm-Chirurg';
       unlockedTitles = ['Gramm-Chirurg'];
-      nameBgColor = 'cyberpunk_pink_yellow';
-      nameBgColorLabel = 'Cyberpunk Pink/Gelb';
-      ingameColumnTheme = 'cyberpunk_pink_yellow';
-      ingameColumnThemeLabel = 'Cyberpunk Pink/Gelb (Spalte)';
+      ingameColumnTheme = 'neon_mint:none';
+      ingameColumnThemeLabel = 'Neon-Mint (Spalte)';
       break;
     case 12:
       unlockedTitle = 'Blind-Wieger';
       unlockedTitles = ['Blind-Wieger'];
-      leaderboardRowTheme = 'cyberpunk_pink_yellow';
-      leaderboardRowThemeLabel = 'Cyberpunk Pink/Gelb (Tabelle)';
+      leaderboardRowTheme = 'gold_solid:none';
+      leaderboardRowThemeLabel = 'Gold (Tabelle)';
       break;
     case 13:
       unlockedTitle = 'Schwergewicht';
@@ -382,26 +380,18 @@ export const LEVEL_REWARDS: LevelReward[] = LEVEL_PROGRESSION_TABLE.map(entry =>
     case 15:
       unlockedTitle = 'Bundeswiega-Legende';
       unlockedTitles = ['Bundeswiega-Legende'];
-      nameBgColor = 'aurora_name_glow';
-      nameBgColorLabel = 'Aurora Polarlichter';
       ingameColumnTheme = 'gold_column';
-      ingameColumnThemeLabel = 'Aurora / Goldene Spielspalte';
+      ingameColumnThemeLabel = 'Goldene Spielspalte';
       leaderboardRowTheme = 'gold_glow';
-      leaderboardRowThemeLabel = 'Aurora / Gold-Glow';
+      leaderboardRowThemeLabel = 'Gold-Glow (Tabelle)';
       break;
     case 16:
       unlockedTitle = 'Nicht von dieser Welt';
       unlockedTitles = ['Nicht von dieser Welt'];
-      nameBgColor = 'galaxy_pattern';
-      nameBgColorLabel = 'Galaxie & Sterne';
-      ingameColumnTheme = 'galaxy_pattern';
-      ingameColumnThemeLabel = 'Galaxie & Sterne (Spalte)';
       break;
     case 17:
       unlockedTitle = 'Null-Komma-Null';
       unlockedTitles = ['Null-Komma-Null'];
-      leaderboardRowTheme = 'galaxy_pattern';
-      leaderboardRowThemeLabel = 'Galaxie & Sterne (Tabelle)';
       break;
     case 18:
       unlockedTitle = 'Unanfechtbar';
@@ -527,7 +517,7 @@ export const calculateGameXp = (params: GameXpParams): GameXpResult => {
 
   // 2. Special-Mode: Speedwiegen
   if (params.isSpeedMode) {
-    items.push({ label: 'Speedwiegen abgeschlossen', xp: 7, icon: '⏱️' });
+    items.push({ label: 'Speedwiegen abgeschlossen', xp: 7, icon: '⚡' });
     if (params.avg !== undefined && params.avg !== null) {
       const avg = Number(params.avg);
       if (avg <= 1.0) items.push({ label: 'Präzisions-Bonus (Ø ≤ 1,0g)', xp: 4, icon: '🎯' });

@@ -499,7 +499,7 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
     }
   }
 
-  // Level-Spezialdesigns / Verweise aus LEVEL_REWARDS (z. B. Level 11 cyberpunk_pink_yellow, Level 15 aurora_name_glow, Level 16 galaxy_pattern)
+  // Level-Spezialdesigns / Verweise aus LEVEL_REWARDS
   for (const lr of LEVEL_REWARDS) {
     if (!lr.nameBgColor) continue;
     const directColorKey = `name_bg:color:${lr.nameBgColor}`;
@@ -911,9 +911,9 @@ export function buildProgressionCatalog(): ProgressionCatalogSummary {
       });
     }
 
-    // Level-Spezialdesigns
+    // Level-Spezialdesigns (aktuell bereinigt; zukünftige Slots Lv. 12–20 in atmosphericEffectsConfig.ts)
     for (const design of SURFACE_SPECIAL_DESIGNS) {
-      const reqLevel = SURFACE_SPECIAL_LEVELS[design.id]?.[surface];
+      const reqLevel = SURFACE_SPECIAL_LEVELS[surface]?.[design.hashId];
       if (!reqLevel) continue;
       const key = `${keyPrefix}:special:${stripHash(design.id)}`;
       const item = upsertItem(key, {

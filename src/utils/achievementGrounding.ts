@@ -1,4 +1,4 @@
-import { MASTER_ACHIEVEMENTS_DEFINITIONS, normalizeGameMode } from '../constants';
+import { getAchievementMeta, normalizeGameMode } from '../constants';
 
 export interface GroundableGameResult {
   id?: string | number | null;
@@ -60,18 +60,15 @@ export function getAchievementTimestampMs(rawCreatedAt?: string | null): number 
 export function resolveCanonicalAchievementId(rawAch: any): string {
   if (!rawAch) return '';
   const rawId = String(rawAch.achievement_id || rawAch.id || '').trim();
-  const rawTitle = String(rawAch.title || '').trim();
-  const def =
-    MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === rawId) ||
-    (rawTitle
-      ? MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title.toLowerCase() === rawTitle.toLowerCase())
-      : undefined);
-  return String(def?.id || rawId || rawTitle).toLowerCase();
+  if (!rawId) return '';
+  const meta = getAchievementMeta(rawId, rawAch);
+  return String(meta.isKnown ? meta.id : rawId).toLowerCase();
 }
 
-function extractModeCategory(modeStr: string, achId?: string, tournamentName?: string): 'speed' | 'team' | 'turnier' | 'standard' {
+function extractModeCategory(modeStr: string, achId?: string, tournamentName?: string): 'speed' | 'team' | 'turnier' | 'duel' | 'standard' {
   const m = String(modeStr || '').toLowerCase();
   const id = String(achId || '').toLowerCase();
+  if (id.startsWith('duel_') || m.includes('1v1')) return 'duel';
   if (id.startsWith('speed_') || m.includes('speed')) return 'speed';
   if (id.startsWith('team_') || m.includes('team')) return 'team';
   if (id.startsWith('tournament_') || m.includes('turnier') || Boolean(tournamentName)) return 'turnier';
@@ -103,9 +100,11 @@ export function areAchievementAndGameModesCompatible(
     if (gameCat !== 'speed') return false;
   } else if (achCat === 'team') {
     if (gameCat !== 'team') return false;
+  } else if (achCat === 'duel') {
+    if (gameCat !== 'duel') return false;
   } else {
     // standard or turnier: Turnierspiel tables can have standard achievements saved under either Turnierspiel or Standardspiel
-    if (gameCat === 'speed' || gameCat === 'team') return false;
+    if (gameCat === 'speed' || gameCat === 'team' || gameCat === 'duel') return false;
   }
 
   const achSize = extractBottleSize(achModeRaw || '');

@@ -16,6 +16,14 @@ export function normalizeGameMode(rawMode?: string | null): string {
     return 'Speedwiegen (500ml)';
   }
 
+  // 1v1 / Duell variants
+  if (lower.includes('1v1') || lower.includes('1vs1') || lower.includes('1 gegen 1') || lower.includes('duell') || lower.includes('duel')) {
+    if (lower.includes('0,33') || lower.includes('0.33') || lower.includes('0,3') || lower.includes('330') || lower.includes('33l')) {
+      return '1v1 (0,33L)';
+    }
+    return '1v1 (500ml)';
+  }
+
   // Standardspiel variants
   if (lower.includes('standard')) {
     if (lower.includes('0,33') || lower.includes('0.33') || lower.includes('0,3') || lower.includes('330') || lower.includes('33l')) {
@@ -25,6 +33,8 @@ export function normalizeGameMode(rawMode?: string | null): string {
   }
 
   // Exact fallback checks
+  if (trimmed === '1v1 (0,33L)') return '1v1 (0,33L)';
+  if (trimmed === '1v1 (500ml)') return '1v1 (500ml)';
   if (trimmed === 'Speedwiegen (0,33L)') return 'Speedwiegen (0,33L)';
   if (trimmed === 'Speedwiegen (500ml)') return 'Speedwiegen (500ml)';
   if (trimmed === 'Standardspiel (0,33L)') return 'Standardspiel (0,33L)';

@@ -12,6 +12,7 @@ import {
   MONTHLY_STANDARD_ACHIEVEMENTS,
   evaluateMonthlyStandardWinAchievements,
 } from './achievements/monthlyStandardWins.js';
+import { DUEL_ACHIEVEMENTS_DEFINITIONS } from './achievements/duelAchievements.js';
 
 export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   id: string;
@@ -29,7 +30,7 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'drop_by_drop', title: 'Tropfen für Tropfen', description: 'Nie mehr als 5g Abstand in einer Runde gehabt', icon: '💧', rarity: 'rare' },
   { id: 'perfectionist', title: 'Jungfrau', description: 'Das Spiel mit 0 Strafpunkten beendet', icon: '✨', rarity: 'epic' },
   { id: 'poker_face', title: 'Poker Face', description: 'In 3 aufeinanderfolgenden Runden exakt denselben Abstand (±1g)', icon: '🃏', rarity: 'rare' },
-  { id: 'blitzstart', title: 'Blitzstart', description: 'Direkt in der ersten Runde exakt das Zielgewicht getroffen (0g Abstand)', icon: 'kart', rarity: 'epic' },
+  { id: 'blitzstart', title: 'Blitzstart', description: 'Direkt in der ersten Runde exakt das Zielgewicht getroffen (0g Abstand)', icon: '⚡', rarity: 'epic' },
   { id: 'double_hit', title: 'Doppel-Treffer', description: 'In zwei aufeinanderfolgenden Runden exakt das Zielgewicht getroffen (0g Abstand)', icon: '💫', rarity: 'legendary' },
 
   // Straf-Achievements
@@ -109,8 +110,8 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'standard_fallenkarte_aktiviert', title: 'Fallenkarte aktiviert', description: 'Sage eine Zahl neben einer Schnappszahl an und ein Mitspieler trifft exakt die Schnappszahl.', icon: '🃏', rarity: 'rare' },
   { id: 'standard_ins_eigene_loch_gefallen', title: 'Ins eigene Loch gefallen', description: 'Sage eine Zahl neben einer Schnappszahl an und treffe selbst exakt die Schnappszahl.', icon: '🕳️', rarity: 'epic' },
   { id: 'standard_doppelschnappsfalle', title: 'Doppelschnappsfalle', description: 'Sage eine Schnappszahl als Zielgewicht an.', icon: '🥂', rarity: 'common' },
-  { id: 'standard_vorsichtiger_schluck', title: 'Vorsichtiger Schluck', description: 'Sage ein Zielgewicht an, das weniger als 20 g unter dem höchsten verfügbaren Zielgewicht liegt.', icon: '💧', rarity: 'common' },
-  { id: 'standard_eine_gosch_voll', title: 'Eine Gosch voll', description: 'Sage ein Zielgewicht an, das weniger als 20 g über dem niedrigst möglichen Zielgewicht liegt.', icon: '🍺', rarity: 'common' },
+  { id: 'standard_vorsichtiger_schluck', title: 'Vorsichtiger Schluck', description: 'Sage ein Zielgewicht an, das weniger als 10 g unter dem höchsten verfügbaren Zielgewicht liegt.', icon: '💧', rarity: 'common' },
+  { id: 'standard_eine_gosch_voll', title: 'Eine Gosch voll', description: 'Sage ein Zielgewicht an, das weniger als 10 g über dem niedrigst möglichen Zielgewicht liegt.', icon: '🍺', rarity: 'common' },
 
   // Speedwiegen Achievements
   { id: 'speed_blitzpraezise', title: 'Blitzpräzise', description: 'Unter 3g Durchschnitt UND unter 90 Sekunden Gesamtzeit', icon: '⚡', rarity: 'epic' },
@@ -130,7 +131,7 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
   { id: 'speed_maxattack', title: 'Max-Attack', description: 'Auf allen Stufen exakt das Zielgewicht getroffen (0g Abstand auf jeder Stufe)', icon: '👑', rarity: 'legendary' },
   { id: 'speed_small_straight', title: 'Kleine Straße (Speed)', description: 'In 3 aufeinanderfolgenden Stufen immer um genau 1g auf- oder absteigenden Abstand erzielt (z.B. 1g, 2g, 3g oder 5g, 4g, 3g)', icon: '🛣️', rarity: 'rare' },
   { id: 'speed_large_straight', title: 'Große Straße (Speed)', description: 'In 5 aufeinanderfolgenden Stufen immer um genau 1g auf- oder absteigenden Abstand erzielt (z.B. 2g, 3g, 4g, 5g, 6g)', icon: '🛤️', rarity: 'legendary' },
-  { id: 'speed_superstart', title: 'Superstart', description: 'Auf der ersten Stufe exakt das Zielgewicht getroffen (0g Abstand)', icon: 'kart', rarity: 'epic' },
+  { id: 'speed_superstart', title: 'Superstart', description: 'Auf der ersten Stufe exakt das Zielgewicht getroffen (0g Abstand)', icon: '⚡', rarity: 'epic' },
   { id: 'speed_oedipus', title: 'Ödipus', description: 'Alle Abstände der Runde von Anfang bis Ende sind Primzahlen (2, 3, 5, 7, ...)', icon: '🏛️', rarity: 'legendary' },
   { id: 'speed_bleib_gerade', title: 'Bleib gerade', description: 'Alle Abstände der Runde von Anfang bis Ende sind gerade Zahlen (inkl. 0g)', icon: '📏', rarity: 'rare' },
   { id: 'speed_ungerade_bahn', title: 'Auf der ungeraden Bahn', description: 'Alle Abstände der Runde von Anfang bis Ende sind ungerade Zahlen', icon: '〰️', rarity: 'rare' },
@@ -184,7 +185,121 @@ export const MASTER_ACHIEVEMENTS_DEFINITIONS: Array<{
     icon: m.fallbackEmoji,
     rarity: m.rarity,
   })),
+
+  // 1v1-Duell-Achievements (Grundstock, Etappe C)
+  ...DUEL_ACHIEVEMENTS_DEFINITIONS.map((d) => ({
+    id: d.id,
+    title: d.title,
+    description: d.description,
+    icon: d.icon,
+    rarity: d.rarity,
+    ...(d.earnedTogether ? { earnedTogether: true } : {}),
+  })),
 ];
+
+export type AchievementRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export interface AchievementMeta {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  rarity: AchievementRarity;
+  earnedTogether?: boolean;
+  isKnown: boolean;
+}
+
+export interface LegacyAchievementMetaRow {
+  title?: string | null;
+  description?: string | null;
+  icon?: string | null;
+  rarity?: string | null;
+  earnedTogether?: boolean | null;
+  earned_together?: boolean | null;
+}
+
+const VALID_ACHIEVEMENT_RARITIES: ReadonlySet<string> = new Set([
+  'common',
+  'uncommon',
+  'rare',
+  'epic',
+  'legendary',
+]);
+
+const MASTER_ACHIEVEMENTS_BY_ID = new Map(
+  MASTER_ACHIEVEMENTS_DEFINITIONS.map((def) => [def.id, def])
+);
+
+const loggedUnknownAchievementIds = new Set<string>();
+
+function normalizeAchievementRarity(raw?: string | null): AchievementRarity {
+  const lowered = String(raw ?? '').trim().toLowerCase();
+  if (VALID_ACHIEVEMENT_RARITIES.has(lowered)) {
+    return lowered as AchievementRarity;
+  }
+  return 'common';
+}
+
+export function hasAchievementDefinition(achievementId?: string | null): boolean {
+  const normalizedId = String(achievementId ?? '').trim();
+  if (!normalizedId) return false;
+  return MASTER_ACHIEVEMENTS_BY_ID.has(normalizedId);
+}
+
+export function getUnknownAchievementIds(): string[] {
+  return Array.from(loggedUnknownAchievementIds).sort();
+}
+
+/**
+ * Zentrale Nachschlage-Funktion für Achievement-Metadaten (Single Source of Truth: MASTER_ACHIEVEMENTS_DEFINITIONS).
+ * Für unbekannte IDs (nicht in der Code-Liste) wird eine fehlertolerante Reserve aus ggf. vorhandenen
+ * DB-Zeilenwerten oder neutralen Platzhaltern zurückgegeben und die ID einmalig inkl. Gesamtliste im Debug-Log gemeldet.
+ */
+export function getAchievementMeta(
+  achievementId?: string | null,
+  legacyRow?: LegacyAchievementMetaRow | null
+): AchievementMeta {
+  const normalizedId = String(achievementId ?? '').trim();
+  const def = normalizedId ? MASTER_ACHIEVEMENTS_BY_ID.get(normalizedId) : undefined;
+
+  if (def) {
+    return {
+      id: def.id,
+      title: def.title,
+      description: def.description,
+      icon: def.icon,
+      rarity: def.rarity,
+      ...(def.earnedTogether ? { earnedTogether: true } : {}),
+      isKnown: true,
+    };
+  }
+
+  const logKey = normalizedId || '(leer)';
+  if (!loggedUnknownAchievementIds.has(logKey)) {
+    loggedUnknownAchievementIds.add(logKey);
+    console.debug(
+      `[Achievements] Unbekannte achievement_id: "${logKey}" | Gesamtliste unbekannter IDs (${loggedUnknownAchievementIds.size}):`,
+      Array.from(loggedUnknownAchievementIds).sort()
+    );
+  }
+
+  const fallbackTitle = String(legacyRow?.title ?? '').trim() || 'Unbekanntes Achievement';
+  const fallbackIcon = String(legacyRow?.icon ?? '').trim() || '🏆';
+  const fallbackDescription = String(legacyRow?.description ?? '').trim();
+  const fallbackRarity = normalizeAchievementRarity(legacyRow?.rarity);
+  const fallbackTogether = Boolean(legacyRow?.earnedTogether ?? legacyRow?.earned_together);
+
+  return {
+    id: normalizedId,
+    title: fallbackTitle,
+    description: fallbackDescription,
+    icon: fallbackIcon,
+    rarity: fallbackRarity,
+    ...(fallbackTogether ? { earnedTogether: true } : {}),
+    isKnown: false,
+  };
+}
+
 
 export function getTeamAlternatingPlayerSequence(teams: Team[]): Array<{ playerId: string; teamId: string }> {
   const sequence: Array<{ playerId: string; teamId: string }> = [];
@@ -512,7 +627,12 @@ export const checkAchievements = (
   }> = {};
 
   MASTER_ACHIEVEMENTS_DEFINITIONS.forEach(def => {
-    if (!def.id.startsWith('speed_') && !def.id.startsWith('team_') && !def.id.startsWith('tournament_')) {
+    if (
+      !def.id.startsWith('speed_') &&
+      !def.id.startsWith('team_') &&
+      !def.id.startsWith('tournament_') &&
+      !def.id.startsWith('duel_')
+    ) {
       achievementMap[def.id] = {
         id: def.id,
         title: def.title,
@@ -1292,10 +1412,10 @@ export const checkAchievements = (
 
         // 5. Vorsichtiger Schluck & 6. Eine Gosch voll (Randbereich-Ansagen)
         if (roundMaxTarget !== null && roundMinTarget !== null && roundMaxTarget >= roundMinTarget) {
-          if (roundTarget <= roundMaxTarget && (roundMaxTarget - roundTarget) < 20) {
+          if (roundTarget <= roundMaxTarget && (roundMaxTarget - roundTarget) < 10) {
             vorsichtigerSchluckNames.push(announcer.name);
           }
-          if (roundTarget >= roundMinTarget && (roundTarget - roundMinTarget) < 20) {
+          if (roundTarget >= roundMinTarget && (roundTarget - roundMinTarget) < 10) {
             eineGoschVollNames.push(announcer.name);
           }
         }

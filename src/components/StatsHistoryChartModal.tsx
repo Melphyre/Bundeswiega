@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { matchesGameMode } from '../constants';
+import { GAME_MODE_META, matchesGameMode } from '../constants';
 import { playButtonSound } from './FriendsModal';
 
 export type ChartModeKey = 'standard' | 'speed' | 'team';
@@ -413,20 +413,22 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
         }`}>
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
             {[
-              { key: 'standard' as ChartModeKey, icon: '⚖️', label: 'Standardspiel' },
-              { key: 'speed' as ChartModeKey, icon: '⚡', label: 'Speedwiegen' },
-              { key: 'team' as ChartModeKey, icon: '👥', label: 'Teamwiegen' }
+              { key: 'standard' as ChartModeKey, icon: GAME_MODE_META.standard.emoji, label: GAME_MODE_META.standard.label },
+              { key: 'speed' as ChartModeKey, icon: GAME_MODE_META.speed.emoji, label: GAME_MODE_META.speed.label },
+              { key: 'team' as ChartModeKey, icon: GAME_MODE_META.team.emoji, label: GAME_MODE_META.team.label }
             ].map((tab) => {
               const isSelected = activeMode === tab.key;
               return (
                 <button
                   key={tab.key}
                   type="button"
+                  title={!isSelected ? tab.label : undefined}
+                  aria-label={tab.label}
                   onClick={() => {
                     playButtonSound();
                     setActiveMode(tab.key);
                   }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                  className={`px-3 sm:px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wide flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
                     isSelected
                       ? 'bg-[#238183] text-white shadow-md'
                       : darkMode
@@ -435,7 +437,7 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
                   }`}
                 >
                   <span>{tab.icon}</span>
-                  <span>{tab.label}</span>
+                  <span className={isSelected ? 'inline' : 'hidden sm:inline'}>{tab.label}</span>
                 </button>
               );
             })}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../supabaseClient';
-import { matchesGameMode, normalizeGameMode, parseRecords } from '../constants';
+import { GAME_MODE_META, matchesGameMode, normalizeGameMode, parseRecords } from '../constants';
 import { calculateLevelFromXp } from '../utils/levelSystem';
 import { PlayerAvatar } from './PlayerAvatar';
 import { StandardPodiumBadge } from './StandardPodiumBadge';
@@ -9,13 +9,13 @@ import { PlayerNameTag } from './PlayerNameTag';
 import { PlayerLevelBadge } from './PlayerLevelBadge';
 import PlayerTitleBadge from './PlayerTitleBadge';
 import { Friend, ParsedRecord } from '../../types';
-import { MASTER_ACHIEVEMENTS_DEFINITIONS } from '../achievementsData';
+import { getAchievementMeta } from '../achievementsData';
 import AchievementBadge from './AchievementBadge';
 import { groundAndDeduplicatePlayerAchievements } from '../utils/achievementGrounding';
 import { sendFriendRequest, acceptFriendRequest } from '../services/friendService';
 import { isTestRoleUser } from '../utils/roleUtils';
 
-export type GameModeContextTab = 'Standard' | 'Standardspiel' | 'Speedwiegen' | 'Teamwiegen';
+export type GameModeContextTab = 'Standard' | 'Standardspiel' | '1v1' | 'Speedwiegen' | 'Teamwiegen';
 
 export interface PlayerDetailsModalProps {
   isOpen: boolean;
@@ -80,13 +80,14 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   onFriendStatusChanged
 }) => {
   // Normalize initial mode
-  const normalizedInitialMode = useMemo<'Standard' | 'Speedwiegen' | 'Teamwiegen'>(() => {
+  const normalizedInitialMode = useMemo<'Standard' | '1v1' | 'Speedwiegen' | 'Teamwiegen'>(() => {
+    if (activeTab === '1v1') return '1v1';
     if (activeTab === 'Speedwiegen') return 'Speedwiegen';
     if (activeTab === 'Teamwiegen') return 'Teamwiegen';
     return 'Standard';
   }, [activeTab]);
 
-  const [currentModeTab, setCurrentModeTab] = useState<'Standard' | 'Speedwiegen' | 'Teamwiegen'>(normalizedInitialMode);
+  const [currentModeTab, setCurrentModeTab] = useState<'Standard' | '1v1' | 'Speedwiegen' | 'Teamwiegen'>(normalizedInitialMode);
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'history' | 'achievements'>(initialSubTab || 'overview');
   const [isFullscreenAvatar, setIsFullscreenAvatar] = useState(false);
 
@@ -465,14 +466,18 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
     }> = {};
 
     const registerAch = (rawId: string, rawTitle: string, rawDesc: string, rawIcon: string, rawRarity: string, dateStr: string, modeStr?: string) => {
-      const def =
-        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === rawId) ||
-        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title.toLowerCase() === (rawTitle || '').toLowerCase());
-      const achId = def?.id || rawId || rawTitle;
-      const title = def?.title || rawTitle || achId;
-      const description = def?.description || rawDesc || '';
-      const icon = def?.icon || rawIcon || '🏆';
-      const rarity = def?.rarity || rawRarity || 'common';
+      const normalizedRawId = String(rawId || '').trim();
+      const meta = getAchievementMeta(normalizedRawId, {
+        title: rawTitle,
+        description: rawDesc,
+        icon: rawIcon,
+        rarity: rawRarity,
+      });
+      const achId = meta.id || normalizedRawId || 'unknown_badge';
+      const title = meta.title;
+      const description = meta.description;
+      const icon = meta.icon;
+      const rarity = meta.rarity;
 
       if (!map[achId]) {
         map[achId] = {
@@ -522,8 +527,19 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
       });
     }
 
-    return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [allParsed, playerName, dbAchievements, dbAchievementsLoaded]);
+    const rarityOrder: Record<string, number> = {
+      legendary: 5,
+      epic: 4,
+      rare: 3,
+      uncommon: 2,
+      common: 1,
+    };
+    return Object.values(map).sort((a, b) => {
+      const rDiff = (rarityOrder[b.rarity] || 0) - (rarityOrder[a.rarity] || 0);
+      if (rDiff !== 0) return rDiff;
+      return b.count - a.count;
+    });
+  }, [allParsed, playerName, dbAchievements, dbAchievementsLoaded, dbPlayerGames]);
 
   // Speed-Helper für Stufennormierung
   const getSpeedNormalized = (item: any) => {
@@ -557,6 +573,48 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
   // 1. STANDARD-MODUS STATISTIKEN
   const standardStats = useMemo(() => {
     const matches = playerMatches.filter(r => matchesGameMode(r.game_mode || r.gameMode, 'Standardspiel'));
+    const gamesCount = matches.length;
+    if (gamesCount === 0) {
+      return { gamesCount: 0, avg: 0, avgSchnaepse: 0, total: 0, bestAvg: 0, totalSchnaepse: 0 };
+    }
+
+    const sumAvg = matches.reduce((sum, g) => sum + Number(g.avg || 0), 0);
+    const avg = sumAvg / gamesCount;
+
+    const totalSchnaepse = matches.reduce((sum, g) => sum + Number(g.schnaepse ?? g.schnapse ?? g.schnaps ?? 0), 0);
+    const avgSchnaepse = totalSchnaepse / gamesCount;
+
+    const sumTotal = matches.reduce((sum, g) => {
+      const gTot = (g.total !== undefined && g.total !== null && !isNaN(Number(g.total)) && Number(g.total) > 0)
+        ? Number(g.total)
+        : (Number(g.avg || 0) + Number(g.schnaepse ?? g.schnapse ?? g.schnaps ?? 0));
+      return sum + gTot;
+    }, 0);
+    const total = sumTotal / gamesCount;
+    const bestAvg = Math.min(...matches.map(g => Number(g.avg || 0)));
+
+    return {
+      gamesCount,
+      avg: Number(avg.toFixed(2)),
+      avgSchnaepse: Number(avgSchnaepse.toFixed(2)),
+      total: Number(total.toFixed(2)),
+      bestAvg: Number(bestAvg.toFixed(2)),
+      totalSchnaepse
+    };
+  }, [playerMatches]);
+
+  // 1b. 1V1-MODUS STATISTIKEN
+  const duelStats = useMemo(() => {
+    const matches = playerMatches.filter(r => {
+      const m = String(r.game_mode || r.gameMode || '').toLowerCase();
+      return (
+        matchesGameMode(r.game_mode || r.gameMode, '1v1 (500ml)') ||
+        matchesGameMode(r.game_mode || r.gameMode, '1v1 (0,33L)') ||
+        m.includes('1v1') ||
+        m.includes('duell') ||
+        m.includes('duel')
+      );
+    });
     const gamesCount = matches.length;
     if (gamesCount === 0) {
       return { gamesCount: 0, avg: 0, avgSchnaepse: 0, total: 0, bestAvg: 0, totalSchnaepse: 0 };
@@ -843,6 +901,17 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
     let list = [...playerMatches];
     if (currentModeTab === 'Standard') {
       list = list.filter(r => matchesGameMode(r.game_mode || r.gameMode, 'Standardspiel'));
+    } else if (currentModeTab === '1v1') {
+      list = list.filter(r => {
+        const m = String(r.game_mode || r.gameMode || '').toLowerCase();
+        return (
+          matchesGameMode(r.game_mode || r.gameMode, '1v1 (500ml)') ||
+          matchesGameMode(r.game_mode || r.gameMode, '1v1 (0,33L)') ||
+          m.includes('1v1') ||
+          m.includes('duell') ||
+          m.includes('duel')
+        );
+      });
     } else if (currentModeTab === 'Speedwiegen') {
       list = list.filter(r => matchesGameMode(r.game_mode || r.gameMode, 'Speedwiegen'));
     } else if (currentModeTab === 'Teamwiegen') {
@@ -981,7 +1050,13 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
           <div className="flex items-center justify-between border-b border-gray-500/15 pb-3">
             <div className="flex items-center space-x-2.5">
               <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center text-base font-black">
-                {currentModeTab === 'Standard' ? '🍺' : currentModeTab === 'Speedwiegen' ? '⚡' : '🏆'}
+                {currentModeTab === 'Standard'
+                  ? GAME_MODE_META.standard.emoji
+                  : currentModeTab === '1v1'
+                    ? GAME_MODE_META.duel.emoji
+                    : currentModeTab === 'Speedwiegen'
+                      ? GAME_MODE_META.speed.emoji
+                      : GAME_MODE_META.team.emoji}
               </div>
               <div>
                 <h3 className="font-black text-sm uppercase tracking-wider flex items-center space-x-2">
@@ -1133,83 +1208,103 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                 (aktiv: {currentModeTab === 'Standard' ? 'Standardspiel' : currentModeTab})
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/10 dark:bg-white/5 border border-white/5">
-              <button
-                type="button"
-                onClick={() => setCurrentModeTab('Standard')}
-                className={`py-2 px-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center space-x-1.5 ${
-                  currentModeTab === 'Standard'
-                    ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
-                    : 'opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <span>🍺</span>
-                <span className="truncate">Standard</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentModeTab('Speedwiegen')}
-                className={`py-2 px-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center space-x-1.5 ${
-                  currentModeTab === 'Speedwiegen'
-                    ? 'bg-cyan-600 text-white shadow-md shadow-cyan-600/20'
-                    : 'opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <span>⚡</span>
-                <span className="truncate">Speedwiegen</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentModeTab('Teamwiegen')}
-                className={`py-2 px-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center space-x-1.5 ${
-                  currentModeTab === 'Teamwiegen'
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                    : 'opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <span>🏆</span>
-                <span className="truncate">Teamwiegen</span>
-              </button>
+            <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-black/10 dark:bg-white/5 border border-white/5">
+              {([
+                {
+                  id: 'Standard' as const,
+                  emoji: GAME_MODE_META.standard.emoji,
+                  label: GAME_MODE_META.standard.shortLabel,
+                  activeClass: 'bg-amber-500 text-white shadow-md shadow-amber-500/20',
+                },
+                {
+                  id: '1v1' as const,
+                  emoji: GAME_MODE_META.duel.emoji,
+                  label: GAME_MODE_META.duel.shortLabel,
+                  activeClass: 'bg-teal-600 text-white shadow-md shadow-teal-600/20',
+                },
+                {
+                  id: 'Speedwiegen' as const,
+                  emoji: GAME_MODE_META.speed.emoji,
+                  label: GAME_MODE_META.speed.shortLabel,
+                  activeClass: 'bg-cyan-600 text-white shadow-md shadow-cyan-600/20',
+                },
+                {
+                  id: 'Teamwiegen' as const,
+                  emoji: GAME_MODE_META.team.emoji,
+                  label: GAME_MODE_META.team.shortLabel,
+                  activeClass: 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20',
+                },
+              ]).map((modeTab) => {
+                const isActive = currentModeTab === modeTab.id;
+                return (
+                  <button
+                    key={modeTab.id}
+                    type="button"
+                    onClick={() => setCurrentModeTab(modeTab.id)}
+                    title={!isActive ? modeTab.label : undefined}
+                    aria-label={modeTab.label}
+                    aria-pressed={isActive}
+                    className={`py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      isActive
+                        ? `flex-1 px-3 ${modeTab.activeClass}`
+                        : 'shrink-0 px-3.5 sm:flex-1 sm:px-2 opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="text-sm leading-none shrink-0">{modeTab.emoji}</span>
+                    <span className={isActive ? 'inline whitespace-nowrap' : 'hidden sm:inline truncate'}>
+                      {modeTab.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Sub-Tabs: Übersicht vs. Verlauf vs. Achievements */}
-          <div className="flex items-center space-x-2 border-b border-gray-500/15 pb-2 text-xs font-bold overflow-x-auto scrollbar-thin">
+          <div className="flex items-center gap-1.5 sm:gap-2 border-b border-gray-500/15 pb-2 text-xs font-bold overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveSubTab('overview')}
-              className={`pb-1.5 px-3 border-b-2 font-black transition-all cursor-pointer flex items-center space-x-1.5 whitespace-nowrap ${
+              title={activeSubTab !== 'overview' ? 'Modus-Übersicht' : undefined}
+              aria-label="Modus-Übersicht"
+              className={`pb-1.5 px-2.5 sm:px-3 border-b-2 font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeSubTab === 'overview'
                   ? 'border-amber-500 text-amber-500'
                   : 'border-transparent opacity-60 hover:opacity-100'
               }`}
             >
               <span>📊</span>
-              <span>Modus-Übersicht</span>
+              <span className={activeSubTab === 'overview' ? 'inline' : 'hidden sm:inline'}>Modus-Übersicht</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('history')}
-              className={`pb-1.5 px-3 border-b-2 font-black transition-all cursor-pointer flex items-center space-x-1.5 whitespace-nowrap ${
+              title={activeSubTab !== 'history' ? `Spiel-Historie (${historyList.length})` : undefined}
+              aria-label={`Spiel-Historie (${historyList.length})`}
+              className={`pb-1.5 px-2.5 sm:px-3 border-b-2 font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeSubTab === 'history'
                   ? 'border-amber-500 text-amber-500'
                   : 'border-transparent opacity-60 hover:opacity-100'
               }`}
             >
               <span>📜</span>
-              <span>Spiel-Historie ({historyList.length})</span>
+              <span className={activeSubTab === 'history' ? 'inline' : 'hidden sm:inline'}>Spiel-Historie</span>
+              <span className="text-[10px] opacity-80">({historyList.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('achievements')}
-              className={`pb-1.5 px-3 border-b-2 font-black transition-all cursor-pointer flex items-center space-x-1.5 whitespace-nowrap ${
+              title={activeSubTab !== 'achievements' ? `Achievements (${playerAchievementsList.length})` : undefined}
+              aria-label={`Achievements (${playerAchievementsList.length})`}
+              className={`pb-1.5 px-2.5 sm:px-3 border-b-2 font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeSubTab === 'achievements'
                   ? 'border-amber-500 text-amber-500'
                   : 'border-transparent opacity-60 hover:opacity-100'
               }`}
             >
               <span>🏆</span>
-              <span>Achievements ({playerAchievementsList.length})</span>
+              <span className={activeSubTab === 'achievements' ? 'inline' : 'hidden sm:inline'}>Achievements</span>
+              <span className="text-[10px] opacity-80">({playerAchievementsList.length})</span>
             </button>
           </div>
 
@@ -1276,6 +1371,67 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                   {standardStats.gamesCount === 0 && (
                     <div className="text-center py-6 opacity-60 text-xs">
                       Keine Standardspiele für {playerName} in der Datenbank erfasst.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 1b. 1V1-MODUS ANSICHT */}
+              {currentModeTab === '1v1' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-black/20 border-white/5' : 'bg-gray-50 border-black/5'}`}>
+                      <span className="text-[10px] uppercase font-bold opacity-50 block mb-1">
+                        🎯 Ø Abweichung (avg)
+                      </span>
+                      <span className="text-2xl font-black text-emerald-400">
+                        {duelStats.gamesCount > 0 ? `${duelStats.avg.toFixed(2)}g` : '-'}
+                      </span>
+                      <span className="text-[10px] opacity-60 block mt-1">
+                        Bester Wert: {duelStats.gamesCount > 0 ? `${duelStats.bestAvg.toFixed(2)}g` : '-'}
+                      </span>
+                    </div>
+
+                    <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-black/20 border-white/5' : 'bg-gray-50 border-black/5'}`}>
+                      <span className="text-[10px] uppercase font-bold opacity-50 block mb-1">
+                        {GAME_MODE_META.duel.emoji} 1v1-Spiele Gesamt
+                      </span>
+                      <span className="text-2xl font-black text-teal-400">
+                        {duelStats.gamesCount}
+                      </span>
+                      <span className="text-[10px] opacity-60 block mt-1">
+                        1 gegen 1 (500ml & 0,33L)
+                      </span>
+                    </div>
+
+                    <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-black/20 border-white/5' : 'bg-gray-50 border-black/5'}`}>
+                      <span className="text-[10px] uppercase font-bold opacity-50 block mb-1">
+                        🍻 Ø Schnäpse pro Duell
+                      </span>
+                      <span className="text-2xl font-black text-yellow-400">
+                        {duelStats.gamesCount > 0 ? `${duelStats.avgSchnaepse.toFixed(2)}` : '-'}
+                      </span>
+                      <span className="text-[10px] opacity-60 block mt-1">
+                        Gesamt: {duelStats.totalSchnaepse} Schnäpse
+                      </span>
+                    </div>
+
+                    <div className={`p-4 rounded-2xl border ${darkMode ? 'bg-black/20 border-white/5' : 'bg-gray-50 border-black/5'}`}>
+                      <span className="text-[10px] uppercase font-bold opacity-50 block mb-1">
+                        👑 Ø Gesamtwert (total)
+                      </span>
+                      <span className="text-2xl font-black text-purple-400">
+                        {duelStats.gamesCount > 0 ? `${duelStats.total.toFixed(2)}` : '-'}
+                      </span>
+                      <span className="text-[10px] opacity-60 block mt-1">
+                        (Ø Abweichung + Ø Schnäpse)
+                      </span>
+                    </div>
+                  </div>
+
+                  {duelStats.gamesCount === 0 && (
+                    <div className="text-center py-6 opacity-60 text-xs">
+                      Keine 1v1-Spiele für {playerName} in der Datenbank erfasst.
                     </div>
                   )}
                 </div>
@@ -1433,6 +1589,97 @@ export const PlayerDetailsModal: React.FC<PlayerDetailsModalProps> = ({
                   )}
                 </div>
               )}
+
+              {/* Direkte Auflistung der Spieler-Achievements in der Profil-Übersicht */}
+              {!isBlockedTestProfileForViewer && (() => {
+                const totalAwardsCount = playerAchievementsList.reduce((acc, a) => acc + a.count, 0);
+                const previewAchs = playerAchievementsList.slice(0, 6);
+                const hasMoreAchs = playerAchievementsList.length > previewAchs.length;
+
+                return (
+                  <div className={`p-3.5 sm:p-4 rounded-2xl border space-y-3 ${darkMode ? 'bg-black/20 border-white/5' : 'bg-gray-50 border-black/5'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-black text-xs uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                        <span>🏆</span>
+                        <span>Achievements ({playerAchievementsList.length})</span>
+                        {totalAwardsCount > 0 && (
+                          <span className="text-[10px] font-bold normal-case opacity-60 text-current">
+                            · {totalAwardsCount}×
+                          </span>
+                        )}
+                      </h4>
+                      {playerAchievementsList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSubTab('achievements')}
+                          className="text-[11px] font-bold text-amber-500 hover:text-amber-400 cursor-pointer whitespace-nowrap transition-colors"
+                        >
+                          {hasMoreAchs ? `Alle ${playerAchievementsList.length} anzeigen →` : 'Details →'}
+                        </button>
+                      )}
+                    </div>
+
+                    {!dbAchievementsLoaded && playerAchievementsList.length === 0 ? (
+                      <div className="flex items-center justify-center py-4 gap-2 text-xs opacity-60">
+                        <i className="fas fa-spinner fa-spin text-amber-500"></i>
+                        <span>Lade Achievements...</span>
+                      </div>
+                    ) : previewAchs.length === 0 ? (
+                      <p className="text-xs opacity-60 text-center py-3">
+                        Noch keine Achievements freigeschaltet.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {previewAchs.map((ach) => {
+                          const rarityBadge = {
+                            common: 'bg-gray-500/20 text-gray-400 border-gray-500/30',
+                            uncommon: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+                            rare: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
+                            epic: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+                            legendary: 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                          }[ach.rarity] || 'bg-gray-500/20 text-gray-400 border-gray-500/30';
+
+                          return (
+                            <div
+                              key={`ov_${ach.id}`}
+                              className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${
+                                darkMode ? 'bg-slate-800/70 border-slate-700/70' : 'bg-white border-gray-200'
+                              }`}
+                            >
+                              <div className="shrink-0">
+                                <AchievementBadge
+                                  achievementId={ach.id}
+                                  rarity={ach.rarity}
+                                  className="w-9 h-9"
+                                  fallbackEmoji={ach.icon}
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="font-black text-xs truncate">{ach.title}</span>
+                                  <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">
+                                    {ach.count}×
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                  <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full border ${rarityBadge}`}>
+                                    {ach.rarity}
+                                  </span>
+                                  {ach.dates.length > 0 && (
+                                    <span className="text-[10px] opacity-55 truncate">
+                                      {ach.dates[ach.dates.length - 1]}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

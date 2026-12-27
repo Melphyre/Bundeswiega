@@ -1335,11 +1335,12 @@ export function getUserQuestCounters(
         })
       : [];
 
-  const hasAchSince = (achIds: string[], titles: string[], startMs: number) => {
+  const hasAchSince = (achIds: string[], _titles: string[], startMs: number) => {
     if (!Array.isArray(myAchievementsData)) return 0;
     return myAchievementsData.filter(a => {
       if (a.unlocked === false || a.is_unlocked === false) return false;
-      const idMatch = achIds.includes(a.achievement_id) || achIds.includes(a.id) || (a.title && titles.includes(a.title));
+      const achId = String(a.achievement_id || a.id || '').trim();
+      const idMatch = achId !== '' && achIds.includes(achId);
       if (!idMatch) return false;
       const ts = getQuestEventTimestampMs(a);
       return ts !== null && ts >= startMs;

@@ -10,6 +10,10 @@ interface ScaleBarProps {
   compact?: boolean;
   darkMode?: boolean;
   onApplyOverride?: () => void;
+  /** Versteckt die Live-Grammzahl (z. B. Blind-Übernahme für eigenes Gefäß im Modus „Eine Waage“) */
+  hideWeightValue?: boolean;
+  /** Erlaubt den Debug-Schalter auch in der kompakten Ansicht (weiterhin nur für Admins!) */
+  allowDebug?: boolean;
 }
 
 const STATUS_MAP: Record<string, string> = {
@@ -25,6 +29,8 @@ export const ScaleBar: React.FC<ScaleBarProps> = ({
   compact = false,
   darkMode = true,
   onApplyOverride,
+  hideWeightValue = false,
+  allowDebug = false,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -85,7 +91,9 @@ export const ScaleBar: React.FC<ScaleBarProps> = ({
           )}
 
           <span className="ml-1 text-xl font-black tabular-nums whitespace-nowrap">
-            {scale.liveWeight ? formatGramsDe(scale.liveWeight.grams) : '— g'}
+            {hideWeightValue
+              ? (scale.liveWeight ? '??? g' : '— g')
+              : (scale.liveWeight ? formatGramsDe(scale.liveWeight.grams) : '— g')}
           </span>
 
           {scale.liveWeight && (
@@ -159,7 +167,7 @@ export const ScaleBar: React.FC<ScaleBarProps> = ({
         </div>
       )}
 
-      {!compact && scale.isAdminDebugAllowed && (
+      {(!compact || allowDebug) && scale.isAdminDebugAllowed && (
         <div className={`mt-2.5 border-t pt-2 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className="flex items-center justify-between gap-2 text-xs">
             <label

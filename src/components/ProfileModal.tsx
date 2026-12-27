@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../supabaseClient';
-import { BRAND_COLOR, matchesGameMode, normalizeGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS } from '../constants';
+import { BRAND_COLOR, GAME_MODE_META, matchesGameMode, normalizeGameMode, calculateUserModeStats, MASTER_ACHIEVEMENTS_DEFINITIONS, getAchievementMeta } from '../constants';
 import AchievementBadge from './AchievementBadge';
 import MonthAchievementBadge from './MonthAchievementBadge';
 import { MONTHLY_STANDARD_ACHIEVEMENTS } from '../achievements/monthlyStandardWins';
@@ -1069,6 +1069,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const getActiveCategory = (tab: string) => {
     const l = (tab || '').toLowerCase();
     if (l.includes('standard')) return 'standard';
+    if (l.includes('1v1') || l.includes('duell') || l.includes('duel')) return '1v1';
     if (l.includes('speed')) return 'speed';
     if (l.includes('team')) return 'Teamwiegen';
     if (l.includes('turnier')) return 'turnier';
@@ -1081,6 +1082,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const effectiveGameMode = (() => {
     if (activeCategory === 'standard') {
       return volumeFilter === '0,33L' ? 'Standardspiel (0,33L)' : 'Standardspiel (500ml)';
+    }
+    if (activeCategory === '1v1') {
+      return volumeFilter === '0,33L' ? '1v1 (0,33L)' : '1v1 (500ml)';
     }
     if (activeCategory === 'speed') {
       return volumeFilter === '0,33L' ? 'Speedwiegen (0,33L)' : 'Speedwiegen (500ml)';
@@ -1258,11 +1262,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   // Modus- & Flaschengrößen-genaue Filterung der eigenen Achievements (analog zu den Spielstatistiken)
   const filteredAchievementsForMode = dedupedAchievements.filter((a: any) => {
     if (effectiveGameMode === 'alle') return true;
-    const rawId = String(a.achievement_id || a.id || '').toLowerCase();
-    const def =
-      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === a.achievement_id || d.id === a.id) ||
-      MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === a.title);
-    const resolvedId = (def?.id || rawId).toLowerCase();
+    const rawId = String(a.achievement_id || a.id || '').trim();
+    const meta = getAchievementMeta(rawId, a);
+    const resolvedId = (meta.isKnown ? meta.id : rawId).toLowerCase();
     const modeStr = String(a.game_mode || '').trim().toLowerCase();
 
     if (activeCategory === 'speed') {
@@ -1280,11 +1282,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       return resolvedId.startsWith('tournament_') || modeStr.includes('turnier') || modeStr.includes('tournament');
     }
 
+    if (activeCategory === '1v1') {
+      const isDuelAch =
+        resolvedId.startsWith('duel_') ||
+        modeStr.includes('1v1') ||
+        modeStr.includes('duell') ||
+        modeStr.includes('duel');
+      if (!isDuelAch) return false;
+      const effectiveItemMode = modeStr ? a.game_mode : '1v1 (500ml)';
+      return matchesGameMode(effectiveItemMode, effectiveGameMode);
+    }
+
     if (activeCategory === 'standard') {
       if (
         resolvedId.startsWith('speed_') ||
         resolvedId.startsWith('team_') ||
-        resolvedId.startsWith('tournament_')
+        resolvedId.startsWith('tournament_') ||
+        resolvedId.startsWith('duel_')
       ) {
         return false;
       }
@@ -1293,7 +1307,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         (modeStr.includes('speed') ||
           modeStr.includes('team') ||
           modeStr.includes('turnier') ||
-          modeStr.includes('tournament'))
+          modeStr.includes('tournament') ||
+          modeStr.includes('1v1') ||
+          modeStr.includes('duell') ||
+          modeStr.includes('duel'))
       ) {
         return false;
       }
@@ -1341,20 +1358,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     dedupedAchievements.forEach((ach: any) => {
       if (!ach) return;
-      const def =
-        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.id === ach.achievement_id || d.id === ach.id) ||
-        MASTER_ACHIEVEMENTS_DEFINITIONS.find(d => d.title === ach.title);
-      const groupKey = def?.id || ach.achievement_id || ach.title || 'unknown_badge';
+      const rawId = String(ach.achievement_id || ach.id || '').trim();
+      const meta = getAchievementMeta(rawId, ach);
+      const groupKey = meta.id || rawId || 'unknown_badge';
       const dateStr = formatAchievementDate(ach.date, ach.created_at || ach.unlocked_at || ach.timestamp) || 'Unbekannt';
 
       let entry = map.get(groupKey);
       if (!entry) {
         entry = {
           key: groupKey,
-          icon: def?.icon || ach.icon || '🏆',
-          rarity: def?.rarity || ach.rarity || 'common',
-          title: def?.title || ach.title || 'Badge',
-          description: def?.description || ach.description || '',
+          icon: meta.icon,
+          rarity: meta.rarity,
+          title: meta.title,
+          description: meta.description,
           count: 0,
           dateCounts: new Map<string, number>()
         };
@@ -1381,11 +1397,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   // Zusammengefasste Subtab-Liste
   const modeSubTabs = [
-    { key: 'alle', icon: '📊', label: 'Alle Modis' },
-    { key: 'standard', icon: '⚖️', label: 'Standardspiel' },
-    { key: 'speed', icon: '⚡', label: 'Speedwiegen' },
-    { key: 'Teamwiegen', icon: '👥', label: 'Teamwiegen' },
-    { key: 'turnier', icon: '🏆', label: 'Turnier' }
+    { key: 'alle', icon: GAME_MODE_META.all.emoji, label: GAME_MODE_META.all.label },
+    { key: 'standard', icon: GAME_MODE_META.standard.emoji, label: GAME_MODE_META.standard.label },
+    { key: '1v1', icon: GAME_MODE_META.duel.emoji, label: GAME_MODE_META.duel.shortLabel },
+    { key: 'speed', icon: GAME_MODE_META.speed.emoji, label: GAME_MODE_META.speed.label },
+    { key: 'Teamwiegen', icon: GAME_MODE_META.team.emoji, label: GAME_MODE_META.team.label },
+    { key: 'turnier', icon: GAME_MODE_META.tournament.emoji, label: GAME_MODE_META.tournament.label }
   ];
 
   return (
@@ -1744,7 +1761,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   const pokerStartMs = qpPoker?.created_at ? getQuestEventTimestampMs({ created_at: qpPoker.created_at }) : null;
                   const pokerFaceCount = (qpPoker && pokerStartMs !== null)
                     ? dedupedAchievements.filter((a: any) => {
-                        if (!((a.achievement_id === 'poker_face' || a.id === 'poker_face' || a.title === 'Poker Face') && a.unlocked !== false && a.is_unlocked !== false)) {
+                        if (!((a.achievement_id === 'poker_face' || a.id === 'poker_face') && a.unlocked !== false && a.is_unlocked !== false)) {
                           return false;
                         }
                         const ts = getQuestEventTimestampMs(a);
@@ -2237,7 +2254,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
 
                   {/* Schieberegler an der rechten oberen Ecke (500ml vs 0,33L) */}
-                  {(activeCategory === 'standard' || activeCategory === 'speed') && (
+                  {(activeCategory === 'standard' || activeCategory === '1v1' || activeCategory === 'speed') && (
                     <div id="records-volume-toggle-container" className="flex items-center self-end sm:self-auto gap-2 bg-black/5 dark:bg-white/5 border border-gray-500/20 px-3 py-1.5 rounded-xl shadow-sm">
                       <button
                         type="button"
@@ -2385,11 +2402,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         ? 'Speed-Achievements'
                         : isStandardModeView
                           ? 'Standard-Achievements'
-                          : activeCategory === 'Teamwiegen'
-                            ? 'Team-Achievements'
-                            : activeCategory === 'turnier'
-                              ? 'Turnier-Achievements'
-                              : 'Errungenschaften'}
+                          : activeCategory === '1v1'
+                            ? '1v1-Achievements'
+                            : activeCategory === 'Teamwiegen'
+                              ? 'Team-Achievements'
+                              : activeCategory === 'turnier'
+                                ? 'Turnier-Achievements'
+                                : 'Errungenschaften'}
                     </span>
                     {isSpeedModeView && (
                       <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
@@ -2399,6 +2418,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     {isStandardModeView && (
                       <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
                         im Standardspiel ({volumeFilter})
+                      </div>
+                    )}
+                    {activeCategory === '1v1' && (
+                      <div className={`mt-1.5 text-[10px] font-semibold leading-tight ${darkMode ? 'text-slate-400' : 'text-gray-600'}`}>
+                        im 1v1-Modus ({volumeFilter})
                       </div>
                     )}
                     {activeCategory === 'Teamwiegen' && (

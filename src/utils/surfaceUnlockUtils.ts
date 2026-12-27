@@ -12,10 +12,7 @@ import {
 export type SurfaceTarget = 'column' | 'tableRow';
 export type SurfaceRenderMode = 'nametag' | 'column' | 'tableRow';
 
-export type SurfaceSpecialDesignId =
-  | 'cyberpunk_pink_yellow'
-  | 'aurora_name_glow'
-  | 'galaxy_pattern';
+export type SurfaceSpecialDesignId = string;
 
 export interface SurfaceQuestUnlockInput {
   completedQuestIds: ReadonlySet<string> | readonly string[];
@@ -106,16 +103,8 @@ export const SURFACE_ANIMATION_QUESTS: Record<
 };
 
 export const SURFACE_SPECIAL_LEVELS: Record<SurfaceTarget, Record<string, number>> = {
-  column: {
-    '#cyberpunk_pink_yellow': 11,
-    '#aurora_name_glow': 15,
-    '#galaxy_pattern': 16,
-  },
-  tableRow: {
-    '#cyberpunk_pink_yellow': 12,
-    '#aurora_name_glow': 15,
-    '#galaxy_pattern': 17,
-  },
+  column: {},
+  tableRow: {},
 };
 
 export interface SurfaceSpecialDesignOption {
@@ -132,53 +121,24 @@ export interface SurfaceSpecialDesignOption {
   tableRowLevel: number;
 }
 
-export const SURFACE_SPECIAL_DESIGNS: SurfaceSpecialDesignOption[] = [
-  {
-    id: 'cyberpunk_pink_yellow',
-    hashId: '#cyberpunk_pink_yellow',
-    label: 'Cyberpunk Pink/Gelb',
-    icon: '🧬',
-    description: 'Kontraststarkes Pink-Gelb-Neon-Spezialdesign mit digitalem Schimmer',
-    fallbackColorId: 'pink',
-    fallbackAnimationId: 'cyberpunk',
-    accentHex: '#FACC15',
-    nametagLevel: 11,
-    columnLevel: 11,
-    tableRowLevel: 12,
-  },
-  {
-    id: 'aurora_name_glow',
-    hashId: '#aurora_name_glow',
-    label: 'Aurora Polarlichter',
-    icon: '🌌',
-    description: 'Fließendes Polarlicht-Spezialdesign aus dem Level-15-Legendenpaket',
-    fallbackColorId: 'turquoise',
-    fallbackAnimationId: 'flag',
-    accentHex: '#2DD4BF',
-    nametagLevel: 15,
-    columnLevel: 15,
-    tableRowLevel: 15,
-  },
-  {
-    id: 'galaxy_pattern',
-    hashId: '#galaxy_pattern',
-    label: 'Galaxie & Sterne',
-    icon: '🪐',
-    description: 'Tiefes Weltraum-Spezialdesign mit Nebel-Gradient und funkelnden Sternen',
-    fallbackColorId: 'deep_purple',
-    fallbackAnimationId: 'glitter',
-    accentHex: '#A855F7',
-    nametagLevel: 16,
-    columnLevel: 16,
-    tableRowLevel: 17,
-  },
-];
+export const SURFACE_SPECIAL_DESIGNS: SurfaceSpecialDesignOption[] = [];
 
 const SPECIAL_DESIGN_IDS = new Set<string>(SURFACE_SPECIAL_DESIGNS.map(s => s.id));
 
 /**
+ * Entfernte Spezial-Designs fallen sicher auf "Ohne Effekt" / Standard zurück.
+ */
+const REMOVED_SPECIAL_DESIGN_IDS = new Set<string>([
+  'cyberpunk_pink_yellow',
+  'aurora_name_glow',
+  'galaxy_pattern',
+  'diamond_crown',
+  'rainbow_aurora',
+]);
+
+/**
  * Einmalige Legacy-Migration alter Spalten-/Tabellen-Design-IDs auf die nächstliegenden
- * Namenskärtchen-Keys (color:animation bzw. Spezialdesign-Key).
+ * Namenskärtchen-Keys (color:animation). Entfernte Spezial-Designs fallen auf 'none:none' zurück.
  */
 export const LEGACY_COLUMN_THEME_MAP: Record<string, string> = {
   bronze_highlight: 'gold_solid:none',
@@ -186,7 +146,7 @@ export const LEGACY_COLUMN_THEME_MAP: Record<string, string> = {
   lightning_bolts: 'blue:lightning',
   gold_column: 'gold_solid:none',
   plasma_wave: 'deep_purple:waves',
-  diamond_crown: 'aurora_name_glow',
+  diamond_crown: 'none:none',
 };
 
 export const LEGACY_TABLE_ROW_THEME_MAP: Record<string, string> = {
@@ -195,7 +155,7 @@ export const LEGACY_TABLE_ROW_THEME_MAP: Record<string, string> = {
   brushed_steel: 'black:flag',
   gold_glow: 'gold_solid:glitter',
   royal_blue_gold: 'royal_blue:glitter',
-  rainbow_aurora: 'aurora_name_glow',
+  rainbow_aurora: 'none:none',
 };
 
 export const stripHash = (id?: string | null): string =>
@@ -289,7 +249,7 @@ export interface LegacySurfaceMappingResult {
 
 /**
  * Mappt Legacy-Spalten-/Tabellen-IDs sicher auf das einheitliche Namenskärtchen-Key-Format.
- * Spezialdesigns bleiben als eigene Keys erhalten ('cyberpunk_pink_yellow', 'aurora_name_glow', 'galaxy_pattern').
+ * Entfernte Spezial-Designs fallen sicher auf 'none:none' (Standard / Ohne Effekt) zurück.
  */
 export function mapLegacySurfaceTheme(
   rawId?: string | null,
@@ -303,6 +263,10 @@ export function mapLegacySurfaceTheme(
   const lowered = original.toLowerCase().replace(/^#+/, '');
   if (!lowered || lowered === 'none' || lowered === 'none:none' || lowered === 'transparent') {
     return { key: 'none:none', wasLegacy: false, originalId: original };
+  }
+
+  if (REMOVED_SPECIAL_DESIGN_IDS.has(lowered)) {
+    return { key: 'none:none', wasLegacy: true, originalId: original };
   }
 
   const legacyMap = target === 'column' ? LEGACY_COLUMN_THEME_MAP : LEGACY_TABLE_ROW_THEME_MAP;
@@ -320,11 +284,15 @@ export function mapLegacySurfaceTheme(
 
   // Normale color:animation Keys (# entfernen falls vorhanden)
   if (lowered.includes(':')) {
-    const [cPart, aPart] = lowered.split(':').map(part => stripHash(part));
-    const parsed = parseNameBg(`${cPart || 'none'}:${aPart || 'none'}`);
+    const [rawColor, rawAnim] = lowered.split(':').map(part => stripHash(part));
+    if (REMOVED_SPECIAL_DESIGN_IDS.has(rawColor)) {
+      return { key: 'none:none', wasLegacy: true, originalId: original };
+    }
+    const cleanAnim = REMOVED_SPECIAL_DESIGN_IDS.has(rawAnim) ? 'none' : rawAnim || 'none';
+    const parsed = parseNameBg(`${rawColor || 'none'}:${cleanAnim}`);
     return {
       key: parsed.compositeKey,
-      wasLegacy: original.includes('#'),
+      wasLegacy: original.includes('#') || REMOVED_SPECIAL_DESIGN_IDS.has(rawAnim),
       originalId: original,
     };
   }

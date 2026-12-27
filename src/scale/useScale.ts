@@ -349,7 +349,7 @@ export function useScale({
   const connect = useCallback(async () => {
     if (!isSupported) {
       setStatus('error');
-      setErrorMessage('Bitte Chrome oder Opera auf Android/PC/Mac verwenden.');
+      setErrorMessage('Bitte Chrome oder Edge (Android, PC, Mac) per HTTPS verwenden. Auf dem iPhone nicht möglich.');
       return;
     }
 

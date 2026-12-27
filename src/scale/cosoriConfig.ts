@@ -21,6 +21,20 @@ export const COSORI_CONFIG = {
   reconnectBaseDelayMs: 1200,
 } as const;
 
+/**
+ * Zentrale Rundungsart für Zehntelgramm -> ganze Gramm.
+ * Die Cosori CNS-R101S liefert 0,1-g-Schritte, das Display zeigt ganze Gramm.
+ * Bei Bedarf anhand des physischen Displays auf 'floor' oder 'ceil' umstellen.
+ */
+export const SCALE_ROUNDING_MODE: 'round' | 'floor' | 'ceil' = 'round';
+
+export function roundScaleGrams(rawGrams: number): number {
+  if (!Number.isFinite(rawGrams)) return 0;
+  if (SCALE_ROUNDING_MODE === 'floor') return Math.floor(rawGrams);
+  if (SCALE_ROUNDING_MODE === 'ceil') return Math.ceil(rawGrams);
+  return Math.round(rawGrams);
+}
+
 export interface ParsedWeight {
   /** Gewicht in Gramm (0,1-g-Schritte, negative Werte bei Tara erlaubt) */
   grams: number;
@@ -68,19 +82,31 @@ export function formatGramsDe(grams: number): string {
   })} g`;
 }
 
-export function isCompatibleScaleBrowser(): boolean {
+export function isScaleSecureContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.isSecureContext);
+}
+
+export function getScaleUnsupportedReason(): string | null {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return false;
+    return 'Web Bluetooth ist in dieser Umgebung nicht verfügbar.';
+  }
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    return 'Auf dem iPhone/iPad wird Web Bluetooth nicht unterstützt. Bitte Werte manuell eingeben.';
+  }
+  if (!window.isSecureContext) {
+    return 'Web Bluetooth erfordert HTTPS. Bitte die Seite über https:// öffnen.';
   }
   const hasBluetooth =
     typeof navigator.bluetooth !== 'undefined' &&
     typeof navigator.bluetooth.requestDevice === 'function';
-  if (!hasBluetooth) return false;
+  if (!hasBluetooth) {
+    return 'Dieser Browser unterstützt kein Web Bluetooth. Bitte Chrome oder Edge (Android, PC, Mac) verwenden.';
+  }
+  return null;
+}
 
-  const ua = navigator.userAgent || '';
-  if (/iPhone|iPad|iPod/i.test(ua)) return false;
-
-  const isOpera = /OPR\/|Opera/i.test(ua);
-  const isChrome = /Chrome\/|Chromium\/|CriOS\//i.test(ua) && !/Edg\//i.test(ua);
-  return isChrome || isOpera;
+export function isCompatibleScaleBrowser(): boolean {
+  return getScaleUnsupportedReason() === null;
 }

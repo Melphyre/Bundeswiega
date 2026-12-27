@@ -22,6 +22,7 @@ interface ChartPoint {
   schnaepse: number;
   total: number;
   timeSec: number;
+  avgTimePerLevel: number;
   score: number;
 }
 
@@ -215,6 +216,7 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
       const timeSec = isSpeed ? getSpeedTimeSec(g) : 0;
       const gesamtabstand = isSpeed ? getSpeedGesamtabstand(g) : rawAvg;
       const avg = isSpeed ? gesamtabstand / levels : rawAvg;
+      const avgTimePerLevel = isSpeed ? timeSec / levels : 0;
       const speedScore = isSpeed ? Math.round(((gesamtabstand / levels) + (timeSec / levels)) * 100) / 100 : 0;
       const total =
         g.total !== undefined && g.total !== null && !isNaN(Number(g.total)) && Number(g.total) > 0
@@ -228,6 +230,7 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
         schnaepse,
         total: Number(total.toFixed(2)),
         timeSec: Number(timeSec.toFixed(1)),
+        avgTimePerLevel: Number(avgTimePerLevel.toFixed(2)),
         score: speedScore
       };
     });
@@ -244,6 +247,7 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
       schnaepse: item.schnaepse,
       total: item.total,
       timeSec: item.timeSec,
+      avgTimePerLevel: item.avgTimePerLevel,
       score: item.score
     }));
   }, [games, activeMode, volumeFilter]);
@@ -263,13 +267,13 @@ export const StatsHistoryChartModal: React.FC<StatsHistoryChartModalProps> = ({
         },
         {
           id: 'time',
-          label: 'Zeit (Sek.)',
-          shortLabel: 'Zeit',
+          label: 'Ø Zeit / Runde (Sek.)',
+          shortLabel: 'Ø Zeit / Runde',
           color: '#10b981',
           visible: showTime,
           toggle: () => setShowTime(v => !v),
-          getValue: (p: ChartPoint) => p.timeSec,
-          formatValue: (v: number) => `${v.toFixed(1)}s`
+          getValue: (p: ChartPoint) => p.avgTimePerLevel,
+          formatValue: (v: number) => `${v.toFixed(2)}s`
         },
         {
           id: 'score',

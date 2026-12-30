@@ -26,6 +26,7 @@ interface Props {
   theme: SeasonThemeId;
   auroraActive: boolean;
   rainActive?: boolean;
+  autumnGaleActive?: boolean;
   hasThunder?: boolean;
   snowGroundActive?: boolean;
   snowDriftEnabled?: boolean;
@@ -58,6 +59,7 @@ interface Particle {
   holdFrames?: number;
   burstId?: number;
   isShapeBurst?: boolean;
+  isDailyBurst?: boolean;
   alpha?: number;
   pulseSpeed?: number;
 }
@@ -354,7 +356,7 @@ const drawSeasonalFixedGround = (
   isMobile: boolean,
   referenceDate: Date
 ) => {
-  if (theme === 'none') return;
+  if (theme === 'none' || theme === 'star_wars_day') return;
   const seed = hashDateToSeed(referenceDate);
   const corners = pickDailyCorners(seed, isMobile ? 1 : 2);
   const groundY = getGroundY(height, isMobile);
@@ -408,6 +410,18 @@ const drawSeasonalFixedGround = (
     ctx.moveTo(0, height);
     for (let x = 0; x <= width + 16; x += 16) {
       const h = 12 + Math.sin(x * 0.007 + seededRand(seed + 5) * 6) * 6;
+      ctx.lineTo(x, groundY - h);
+    }
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+  } else if (theme === 'spring_equinox') {
+    // Ruhiger, dezenter Frühlings-Saum am unteren Rand (ohne dichte Äste)
+    ctx.fillStyle = isDarkMode ? 'rgba(22, 101, 52, 0.34)' : 'rgba(34, 197, 94, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width + 18; x += 18) {
+      const h = 8 + Math.sin(x * 0.006 + seededRand(seed + 13) * 6) * 4;
       ctx.lineTo(x, groundY - h);
     }
     ctx.lineTo(width, height);
@@ -1607,6 +1621,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
   theme,
   auroraActive,
   rainActive = false,
+  autumnGaleActive = false,
   hasThunder = false,
   snowGroundActive = false,
   snowDriftEnabled = true,
@@ -1668,7 +1683,14 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     const onPointerLeave = () => {
       pointerRef.current.active = false;
     };
+    const isDailySpecial =
+      theme === 'valentines' || theme === 'womens_day' || theme === 'mens_day';
+    const onPointerDown = (e: PointerEvent) => {
+      if (!enabled || !isDailySpecial) return;
+      burstQueueRef.current.push({ x: e.clientX, y: e.clientY, theme });
+    };
     const onClick = (e: MouseEvent) => {
+      if (isDailySpecial || theme === 'star_wars_day') return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('button, a, input, select, textarea, label, [role="button"]')) {
         return;
@@ -1678,14 +1700,16 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('click', onClick, { passive: true });
 
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);
+      window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('click', onClick);
     };
-  }, [theme]);
+  }, [theme, enabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1703,7 +1727,10 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
     if (
       !enabled ||
       motionQuery?.matches ||
-      (theme === 'none' && !auroraActive && !rainActive)
+      ((theme === 'none' || theme === 'star_wars_day') &&
+        !auroraActive &&
+        !rainActive &&
+        !autumnGaleActive)
     ) {
       particlesRef.current = [];
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1754,6 +1781,27 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       fireworks: isDarkMode
         ? ['#fb7185', '#facc15', '#38bdf8', '#4ade80', '#c084fc', '#fb923c']
         : ['#e11d48', '#d97706', '#0284c7', '#16a34a', '#7c3aed', '#ea580c'],
+      valentinesHeart: ['#ff4d6d', '#e63946', '#ff758f'],
+      valentinesPetal: ['#ff4d6d', '#e63946', '#ff758f'],
+      womensDay: ['#ff3b5c', '#ef4444', '#fb7185'],
+      mensDay: ['#3b82f6', '#60a5fa', '#2563eb'],
+      springLeaf: isDarkMode
+        ? ['#86efac', '#4ade80', '#a7f3d0', '#bef264']
+        : ['#16a34a', '#22c55e', '#15803d', '#65a30d'],
+      springSprout: isDarkMode
+        ? ['#6ee7b7', '#4ade80', '#86efac']
+        : ['#15803d', '#16a34a', '#0d9488'],
+      springPollen: isDarkMode
+        ? ['#fef9c3', '#dcfce7', '#ecfccb']
+        : ['#ca8a04', '#65a30d', '#fef08a'],
+      oktoberfestGlow: isDarkMode
+        ? ['#fef08a', '#fbbf24', '#f59e0b']
+        : ['#d97706', '#f59e0b', '#fbbf24'],
+      oktoberfestDiamond: isDarkMode
+        ? ['#3b82f6', '#93c5fd', '#cbd5e1', '#1e3a5f']
+        : ['#1e3a5f', '#2563eb', '#64748b', '#93c5fd'],
+      oktoberfestPretzel: isDarkMode ? ['#d97706', '#b45309', '#f59e0b'] : ['#92400e', '#b45309', '#d97706'],
+      oktoberfestHop: isDarkMode ? ['#84cc16', '#65a30d', '#a3e635'] : ['#4d7c0f', '#65a30d', '#3f6212'],
     };
 
     const particles: Particle[] = [];
@@ -1802,6 +1850,235 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         vy = (0.65 + Math.random() * 0.9) * depth;
         vx = 0.45 + Math.random() * 0.85;
         color = palette.sakura[Math.floor(Math.random() * palette.sakura.length)];
+      } else if (kind === 'spring_equinox') {
+        const roll = Math.random();
+        if (roll < 0.32) {
+          color = palette.springPollen[Math.floor(Math.random() * palette.springPollen.length)];
+          return {
+            x,
+            y,
+            prevX: x,
+            prevY: y,
+            vx: 0.12 + (Math.random() - 0.35) * 0.32,
+            vy: -0.18 + Math.random() * 0.42,
+            size: (isMobile ? 2.4 : 3.2) + Math.random() * 2.8,
+            depth,
+            rotation: 0,
+            vRot: 0,
+            phase: Math.random() * Math.PI * 2,
+            color,
+            kind: 'spring_pollen',
+            alpha: isDarkMode ? 0.36 + Math.random() * 0.34 : 0.4 + Math.random() * 0.32,
+            pulseSpeed: 0.02 + Math.random() * 0.025,
+            life: 0,
+            maxLife: 999999,
+          };
+        }
+        if (roll < 0.64) {
+          color = palette.springSprout[Math.floor(Math.random() * palette.springSprout.length)];
+          return {
+            x,
+            y,
+            prevX: x,
+            prevY: y,
+            vx: 0.28 + Math.random() * 0.42,
+            vy: (0.34 + Math.random() * 0.46) * depth,
+            size: (isMobile ? 8.5 : 11) + Math.random() * 5,
+            depth,
+            rotation: (Math.random() - 0.5) * 0.8,
+            vRot: (Math.random() - 0.5) * 0.016,
+            phase: Math.random() * Math.PI * 2,
+            color,
+            kind: 'spring_sprout',
+            alpha: isDarkMode ? 0.58 + Math.random() * 0.26 : 0.62 + Math.random() * 0.24,
+            life: 0,
+            maxLife: 999999,
+          };
+        }
+        color = palette.springLeaf[Math.floor(Math.random() * palette.springLeaf.length)];
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: 0.34 + Math.random() * 0.5,
+          vy: (0.4 + Math.random() * 0.54) * depth,
+          size: (isMobile ? 7.5 : 9.5) + Math.random() * 4.5,
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.024,
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: 'spring_leaf',
+          alpha: isDarkMode ? 0.56 + Math.random() * 0.28 : 0.62 + Math.random() * 0.24,
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'oktoberfest') {
+        const roll = Math.random();
+        if (roll < 0.34) {
+          color = palette.oktoberfestGlow[Math.floor(Math.random() * palette.oktoberfestGlow.length)];
+          return {
+            x,
+            y,
+            prevX: x,
+            prevY: y,
+            vx: (Math.random() - 0.5) * 0.28,
+            vy: -0.14 + Math.random() * 0.34,
+            size: (isMobile ? 4.5 : 5.5) + Math.random() * 4,
+            depth,
+            rotation: 0,
+            vRot: 0,
+            phase: Math.random() * Math.PI * 2,
+            color,
+            kind: 'oktoberfest_glow',
+            alpha: 0.65 + Math.random() * 0.25,
+            pulseSpeed: 0.02 + Math.random() * 0.028,
+            life: 0,
+            maxLife: 999999,
+          };
+        }
+        const periodSec = 10 + Math.random() * 8; // 10–18 s pro voller Umdrehung
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        if (roll < 0.52) {
+          color =
+            palette.oktoberfestDiamond[
+              Math.floor(Math.random() * palette.oktoberfestDiamond.length)
+            ];
+          return {
+            x,
+            y,
+            prevX: x,
+            prevY: y,
+            vx: 0.16 + (Math.random() - 0.45) * 0.48,
+            vy: (0.4 + Math.random() * 0.52) * depth,
+            size: 22 + Math.random() * 12, // 22–34 px
+            depth,
+            rotation: Math.random() * Math.PI * 2,
+            vRot: (dir * Math.PI * 2) / (periodSec * 60),
+            phase: Math.random() * Math.PI * 2,
+            color,
+            kind: 'oktoberfest_diamond',
+            alpha: 0.65 + Math.random() * 0.25,
+            life: 0,
+            maxLife: 999999,
+          };
+        }
+        if (roll < 0.76) {
+          color =
+            palette.oktoberfestHop[
+              Math.floor(Math.random() * palette.oktoberfestHop.length)
+            ];
+          return {
+            x,
+            y,
+            prevX: x,
+            prevY: y,
+            vx: 0.12 + (Math.random() - 0.5) * 0.42,
+            vy: (0.34 + Math.random() * 0.46) * depth,
+            size: 20 + Math.random() * 10, // 20–30 px
+            depth,
+            rotation: Math.random() * Math.PI * 2,
+            vRot: (dir * Math.PI * 2) / ((periodSec + 2) * 60),
+            phase: Math.random() * Math.PI * 2,
+            color,
+            kind: 'oktoberfest_hop',
+            alpha: 0.66 + Math.random() * 0.24,
+            life: 0,
+            maxLife: 999999,
+          };
+        }
+        color =
+          palette.oktoberfestPretzel[
+            Math.floor(Math.random() * palette.oktoberfestPretzel.length)
+          ];
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: (0.36 + Math.random() * 0.44) * depth,
+          size: 22 + Math.random() * 12, // 22–34 px
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (dir * Math.PI * 2) / (periodSec * 60),
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: 'oktoberfest_pretzel',
+          alpha: 0.68 + Math.random() * 0.22,
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'valentines') {
+        const isHeart = Math.random() < 0.6;
+        color = isHeart
+          ? palette.valentinesHeart[Math.floor(Math.random() * palette.valentinesHeart.length)]
+          : palette.valentinesPetal[Math.floor(Math.random() * palette.valentinesPetal.length)];
+        const periodSec = 6 + Math.random() * 8; // 6–14 s pro voller Umdrehung
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: (Math.random() - 0.5) * 0.42,
+          vy: (0.45 + Math.random() * 0.65) * depth,
+          size: 20 + Math.random() * (isMobile ? 12 : 16), // 20–36 px
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (dir * Math.PI * 2) / (periodSec * 60),
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: isHeart ? 'valentine_heart' : 'valentine_petal',
+          alpha: 0.65 + Math.random() * 0.25, // 0.65–0.90
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'womens_day') {
+        color = palette.womensDay[Math.floor(Math.random() * palette.womensDay.length)];
+        const periodSec = 6 + Math.random() * 8;
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: (0.42 + Math.random() * 0.62) * depth,
+          size: 20 + Math.random() * (isMobile ? 12 : 16), // 20–36 px
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (dir * Math.PI * 2) / (periodSec * 60),
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: 'womens_day_symbol',
+          alpha: 0.65 + Math.random() * 0.25, // 0.65–0.90
+          life: 0,
+          maxLife: 999999,
+        };
+      } else if (kind === 'mens_day') {
+        color = palette.mensDay[Math.floor(Math.random() * palette.mensDay.length)];
+        const periodSec = 6 + Math.random() * 8;
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        return {
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: (0.42 + Math.random() * 0.62) * depth,
+          size: 20 + Math.random() * (isMobile ? 12 : 16), // 20–36 px
+          depth,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (dir * Math.PI * 2) / (periodSec * 60),
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind: 'mens_day_symbol',
+          alpha: 0.65 + Math.random() * 0.25, // 0.65–0.90
+          life: 0,
+          maxLife: 999999,
+        };
       } else if (kind === 'autumn') {
         const leafShapes = ['maple', 'oak', 'birch', 'beech'] as const;
         const leafShape = leafShapes[Math.floor(Math.random() * leafShapes.length)];
@@ -2095,14 +2372,100 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       hasThunder,
       rainBlend: rainActive ? 1 : 0,
     });
+    const isDailySpecialTheme =
+      theme === 'valentines' || theme === 'womens_day' || theme === 'mens_day';
     const baseCount =
       theme === 'summer_night'
         ? initialSummerConfig.fireflyCount
-        : isMobile
-          ? 24
-          : 52;
+        : theme === 'spring_equinox' || theme === 'oktoberfest'
+          ? isMobile
+            ? 16
+            : 28
+          : isDailySpecialTheme
+            ? isMobile
+              ? 22
+              : 40
+            : isMobile
+              ? 24
+              : 52;
+
+    const MAX_DAILY_BURST_PARTICLES = 80;
+
+    const spawnDailySpecialBurst = (
+      cx: number,
+      cy: number,
+      burstTheme: 'valentines' | 'womens_day' | 'mens_day'
+    ) => {
+      if (motionQuery?.matches) return;
+      const count = 10 + Math.floor(Math.random() * 9); // 10–18 Partikel
+
+      // Performance-Cap: max. ~80 Burst-Partikel gleichzeitig (älteste Burst-Partikel verwerfen)
+      let currentBurstCount = 0;
+      for (let i = 0; i < particles.length; i++) {
+        if (particles[i].isDailyBurst) currentBurstCount++;
+      }
+      const overflow = currentBurstCount + count - MAX_DAILY_BURST_PARTICLES;
+      if (overflow > 0) {
+        let removed = 0;
+        for (let i = 0; i < particles.length && removed < overflow; ) {
+          if (particles[i].isDailyBurst) {
+            particles.splice(i, 1);
+            removed++;
+          } else {
+            i++;
+          }
+        }
+      }
+
+      for (let i = 0; i < count; i++) {
+        // Radial/fächerförmig leicht nach oben und außen weg
+        const spreadT = count > 1 ? i / (count - 1) : 0.5;
+        const baseFanAngle = -Math.PI * 0.92 + spreadT * (Math.PI * 0.84);
+        const angle =
+          Math.random() < 0.78
+            ? baseFanAngle + (Math.random() - 0.5) * 0.42
+            : Math.random() * Math.PI * 2;
+        const speed = 2.4 + Math.random() * 3.8;
+        const spinDir = Math.random() < 0.5 ? 1 : -1;
+        const lifeSec = 1.2 + Math.random() * 0.6; // 1.2–1.8 s
+
+        let kind = 'womens_day_symbol';
+        let color = palette.womensDay[Math.floor(Math.random() * palette.womensDay.length)];
+        if (burstTheme === 'valentines') {
+          const isHeart = Math.random() < 0.65;
+          kind = isHeart ? 'valentine_heart' : 'valentine_petal';
+          color = isHeart
+            ? palette.valentinesHeart[Math.floor(Math.random() * palette.valentinesHeart.length)]
+            : palette.valentinesPetal[Math.floor(Math.random() * palette.valentinesPetal.length)];
+        } else if (burstTheme === 'mens_day') {
+          kind = 'mens_day_symbol';
+          color = palette.mensDay[Math.floor(Math.random() * palette.mensDay.length)];
+        }
+
+        particles.push({
+          x: cx,
+          y: cy,
+          prevX: cx,
+          prevY: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.9,
+          size: 18 + Math.random() * (isMobile ? 12 : 16),
+          depth: 1,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: spinDir * (0.075 + Math.random() * 0.11),
+          phase: Math.random() * Math.PI * 2,
+          color,
+          kind,
+          isDailyBurst: true,
+          alpha: 0.8 + Math.random() * 0.15,
+          life: 0,
+          maxLife: lifeSec * 60,
+        });
+      }
+    };
     const allowInitialThemeParticles =
       theme !== 'none' &&
+      theme !== 'star_wars_day' &&
       theme !== 'fireworks' &&
       !(theme === 'summer_night' && initialSummerConfig.fireflyCount <= 0) &&
       !(theme === 'summer_day' && initialSummerConfig.bubbleOpacity <= 0.02);
@@ -2326,11 +2689,84 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       ctx.restore();
     };
 
+    const drawAutumnGaleStreaks = (t: number) => {
+      if (!autumnGaleActive) return;
+      const targetCtx = auroraCtx ?? ctx;
+      targetCtx.save();
+      targetCtx.lineCap = 'round';
+      const gustPulse = Math.max(
+        0.35,
+        Math.min(1.25, 0.7 + 0.32 * Math.sin(t * 0.022) + 0.18 * Math.sin(t * 0.053 + 1.4))
+      );
+      const streakCount = isMobile ? 16 : 30;
+      const baseAlpha = (isDarkMode ? 0.16 : 0.13) * gustPulse;
+      const strokeRgb = isDarkMode ? '226, 214, 198' : '71, 62, 52';
+
+      for (let i = 0; i < streakCount; i++) {
+        const s = 4100 + i;
+        const uY = seededUnit(s * 17 + 5);
+        const uSpeed = seededUnit(s * 29 + 11);
+        const uLen = seededUnit(s * 43 + 7);
+        const uThick = seededUnit(s * 61 + 3);
+        const speed = (isMobile ? 9 : 13.5) + uSpeed * (isMobile ? 7.5 : 11);
+        const len = (isMobile ? 48 : 85) + uLen * (isMobile ? 55 : 105);
+        const slantY = len * (0.14 + seededUnit(s * 73 + 9) * 0.08);
+        const spanW = width + len * 2.4;
+        const x = (((s * 239 + t * speed) % spanW) + spanW) % spanW - len * 1.2;
+        const baseY = uY * height;
+        const y = baseY + Math.sin(t * 0.018 + i * 1.9) * 14 + (x / Math.max(1, width)) * 28;
+
+        // Dezentere Deckkraft im zentralen Text-/Button-Bereich
+        const cxDist = Math.abs(x + len * 0.5 - width * 0.5) / Math.max(1, width * 0.34);
+        const centerDamp = cxDist < 1 ? 0.45 + 0.55 * cxDist : 1;
+        const alpha = Math.max(0.02, Math.min(0.24, baseAlpha * (0.5 + uThick * 0.8) * centerDamp));
+
+        const grad = targetCtx.createLinearGradient(x, y, x + len, y + slantY);
+        grad.addColorStop(0, `rgba(${strokeRgb}, 0)`);
+        grad.addColorStop(0.32, `rgba(${strokeRgb}, ${alpha.toFixed(3)})`);
+        grad.addColorStop(0.75, `rgba(${strokeRgb}, ${(alpha * 0.72).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${strokeRgb}, 0)`);
+
+        targetCtx.strokeStyle = grad;
+        targetCtx.lineWidth = isMobile ? 0.9 + uThick * 0.7 : 1.05 + uThick * 0.9;
+        targetCtx.beginPath();
+        targetCtx.moveTo(x, y);
+        targetCtx.lineTo(x + len, y + slantY);
+        targetCtx.stroke();
+      }
+
+      // Einzelne feine Staub-/Blattspuren-Böen in Bodennähe
+      const dustCount = isMobile ? 10 : 18;
+      const dustRgb = isDarkMode ? '217, 179, 130' : '120, 82, 42';
+      for (let i = 0; i < dustCount; i++) {
+        const s = 5300 + i;
+        const uY = 0.72 + seededUnit(s * 19 + 3) * 0.25;
+        const uSp = 10 + seededUnit(s * 31 + 13) * 8;
+        const x = (((s * 181 + t * uSp) % (width + 120)) + (width + 120)) % (width + 120) - 60;
+        const y = height * uY + Math.sin(t * 0.045 + i * 2.3) * 6;
+        const r = 1.1 + seededUnit(s * 47 + 1) * 1.4;
+        targetCtx.fillStyle = `rgba(${dustRgb}, ${(0.18 * gustPulse).toFixed(3)})`;
+        targetCtx.beginPath();
+        targetCtx.arc(x, y, r, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
+      targetCtx.restore();
+    };
+
     const drawParticle = (p: Particle, t: number) => {
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
-      ctx.globalAlpha = isDarkMode ? 0.82 : 0.72;
+      const isBehindUiParticle =
+        p.kind === 'spring_sprout' ||
+        p.kind === 'spring_leaf' ||
+        p.kind === 'spring_pollen' ||
+        p.kind === 'oktoberfest_glow' ||
+        p.kind === 'oktoberfest_diamond' ||
+        p.kind === 'oktoberfest_hop' ||
+        p.kind === 'oktoberfest_pretzel';
+      const activeCtx = isBehindUiParticle && auroraCtx ? auroraCtx : ctx;
+      activeCtx.save();
+      activeCtx.translate(p.x, p.y);
+      activeCtx.rotate(p.rotation);
+      activeCtx.globalAlpha = isDarkMode ? 0.82 : 0.72;
 
       if (p.kind === 'snow') {
         ctx.globalAlpha = 0.86;
@@ -2370,6 +2806,233 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ctx.bezierCurveTo(p.size * 0.9, -p.size * 0.4, p.size * 0.7, p.size * 0.85, 0, p.size);
         ctx.bezierCurveTo(-p.size * 0.7, p.size * 0.85, -p.size * 0.9, -p.size * 0.4, 0, -p.size);
         ctx.fill();
+      } else if (p.kind === 'spring_pollen') {
+        const pulse = 0.7 + 0.3 * Math.sin(t * (p.pulseSpeed ?? 0.025) + p.phase);
+        const r = p.size * (0.9 + pulse * 0.25);
+        const grad = activeCtx.createRadialGradient(0, 0, 0, 0, 0, r * 2.6);
+        grad.addColorStop(0, p.color);
+        grad.addColorStop(0.38, isDarkMode ? 'rgba(217, 249, 157, 0.32)' : 'rgba(132, 204, 22, 0.25)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        activeCtx.globalAlpha = (p.alpha ?? 0.5) * pulse;
+        activeCtx.fillStyle = grad;
+        activeCtx.beginPath();
+        activeCtx.arc(0, 0, r * 2.6, 0, Math.PI * 2);
+        activeCtx.fill();
+      } else if (p.kind === 'spring_sprout') {
+        const s = p.size * 0.65;
+        activeCtx.globalAlpha = p.alpha ?? 0.68;
+        activeCtx.strokeStyle = isDarkMode ? 'rgba(74, 222, 128, 0.82)' : 'rgba(21, 128, 61, 0.85)';
+        activeCtx.fillStyle = p.color;
+        activeCtx.lineWidth = Math.max(1.2, s * 0.14);
+        activeCtx.lineCap = 'round';
+        // Feiner Stiel
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, s * 1.15);
+        activeCtx.quadraticCurveTo(s * 0.12, s * 0.2, 0, -s * 0.35);
+        activeCtx.stroke();
+        // Zwei junge Keimblätter
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, 0);
+        activeCtx.quadraticCurveTo(-s * 0.95, -s * 0.25, -s * 0.88, -s * 0.95);
+        activeCtx.quadraticCurveTo(-s * 0.22, -s * 0.78, 0, 0);
+        activeCtx.fill();
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, -s * 0.08);
+        activeCtx.quadraticCurveTo(s * 0.92, -s * 0.35, s * 0.86, -s * 1.02);
+        activeCtx.quadraticCurveTo(s * 0.2, -s * 0.82, 0, -s * 0.08);
+        activeCtx.fill();
+      } else if (p.kind === 'spring_leaf') {
+        const flutter = Math.cos(t * 0.032 + p.phase);
+        activeCtx.scale(Math.max(0.45, Math.abs(flutter)), 1);
+        const s = p.size * 0.68;
+        activeCtx.globalAlpha = p.alpha ?? 0.66;
+        activeCtx.fillStyle = p.color;
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, -s * 1.05);
+        activeCtx.bezierCurveTo(s * 0.72, -s * 0.45, s * 0.66, s * 0.55, 0, s * 0.95);
+        activeCtx.bezierCurveTo(-s * 0.66, s * 0.55, -s * 0.72, -s * 0.45, 0, -s * 1.05);
+        activeCtx.closePath();
+        activeCtx.fill();
+        activeCtx.strokeStyle = isDarkMode ? 'rgba(20, 83, 45, 0.42)' : 'rgba(20, 83, 45, 0.32)';
+        activeCtx.lineWidth = Math.max(0.7, p.size * 0.05);
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, s * 0.82);
+        activeCtx.lineTo(0, -s * 0.72);
+        activeCtx.stroke();
+      } else if (p.kind === 'oktoberfest_glow') {
+        const pulse = 0.65 + 0.35 * Math.sin(t * (p.pulseSpeed ?? 0.025) + p.phase);
+        const r = p.size * (0.9 + pulse * 0.25);
+        const grad = activeCtx.createRadialGradient(0, 0, 0, 0, 0, r * 2.6);
+        grad.addColorStop(0, '#fef9c3');
+        grad.addColorStop(0.38, p.color);
+        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        activeCtx.globalAlpha = (p.alpha ?? 0.72) * pulse;
+        activeCtx.shadowColor = 'rgba(251, 191, 36, 0.35)';
+        activeCtx.shadowBlur = isMobile ? 8 : 11;
+        activeCtx.fillStyle = grad;
+        activeCtx.beginPath();
+        activeCtx.arc(0, 0, r * 2.6, 0, Math.PI * 2);
+        activeCtx.fill();
+      } else if (p.kind === 'oktoberfest_diamond') {
+        const flutter = Math.cos(t * 0.03 + p.phase);
+        activeCtx.scale(Math.max(0.45, Math.abs(flutter)), 1);
+        const s = p.size * 0.42;
+        activeCtx.globalAlpha = p.alpha ?? 0.75;
+        activeCtx.shadowColor = 'rgba(251, 191, 36, 0.35)';
+        activeCtx.shadowBlur = isMobile ? 7 : 10;
+        activeCtx.fillStyle = p.color;
+        activeCtx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+        activeCtx.lineWidth = 1;
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, -s * 1.15);
+        activeCtx.lineTo(s * 0.72, 0);
+        activeCtx.lineTo(0, s * 1.15);
+        activeCtx.lineTo(-s * 0.72, 0);
+        activeCtx.closePath();
+        activeCtx.fill();
+        activeCtx.stroke();
+      } else if (p.kind === 'oktoberfest_hop') {
+        const s = p.size * 0.42;
+        activeCtx.globalAlpha = p.alpha ?? 0.78;
+        activeCtx.shadowColor = 'rgba(132, 204, 22, 0.32)';
+        activeCtx.shadowBlur = isMobile ? 6 : 9;
+        activeCtx.fillStyle = p.color;
+        activeCtx.strokeStyle = isDarkMode ? 'rgba(20, 83, 45, 0.45)' : 'rgba(20, 83, 45, 0.35)';
+        activeCtx.lineWidth = 0.9;
+        // Stilisierter Hopfenzapfen mit überlappenden Blättchen
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, -s * 1.15);
+        activeCtx.bezierCurveTo(s * 0.9, -s * 0.65, s * 0.95, s * 0.55, 0, s * 1.05);
+        activeCtx.bezierCurveTo(-s * 0.95, s * 0.55, -s * 0.9, -s * 0.65, 0, -s * 1.15);
+        activeCtx.closePath();
+        activeCtx.fill();
+        activeCtx.stroke();
+        // Innere Zapfen-Linien
+        activeCtx.beginPath();
+        activeCtx.moveTo(-s * 0.55, -s * 0.25);
+        activeCtx.quadraticCurveTo(0, s * 0.05, s * 0.55, -s * 0.25);
+        activeCtx.moveTo(-s * 0.48, s * 0.32);
+        activeCtx.quadraticCurveTo(0, s * 0.62, s * 0.48, s * 0.32);
+        activeCtx.stroke();
+        // Kleiner Stiel oben
+        activeCtx.beginPath();
+        activeCtx.moveTo(0, -s * 1.12);
+        activeCtx.lineTo(0, -s * 1.48);
+        activeCtx.stroke();
+      } else if (p.kind === 'oktoberfest_pretzel') {
+        const s = p.size * 0.4;
+        activeCtx.globalAlpha = p.alpha ?? 0.8;
+        activeCtx.shadowColor = 'rgba(251, 191, 36, 0.35)';
+        activeCtx.shadowBlur = isMobile ? 8 : 12;
+        activeCtx.strokeStyle = p.color;
+        activeCtx.lineWidth = 2.4;
+        activeCtx.lineCap = 'round';
+        activeCtx.lineJoin = 'round';
+        // Klassische Brezel-Schlaufe
+        activeCtx.beginPath();
+        activeCtx.moveTo(-s * 0.65, s * 0.55);
+        activeCtx.bezierCurveTo(-s * 1.35, -s * 0.15, -s * 0.85, -s * 1.05, 0, -s * 0.75);
+        activeCtx.bezierCurveTo(s * 0.85, -s * 1.05, s * 1.35, -s * 0.15, s * 0.65, s * 0.55);
+        activeCtx.stroke();
+        activeCtx.beginPath();
+        activeCtx.moveTo(-s * 0.68, s * 0.52);
+        activeCtx.quadraticCurveTo(-s * 0.15, s * 0.28, s * 0.35, -s * 0.22);
+        activeCtx.moveTo(s * 0.68, s * 0.52);
+        activeCtx.quadraticCurveTo(s * 0.15, s * 0.28, -s * 0.35, -s * 0.22);
+        activeCtx.stroke();
+      } else if (p.kind === 'valentine_heart') {
+        const s = p.size * 0.42;
+        const burstFade = p.isDailyBurst
+          ? Math.pow(Math.max(0, 1 - p.life / p.maxLife), 1.35)
+          : 1;
+        ctx.globalAlpha = (p.alpha ?? 0.78) * burstFade;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = isMobile ? 8 : 11;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.9);
+        ctx.bezierCurveTo(-s * 1.45, -s * 0.1, -s * 1.15, -s * 1.35, 0, -s * 0.45);
+        ctx.bezierCurveTo(s * 1.15, -s * 1.35, s * 1.45, -s * 0.1, 0, s * 0.9);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'valentine_petal') {
+        const s = p.size * 0.48;
+        const flutter = Math.cos(t * 0.032 + p.phase);
+        const burstFade = p.isDailyBurst
+          ? Math.pow(Math.max(0, 1 - p.life / p.maxLife), 1.35)
+          : 1;
+        ctx.scale(Math.max(0.45, Math.abs(flutter)), 1);
+        ctx.globalAlpha = (p.alpha ?? 0.76) * 0.94 * burstFade;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = isMobile ? 7 : 10;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -s);
+        ctx.bezierCurveTo(s * 0.95, -s * 0.45, s * 0.72, s * 0.82, 0, s);
+        ctx.bezierCurveTo(-s * 0.72, s * 0.82, -s * 0.95, -s * 0.45, 0, -s);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'womens_day_symbol') {
+        const r = p.size * 0.28;
+        const cy = -p.size * 0.16;
+        const burstFade = p.isDailyBurst
+          ? Math.pow(Math.max(0, 1 - p.life / p.maxLife), 1.35)
+          : 1;
+        ctx.globalAlpha = (p.alpha ?? 0.78) * burstFade;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = isMobile ? 9 : 13;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(2.2, p.size * 0.115);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Kreis (Venus)
+        ctx.beginPath();
+        ctx.arc(0, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Senkrechter Schaft & Querbalken
+        const stemTop = cy + r;
+        const stemBot = cy + r + p.size * 0.44;
+        const crossY = cy + r + p.size * 0.24;
+        const crossHalf = p.size * 0.18;
+        ctx.beginPath();
+        ctx.moveTo(0, stemTop);
+        ctx.lineTo(0, stemBot);
+        ctx.moveTo(-crossHalf, crossY);
+        ctx.lineTo(crossHalf, crossY);
+        ctx.stroke();
+      } else if (p.kind === 'mens_day_symbol') {
+        const r = p.size * 0.28;
+        const cx = -p.size * 0.08;
+        const cy = p.size * 0.1;
+        const burstFade = p.isDailyBurst
+          ? Math.pow(Math.max(0, 1 - p.life / p.maxLife), 1.35)
+          : 1;
+        ctx.globalAlpha = (p.alpha ?? 0.78) * burstFade;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = isMobile ? 9 : 13;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(2.2, p.size * 0.115);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Kreis (Mars)
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Diagonaler Pfeil nach rechts oben
+        const ang = -Math.PI / 4;
+        const startX = cx + Math.cos(ang) * r;
+        const startY = cy + Math.sin(ang) * r;
+        const tipLen = p.size * 0.38;
+        const tipX = startX + Math.cos(ang) * tipLen;
+        const tipY = startY + Math.sin(ang) * tipLen;
+        const barbLen = p.size * 0.2;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(tipX, tipY);
+        ctx.moveTo(tipX - barbLen, tipY);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(tipX, tipY + barbLen);
+        ctx.stroke();
       } else if (p.kind === 'autumn') {
         const tumble = Math.cos(t * 0.055 + p.phase);
         ctx.scale(Math.max(0.35, Math.abs(tumble)), 1);
@@ -2705,7 +3368,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ctx.stroke();
       }
 
-      ctx.restore();
+      activeCtx.restore();
     };
 
     const render = (nowTs: number) => {
@@ -2720,6 +3383,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
 
       if (auroraActive) {
         drawAurora(tick);
+      }
+      if (autumnGaleActive) {
+        drawAutumnGaleStreaks(tick);
       }
       if (rainActive) {
         drawRainOverlay(tick);
@@ -2758,6 +3424,12 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         }
         if (burst.theme === 'fireworks') {
           spawnFireworkExplosion(burst.x, burst.y);
+        } else if (
+          burst.theme === 'valentines' ||
+          burst.theme === 'womens_day' ||
+          burst.theme === 'mens_day'
+        ) {
+          spawnDailySpecialBurst(burst.x, burst.y, burst.theme);
         } else if (burst.theme === 'christmas') {
           // Keine schwebenden Funken im Himmel – stattdessen sanfter Schneeflocken-Impuls
           const extra = isMobile ? 4 : 7;
@@ -2770,7 +3442,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
               )
             );
           }
-        } else if (burst.theme !== 'none') {
+        } else if (burst.theme !== 'none' && burst.theme !== 'star_wars_day') {
           // Lokaler Impuls + kleiner Partikel-Impuls für andere Themes
           for (const p of particles) {
             const dx = p.x - burst.x;
@@ -2786,7 +3458,9 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
             (burst.theme === 'summer_day' && !rainActive && !hasThunder) ||
             burst.theme === 'snow' ||
             burst.theme === 'carnival' ||
-            burst.theme === 'sakura'
+            burst.theme === 'sakura' ||
+            burst.theme === 'spring_equinox' ||
+            burst.theme === 'oktoberfest'
           ) {
             const extra = isMobile ? 4 : 7;
             for (let i = 0; i < extra; i++) {
@@ -2881,11 +3555,70 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
             particles.splice(i, 1);
             continue;
           }
-        } else {
-          const swayFactor = p.kind === 'mist' ? 0.05 : p.kind === 'bokeh' ? 0.12 : 0.35;
-          p.x += (p.vx + Math.sin(tick * 0.02 + p.phase) * swayFactor) * dt;
+        } else if (p.isDailyBurst) {
+          const dragX = Math.pow(0.972, dt);
+          const dragY = Math.pow(0.984, dt);
+          p.vx *= dragX;
+          p.vy *= dragY;
+          p.vy += 0.115 * dt;
+          p.x += p.vx * dt;
           p.y += p.vy * dt;
           p.rotation += p.vRot * dt;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+        } else {
+          const isGentleSymbol =
+            p.kind === 'valentine_heart' ||
+            p.kind === 'valentine_petal' ||
+            p.kind === 'womens_day_symbol' ||
+            p.kind === 'mens_day_symbol' ||
+            p.kind === 'spring_sprout' ||
+            p.kind === 'spring_leaf' ||
+            p.kind === 'spring_pollen' ||
+            p.kind === 'oktoberfest_glow' ||
+            p.kind === 'oktoberfest_diamond' ||
+            p.kind === 'oktoberfest_hop' ||
+            p.kind === 'oktoberfest_pretzel';
+          const swayFactor =
+            p.kind === 'mist'
+              ? 0.05
+              : p.kind === 'bokeh'
+                ? 0.12
+                : isGentleSymbol
+                  ? 0.38
+                  : 0.35;
+          const swayFreq = isGentleSymbol ? 0.015 : 0.02;
+          let gustExtraX = 0;
+          let gustExtraY = 0;
+          let gustRotBoost = 1;
+          if (autumnGaleActive) {
+            const gustPulse =
+              0.55 +
+              0.45 * Math.sin(tick * 0.022) +
+              0.25 * Math.sin(tick * 0.051 + 1.3);
+            if (p.kind === 'autumn') {
+              gustExtraX = (3.1 + p.depth * 1.9) * Math.max(0.3, gustPulse);
+              gustExtraY = Math.sin(tick * 0.068 + p.phase) * 0.95 * gustPulse - 0.18;
+              gustRotBoost = 2.4 + Math.max(0, gustPulse) * 1.1;
+            } else if (p.kind === 'mist') {
+              gustExtraX = 0.85 * Math.max(0.25, gustPulse);
+            } else if (
+              p.kind === 'sakura' ||
+              p.kind === 'spring_leaf' ||
+              p.kind === 'spring_sprout' ||
+              p.kind === 'oktoberfest_diamond' ||
+              p.kind === 'oktoberfest_hop' ||
+              p.kind === 'oktoberfest_pretzel'
+            ) {
+              gustExtraX = (1.5 + p.depth * 0.9) * Math.max(0.25, gustPulse);
+              gustRotBoost = 1.6;
+            }
+          }
+          p.x += (p.vx + gustExtraX + Math.sin(tick * swayFreq + p.phase) * swayFactor) * dt;
+          p.y += (p.vy + gustExtraY) * dt;
+          p.rotation += p.vRot * gustRotBoost * dt;
 
           if (pointerRef.current.active && p.kind !== 'mist' && p.kind !== 'bokeh') {
             const dx = p.x - pointerRef.current.x;
@@ -2994,7 +3727,7 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
       motionQuery?.removeEventListener?.('change', onMotionChange);
       particlesRef.current = [];
     };
-  }, [theme, auroraActive, rainActive, hasThunder, isDarkMode, enabled]);
+  }, [theme, auroraActive, rainActive, autumnGaleActive, hasThunder, isDarkMode, enabled]);
 
   useEffect(() => {
     const groundCanvas = groundCanvasRef.current;
@@ -3007,7 +3740,12 @@ export const SeasonalBackgroundCanvas: React.FC<Props> = ({
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
         : null;
 
-    if (!enabled || (theme === 'none' && !snowGroundActive && !christmasTreesActive)) {
+    if (
+      !enabled ||
+      ((theme === 'none' || theme === 'star_wars_day') &&
+        !snowGroundActive &&
+        !christmasTreesActive)
+    ) {
       gCtx.clearRect(0, 0, groundCanvas.width, groundCanvas.height);
       return;
     }

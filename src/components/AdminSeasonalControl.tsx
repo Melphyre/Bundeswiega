@@ -2,6 +2,10 @@ import React from 'react';
 import {
   AURORA_CONFIG,
   AuroraOverride,
+  AUTUMN_GALE_CONFIG,
+  AutumnGaleOverride,
+  BLOOD_MOON_CONFIG,
+  BloodMoonOverride,
   BonfireOverride,
   CHRISTMAS_TREES_CONFIG,
   ChristmasTreesOverride,
@@ -12,6 +16,8 @@ import {
   ResolvedSeasonalState,
   SEASON_THEMES,
   SeasonalThemeOverride,
+  SHOOTING_STARS_CONFIG,
+  ShootingStarsOverride,
   SNOW_GROUND_CONFIG,
   SnowGroundOverride,
   SOLSTICE_BONFIRE_CONFIG,
@@ -56,12 +62,17 @@ interface Props {
   oceanWavesEnabled: boolean;
   christmasTreesOverride: ChristmasTreesOverride;
   bonfireOverride: BonfireOverride;
+  shootingStarsOverride: ShootingStarsOverride;
+  autumnGaleOverride: AutumnGaleOverride;
+  bloodMoonOverride: BloodMoonOverride;
+  starWarsEffectMode?: 'duel' | 'blaster';
   enabled: boolean;
   resolved: ResolvedSeasonalState;
   darkMode?: boolean;
   themePreference: AppThemePreference;
   skyCycleState: SkyCycleState;
   simulatedSkyMinutes: number | null;
+  simulatedSkyDateKey: string | null;
   onChangeTheme: (value: SeasonalThemeOverride) => void;
   onChangeSeasonSelection: (value: SeasonSelection) => void;
   onChangeSpecialThemeOverride: (id: SpecialThemeId, mode: OverrideMode) => void;
@@ -74,8 +85,12 @@ interface Props {
   onToggleOceanWaves: (enabled: boolean) => void;
   onChangeChristmasTreesOverride: (value: ChristmasTreesOverride) => void;
   onChangeBonfireOverride: (value: BonfireOverride) => void;
+  onChangeShootingStarsOverride: (value: ShootingStarsOverride) => void;
+  onChangeAutumnGaleOverride: (value: AutumnGaleOverride) => void;
+  onChangeBloodMoonOverride: (value: BloodMoonOverride) => void;
   onChangeThemePreference: (pref: AppThemePreference) => void;
   onChangeSimulatedSkyMinutes: (minutes: number | null) => void;
+  onChangeSimulatedSkyDateKey: (dateKey: string | null) => void;
   onTriggerCloud: () => void;
   onTriggerLightning: () => void;
   onToggleEnabled: (enabled: boolean) => void;
@@ -93,12 +108,17 @@ export const AdminSeasonalControl: React.FC<Props> = ({
   oceanWavesEnabled,
   christmasTreesOverride,
   bonfireOverride,
+  shootingStarsOverride,
+  autumnGaleOverride,
+  bloodMoonOverride,
+  starWarsEffectMode,
   enabled,
   resolved,
   darkMode = true,
   themePreference,
   skyCycleState,
   simulatedSkyMinutes,
+  simulatedSkyDateKey,
   onChangeTheme,
   onChangeSeasonSelection,
   onChangeSpecialThemeOverride,
@@ -111,8 +131,12 @@ export const AdminSeasonalControl: React.FC<Props> = ({
   onToggleOceanWaves,
   onChangeChristmasTreesOverride,
   onChangeBonfireOverride,
+  onChangeShootingStarsOverride,
+  onChangeAutumnGaleOverride,
+  onChangeBloodMoonOverride,
   onChangeThemePreference,
   onChangeSimulatedSkyMinutes,
+  onChangeSimulatedSkyDateKey,
   onTriggerCloud,
   onTriggerLightning,
   onToggleEnabled,
@@ -184,8 +208,12 @@ export const AdminSeasonalControl: React.FC<Props> = ({
               onToggleOceanWaves(true);
               onChangeChristmasTreesOverride('auto');
               onChangeBonfireOverride('auto');
+              onChangeShootingStarsOverride('auto');
+              onChangeAutumnGaleOverride('auto');
+              onChangeBloodMoonOverride('auto');
               onChangeThemePreference('auto');
               onChangeSimulatedSkyMinutes(null);
+              onChangeSimulatedSkyDateKey(null);
               onToggleEnabled(true);
             }}
             className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
@@ -219,11 +247,17 @@ export const AdminSeasonalControl: React.FC<Props> = ({
           {resolved.oceanEdgeActive ? 'Ocean ' : ''}
           {resolved.christmasTreesActive ? 'Bäume ' : ''}
           {resolved.bonfireActive ? 'Sonnenwendfeuer ' : ''}
+          {resolved.shootingStarsActive ? 'Sternschnuppen ' : ''}
+          {resolved.autumnGaleActive ? 'Herbstwinde ' : ''}
+          {resolved.bloodMoonActive ? 'Blutmond ' : ''}
           {!resolved.snowGroundActive &&
           !resolved.oceanEdgeActive &&
           !resolved.christmasTreesActive &&
-          !resolved.bonfireActive
-            ? 'Kein Boden-Layer aktiv'
+          !resolved.bonfireActive &&
+          !resolved.shootingStarsActive &&
+          !resolved.autumnGaleActive &&
+          !resolved.bloodMoonActive
+            ? 'Kein Boden-/Himmels-Layer aktiv'
             : ''}
         </div>
       </div>
@@ -290,7 +324,18 @@ export const AdminSeasonalControl: React.FC<Props> = ({
         <div className="space-y-2">
           {SPECIAL_THEMES.map((theme) => {
             const mode: OverrideMode = specialThemeOverrides[theme.id] ?? 'auto';
-            const isActive = resolved.activeSpecialThemes[theme.id];
+            const isPerseids = theme.id === 'perseids';
+            const isActive = isPerseids
+              ? resolved.perseidsActive
+              : resolved.activeSpecialThemes[theme.id];
+            const isPerseidsStandby =
+              isPerseids && resolved.perseidsInWindow && !resolved.perseidsActive;
+            const isOverridden = resolved.overriddenSeasonalEvents.includes(theme.id);
+            const isWinningDailySpecial =
+              theme.priority === 'daily_special' &&
+              resolved.activeDailySpecial === theme.id;
+            const isOverridingOther =
+              isWinningDailySpecial && resolved.overriddenSeasonalEvents.length > 0;
 
             return (
               <div
@@ -301,17 +346,56 @@ export const AdminSeasonalControl: React.FC<Props> = ({
                   <div className="font-bold flex flex-wrap items-center gap-1.5">
                     <span>{theme.icon}</span>
                     <span>{theme.label}</span>
+                    {theme.badgeLabel && (
+                      <span className="rounded bg-indigo-500/20 border border-indigo-400/40 px-1.5 py-0.5 text-[9px] font-black text-indigo-300">
+                        {theme.badgeLabel}
+                      </span>
+                    )}
                     {theme.supportsBonfire && (
                       <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[9px] font-black text-amber-400">
                         🔥 Feuer
                       </span>
                     )}
+                    {isOverridingOther && (
+                      <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[9px] font-black text-rose-300">
+                        Prio: Tagesspecial
+                      </span>
+                    )}
+                    {theme.id === 'star-wars-day' && isActive && starWarsEffectMode && (
+                      <span className="rounded bg-sky-500/20 border border-sky-400/40 px-1.5 py-0.5 text-[9px] font-black text-sky-300">
+                        {starWarsEffectMode === 'duel' ? 'Modus: Duell' : 'Modus: Blaster'}
+                      </span>
+                    )}
+                    {isOverridden && (
+                      <span className="rounded bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                        Pausiert durch Tagesspecial
+                      </span>
+                    )}
                     <span
                       className={`text-[10px] font-bold ${
-                        isActive ? 'text-emerald-400' : 'opacity-45'
+                        isActive
+                          ? 'text-emerald-400'
+                          : isPerseidsStandby
+                            ? 'text-indigo-300/90'
+                            : isOverridden
+                              ? 'text-amber-400/80'
+                              : 'opacity-45'
                       }`}
                     >
-                      • {isActive ? 'AKTIV' : 'INAKTIV'}
+                      •{' '}
+                      {isPerseids
+                        ? isActive
+                          ? resolved.perseidsIsPeak
+                            ? 'AKTIV (Peak)'
+                            : 'AKTIV (Nacht)'
+                          : isPerseidsStandby
+                            ? 'BEREIT (ab Nacht)'
+                            : 'INAKTIV'
+                        : isActive
+                          ? 'AKTIV'
+                          : isOverridden
+                            ? 'PAUSIERT'
+                            : 'INAKTIV'}
                     </span>
                   </div>
                   <div className="text-[10px] opacity-65 mt-0.5">{theme.periodLabel}</div>
@@ -611,6 +695,130 @@ export const AdminSeasonalControl: React.FC<Props> = ({
             ))}
           </div>
         </div>
+
+        {/* Sternschnuppen (Nacht / Himmel) */}
+        <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${cardCls}`}>
+          <div className="min-w-0 flex-1">
+            <div className="font-black text-indigo-300 flex items-center gap-1.5">
+              <span>{SHOOTING_STARS_CONFIG.icon}</span>
+              <span>{SHOOTING_STARS_CONFIG.label}</span>
+            </div>
+            <div className="text-[11px] opacity-70 mt-0.5">
+              {SHOOTING_STARS_CONFIG.periodLabel}
+            </div>
+            <div className="text-[10px] opacity-60 mt-0.5">
+              Nachtfenster:{' '}
+              <strong className={resolved.isShootingStarsNightWindow ? 'text-emerald-400' : 'text-amber-400'}>
+                {resolved.isShootingStarsNightWindow ? 'OFFEN (Nacht)' : 'TAG (gesperrt in AUTO)'}
+              </strong>{' '}
+              • Natürlich: <strong>{resolved.naturalShootingStars ? 'AKTIV' : 'INAKTIV'}</strong> • Sichtbar:{' '}
+              <strong>{resolved.shootingStarsActive ? 'AN' : 'AUS'}</strong> • Intensität:{' '}
+              <strong
+                className={
+                  resolved.shootingStarsIntensity === 'peak'
+                    ? 'text-amber-300'
+                    : resolved.shootingStarsIntensity === 'elevated'
+                      ? 'text-indigo-300'
+                      : undefined
+                }
+              >
+                {resolved.shootingStarsIntensity === 'peak'
+                  ? 'PEAK (Perseiden 12.08.)'
+                  : resolved.shootingStarsIntensity === 'elevated'
+                    ? 'ERHÖHT (Perseiden)'
+                    : 'Normal'}
+              </strong>
+            </div>
+          </div>
+
+          <div className="flex gap-1.5 shrink-0">
+            {(['auto', 'on', 'off'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onChangeShootingStarsOverride(mode)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer transition ${
+                  shootingStarsOverride === mode ? 'bg-indigo-400 text-slate-950' : inactiveModeCls
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Starke Herbstwinde (Wetter-Modifikator) */}
+        <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${cardCls}`}>
+          <div className="min-w-0 flex-1">
+            <div className="font-black text-amber-300 flex items-center gap-1.5">
+              <span>{AUTUMN_GALE_CONFIG.icon}</span>
+              <span>{AUTUMN_GALE_CONFIG.label}</span>
+            </div>
+            <div className="text-[11px] opacity-70 mt-0.5">
+              {AUTUMN_GALE_CONFIG.periodLabel}
+            </div>
+            <div className="text-[10px] opacity-60 mt-0.5">
+              Zeitfenster (10.10.–25.10.):{' '}
+              <strong className={resolved.inAutumnGaleWindow ? 'text-emerald-400' : undefined}>
+                {resolved.inAutumnGaleWindow ? 'OFFEN' : 'außerhalb'}
+              </strong>{' '}
+              • Natürlich: <strong>{resolved.naturalAutumnGale ? 'AKTIV' : 'INAKTIV'}</strong> • Sichtbar:{' '}
+              <strong>{resolved.autumnGaleActive ? 'AN' : 'AUS'}</strong>
+            </div>
+          </div>
+
+          <div className="flex gap-1.5 shrink-0">
+            {(['auto', 'on', 'off'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onChangeAutumnGaleOverride(mode)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer transition ${
+                  autumnGaleOverride === mode ? 'bg-amber-400 text-slate-950' : inactiveModeCls
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Blutmond (Nacht / Licht- & Himmels-Layer, genau 1x pro Monat) */}
+        <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${cardCls}`}>
+          <div className="min-w-0 flex-1">
+            <div className="font-black text-rose-400 flex items-center gap-1.5">
+              <span>{BLOOD_MOON_CONFIG.icon}</span>
+              <span>{BLOOD_MOON_CONFIG.label}</span>
+            </div>
+            <div className="text-[11px] opacity-70 mt-0.5">
+              {BLOOD_MOON_CONFIG.periodLabel}
+            </div>
+            <div className="text-[10px] opacity-60 mt-0.5">
+              Monats-Termin:{' '}
+              <strong className="text-rose-300">{resolved.bloodMoonDateKey}</strong> • Nachtfenster:{' '}
+              <strong className={resolved.isBloodMoonNightWindow ? 'text-emerald-400' : 'text-amber-400'}>
+                {resolved.isBloodMoonNightWindow ? 'OFFEN (Nacht)' : 'TAG (gesperrt in AUTO)'}
+              </strong>{' '}
+              • Natürlich: <strong>{resolved.naturalBloodMoon ? 'AKTIV' : 'INAKTIV'}</strong> • Sichtbar:{' '}
+              <strong>{resolved.bloodMoonActive ? 'AN' : 'AUS'}</strong>
+            </div>
+          </div>
+
+          <div className="flex gap-1.5 shrink-0">
+            {(['auto', 'on', 'off'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onChangeBloodMoonOverride(mode)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer transition ${
+                  bloodMoonOverride === mode ? 'bg-rose-400 text-slate-950' : inactiveModeCls
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* SkyCycleEngine: Tageszeit, Auto-Theme & Himmel-Simulation */}
@@ -703,6 +911,61 @@ export const AdminSeasonalControl: React.FC<Props> = ({
             );
           })}
         </div>
+
+        {/* Optionale Datum-Simulation für Events (z. B. Perseiden 11.08. / 12.08.) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-500/20 pt-2.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="opacity-75">Datum-Simulation:</span>
+            <input
+              type="date"
+              value={simulatedSkyDateKey ?? resolved.dateKey}
+              onChange={(e) => onChangeSimulatedSkyDateKey(e.target.value || null)}
+              className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
+                darkMode
+                  ? 'border-slate-600 bg-slate-900 text-slate-100'
+                  : 'border-gray-300 bg-white text-gray-900'
+              }`}
+            />
+            {[
+              { label: '20.04. (Frühling)', key: `${resolved.dateKey.slice(0, 4)}-04-20` },
+              { label: '04.05. (Star Wars)', key: `${resolved.dateKey.slice(0, 4)}-05-04` },
+              { label: '11.08.', key: `${resolved.dateKey.slice(0, 4)}-08-11` },
+              { label: '12.08. (Peak)', key: `${resolved.dateKey.slice(0, 4)}-08-12` },
+              { label: '25.09. (Wiesn)', key: `${resolved.dateKey.slice(0, 4)}-09-25` },
+              { label: '15.10. (Wind)', key: `${resolved.dateKey.slice(0, 4)}-10-15` },
+              { label: '22.10. (Wind+Hallow.)', key: `${resolved.dateKey.slice(0, 4)}-10-22` },
+              { label: 'Blutmond', key: resolved.bloodMoonDateKey },
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => onChangeSimulatedSkyDateKey(p.key)}
+                className={`rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer transition ${
+                  simulatedSkyDateKey === p.key
+                    ? 'bg-indigo-400 text-slate-950 border-indigo-400'
+                    : darkMode
+                      ? 'bg-slate-900/70 text-slate-200 border-slate-700 hover:bg-slate-700'
+                      : 'bg-gray-100 text-gray-800 border-gray-300 hover:bg-gray-200'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {simulatedSkyDateKey !== null && (
+            <button
+              type="button"
+              onClick={() => onChangeSimulatedSkyDateKey(null)}
+              className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold cursor-pointer transition ${
+                darkMode
+                  ? 'border-slate-600 text-slate-200 hover:bg-slate-700'
+                  : 'border-gray-300 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              Live-Datum
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Übersicht aller hinterlegten Zeiträume */}
@@ -780,6 +1043,24 @@ export const AdminSeasonalControl: React.FC<Props> = ({
               {SOLSTICE_BONFIRE_CONFIG.icon} {SOLSTICE_BONFIRE_CONFIG.label}:
             </strong>
             <span>{SOLSTICE_BONFIRE_CONFIG.periodLabel}</span>
+          </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-indigo-300">
+            <strong className="font-bold">
+              {SHOOTING_STARS_CONFIG.icon} {SHOOTING_STARS_CONFIG.label}:
+            </strong>
+            <span>{SHOOTING_STARS_CONFIG.periodLabel}</span>
+          </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-amber-300">
+            <strong className="font-bold">
+              {AUTUMN_GALE_CONFIG.icon} {AUTUMN_GALE_CONFIG.label}:
+            </strong>
+            <span>{AUTUMN_GALE_CONFIG.periodLabel}</span>
+          </li>
+          <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-rose-400">
+            <strong className="font-bold">
+              {BLOOD_MOON_CONFIG.icon} {BLOOD_MOON_CONFIG.label}:
+            </strong>
+            <span>{BLOOD_MOON_CONFIG.periodLabel} (aktueller Monat: {resolved.bloodMoonDateKey})</span>
           </li>
           <li className="flex flex-col sm:flex-row sm:justify-between gap-0.5 pt-1 text-sky-400">
             <strong className="font-bold">🌤️ Tageshimmel &amp; Dämmerung:</strong>

@@ -3,14 +3,20 @@ import type { SeasonSelection, SpecialThemeId } from '../backdrop/seasonAndSolst
 
 export type SeasonThemeId =
   | 'none'
+  | 'valentines'
+  | 'womens_day'
+  | 'mens_day'
+  | 'star_wars_day'
   | 'snow'
   | 'christmas'
   | 'fireworks'
   | 'carnival'
   | 'sakura'
+  | 'spring_equinox'
   | 'summer_day'
   | 'summer_night'
   | 'autumn'
+  | 'oktoberfest'
   | 'halloween';
 
 export type SeasonalThemeOverride = SeasonThemeId | 'auto';
@@ -20,6 +26,9 @@ export type SnowGroundOverride = OverrideMode;
 export type OceanEdgeOverride = OverrideMode;
 export type ChristmasTreesOverride = OverrideMode;
 export type BonfireOverride = OverrideMode;
+export type ShootingStarsOverride = OverrideMode;
+export type AutumnGaleOverride = OverrideMode;
+export type BloodMoonOverride = OverrideMode;
 
 export interface ThemeDefinition {
   id: SeasonThemeId;
@@ -36,6 +45,34 @@ export const SEASON_THEMES: Record<SeasonThemeId, ThemeDefinition> = {
     icon: '🚫',
     periodLabel: 'Außerhalb der definierten Zeiträume / Deaktiviert',
     description: 'Ruhiger Hintergrund ohne saisonale Partikel.',
+  },
+  valentines: {
+    id: 'valentines',
+    label: 'Valentinstag',
+    icon: '♥',
+    periodLabel: '14.02.',
+    description: 'Langsam rieselnde Herzen (♥) und zarte Rosenblüten (Tagesspecial mit Priorität).',
+  },
+  womens_day: {
+    id: 'womens_day',
+    label: 'Weltfrauentag',
+    icon: '♀',
+    periodLabel: '08.03.',
+    description: 'Langsam rieselnde ♀-Symbole in dezentem Rosé, Violett und Gold (Tagesspecial mit Priorität).',
+  },
+  mens_day: {
+    id: 'mens_day',
+    label: 'Internationaler Männertag',
+    icon: '♂',
+    periodLabel: '19.11.',
+    description: 'Langsam rieselnde ♂-Symbole in dezentem Blau, Stahl und Gold (Tagesspecial mit Priorität).',
+  },
+  star_wars_day: {
+    id: 'star_wars_day',
+    label: 'Star Wars Day',
+    icon: '⚔️',
+    periodLabel: '04.05.',
+    description: 'Galaktischer Hintergrund mit minütlich wechselndem Klick-Effekt: Lichtschwert-Duell oder Laserschüsse ins All (Tagesspecial mit Priorität).',
   },
   snow: {
     id: 'snow',
@@ -72,6 +109,13 @@ export const SEASON_THEMES: Record<SeasonThemeId, ThemeDefinition> = {
     periodLabel: '01.03. – 15.04.',
     description: 'Zarte rosa/weiße Kirschblütenblätter, die im Frühlingswind taumeln und rotieren.',
   },
+  spring_equinox: {
+    id: 'spring_equinox',
+    label: 'Frühlingsanfang',
+    icon: '🌱',
+    periodLabel: '16.04. – 25.04.',
+    description: 'Feine, frische Triebe, junge Blätter und ruhiger Lichtstaub hinter dem UI-Scrim (nach den Kirschblüten).',
+  },
   summer_day: {
     id: 'summer_day',
     label: 'Sommer (Tag)',
@@ -92,6 +136,13 @@ export const SEASON_THEMES: Record<SeasonThemeId, ThemeDefinition> = {
     icon: '🍁',
     periodLabel: '15.09. – 19.10.',
     description: 'Rot-goldene Ahornblätter, die im Wind segeln, sich drehen und leicht schaukeln.',
+  },
+  oktoberfest: {
+    id: 'oktoberfest',
+    label: 'Oktoberfest / Wiesn',
+    icon: '🥨',
+    periodLabel: '19.09. – 05.10.',
+    description: 'Dezente Lichterkette, blau-weiße Wimpel, Wiesn-Bodensilhouette sowie ruhige Brezeln, Rauten & Lichtfunken hinter der UI.',
   },
   halloween: {
     id: 'halloween',
@@ -155,13 +206,62 @@ export const SOLSTICE_BONFIRE_CONFIG = {
   description: 'Seitlich gesetztes Sonnenwendfeuer mit Holzstapel, Glutbett, aufsteigenden Funken und warmem Bodenschein.',
 };
 
+export type PerseidsIntensity = 'normal' | 'elevated' | 'peak';
+
+export const SHOOTING_STARS_CONFIG = {
+  id: 'shooting_stars' as const,
+  label: 'Sternschnuppen (Nacht)',
+  icon: '🌠',
+  periodLabel: 'Ganzjährig • nur nachts / tiefe Dämmerung (verstärkt während Perseiden 09.08.–14.08.)',
+  description: 'Dünne, schräge Lichtspuren mit kurzem Nachglühen am Nachthimmel hinter Logo, Buttons und Karten.',
+};
+
+export const AUTUMN_GALE_CONFIG = {
+  id: 'autumn_gale' as const,
+  label: 'Starke Herbstwinde',
+  icon: '🌬️',
+  periodLabel: '10.10. – 25.10. (koexistiert mit Herbst & Halloween)',
+  description: 'Stärkere horizontale Drift, Böen-Pulse und dezente schräge Wind-/Staubfäden für Herbstblätter und Zweige.',
+};
+
+export const BLOOD_MOON_CONFIG = {
+  id: 'blood_moon' as const,
+  label: 'Blutmond (Nacht)',
+  icon: '🌕',
+  periodLabel: 'Einmal pro Kalendermonat (Vollmond-Nacht, synchron für alle)',
+  description: 'Ruhiger, tiefroter bis kupferner Mond-Glow im Hintergrund (bei starker Bewölkung leicht gedimmt).',
+};
+
 export interface ResolvedSeasonalState {
   seasonSelection: SeasonSelection;
   seasonBase: SeasonBaseId;
   activeSpecialThemes: Record<SpecialThemeId, boolean>;
+  rawActiveSpecialThemes: Record<SpecialThemeId, boolean>;
+  activeDailySpecials: SpecialThemeId[];
+  activeDailySpecial: SpecialThemeId | null;
+  overriddenSeasonalEvents: SpecialThemeId[];
+  pausedByDailySpecial: boolean;
   summerSolsticeActive: boolean;
   winterSolsticeActive: boolean;
+  perseidsInWindow: boolean;
+  perseidsIsPeak: boolean;
+  perseidsActive: boolean;
   isNightHourWindow: boolean;
+  isShootingStarsNightWindow: boolean;
+  shootingStarsActive: boolean;
+  naturalShootingStars: boolean;
+  shootingStarsIntensity: PerseidsIntensity;
+  autumnGaleActive: boolean;
+  naturalAutumnGale: boolean;
+  inAutumnGaleWindow: boolean;
+  bloodMoonDateKey: string;
+  bloodMoonDayOfMonth: number;
+  isBloodMoonNight: boolean;
+  isBloodMoonNightWindow: boolean;
+  bloodMoonActive: boolean;
+  naturalBloodMoon: boolean;
+  oktoberfestActive: boolean;
+  starWarsDayActive: boolean;
   bonfireActive: boolean;
   naturalBonfire: boolean;
   isDaytimeWindow: boolean;

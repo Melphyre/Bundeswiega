@@ -173,6 +173,11 @@ import { SkyBackgroundCanvas } from './src/components/SkyBackgroundCanvas';
 import { OceanEdgeBackdrop } from './src/backdrop/OceanEdgeBackdrop';
 import { SolsticeBonfireBackdrop } from './src/backdrop/SolsticeBonfireBackdrop';
 import { BranchOverlayBackdrop } from './src/backdrop/BranchOverlayBackdrop';
+import { OktoberfestBackdrop } from './src/backdrop/OktoberfestBackdrop';
+import {
+  StarWarsDayBackdrop,
+  type StarWarsEffectMode,
+} from './src/backdrop/StarWarsDayBackdrop';
 import type {
   OverrideMode,
   SeasonSelection,
@@ -186,11 +191,14 @@ import {
 } from './src/utils/skyCycle';
 import {
   AuroraOverride,
+  AutumnGaleOverride,
+  BloodMoonOverride,
   BonfireOverride,
   ChristmasTreesOverride,
   OceanEdgeOverride,
   RainOverride,
   SeasonalThemeOverride,
+  ShootingStarsOverride,
   SnowGroundOverride,
 } from './src/types/seasonal';
 
@@ -2120,6 +2128,7 @@ const App: React.FC = () => {
     }
   });
   const [simulatedSkyMinutes, setSimulatedSkyMinutes] = useState<number | null>(null);
+  const [simulatedSkyDateKey, setSimulatedSkyDateKey] = useState<string | null>(null);
   const [cloudTriggerCount, setCloudTriggerCount] = useState<number>(0);
   const [lightningTriggerCount, setLightningTriggerCount] = useState<number>(0);
   const [gameState, setGameState] = useState<GameState>(GameState.START);
@@ -2227,7 +2236,32 @@ const App: React.FC = () => {
       return 'auto';
     }
   });
+  const [shootingStarsOverride, setShootingStarsOverride] = useState<ShootingStarsOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_shooting_stars_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [autumnGaleOverride, setAutumnGaleOverride] = useState<AutumnGaleOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_autumn_gale_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [bloodMoonOverride, setBloodMoonOverride] = useState<BloodMoonOverride>(() => {
+    try {
+      const saved = localStorage.getItem('bundeswiega_blood_moon_override');
+      return saved === 'on' || saved === 'off' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [seasonalClock, setSeasonalClock] = useState<Date>(() => new Date());
+  const [starWarsEffectMode, setStarWarsEffectMode] = useState<StarWarsEffectMode>('duel');
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -2317,6 +2351,24 @@ const App: React.FC = () => {
     } catch {}
   }, [bonfireOverride]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_shooting_stars_override', shootingStarsOverride);
+    } catch {}
+  }, [shootingStarsOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_autumn_gale_override', autumnGaleOverride);
+    } catch {}
+  }, [autumnGaleOverride]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bundeswiega_blood_moon_override', bloodMoonOverride);
+    } catch {}
+  }, [bloodMoonOverride]);
+
   const handleSpecialThemeOverrideChange = useCallback(
     (id: SpecialThemeId, mode: OverrideMode) => {
       setSpecialThemeOverrides((prev) => ({ ...prev, [id]: mode }));
@@ -2329,11 +2381,19 @@ const App: React.FC = () => {
   }, []);
 
   const simulatedSkyDate = useMemo(() => {
-    if (simulatedSkyMinutes === null) return null;
+    if (simulatedSkyMinutes === null && simulatedSkyDateKey === null) return null;
     const d = new Date(seasonalClock);
-    d.setHours(Math.floor(simulatedSkyMinutes / 60), simulatedSkyMinutes % 60, 0, 0);
+    if (simulatedSkyDateKey) {
+      const [y, m, day] = simulatedSkyDateKey.split('-').map(Number);
+      if (y && m && day) {
+        d.setFullYear(y, m - 1, day);
+      }
+    }
+    if (simulatedSkyMinutes !== null) {
+      d.setHours(Math.floor(simulatedSkyMinutes / 60), simulatedSkyMinutes % 60, 0, 0);
+    }
     return d;
-  }, [simulatedSkyMinutes, seasonalClock]);
+  }, [simulatedSkyMinutes, simulatedSkyDateKey, seasonalClock]);
 
   const skyCycleState = useMemo(
     () =>
@@ -2343,11 +2403,6 @@ const App: React.FC = () => {
       ),
     [simulatedSkyDate, seasonalClock, seasonSelection]
   );
-
-  const darkMode =
-    themePreference === 'auto'
-      ? skyCycleState.suggestedTheme === 'dark'
-      : themePreference === 'dark';
 
   const resolvedSeasonal = useMemo(
     () =>
@@ -2361,6 +2416,9 @@ const App: React.FC = () => {
         oceanEdgeOverride: seasonalOceanEdgeOverride,
         christmasTreesOverride: seasonalChristmasTreesOverride,
         bonfireOverride,
+        shootingStarsOverride,
+        autumnGaleOverride,
+        bloodMoonOverride,
       }),
     [
       simulatedSkyDate,
@@ -2374,8 +2432,18 @@ const App: React.FC = () => {
       seasonalOceanEdgeOverride,
       seasonalChristmasTreesOverride,
       bonfireOverride,
+      shootingStarsOverride,
+      autumnGaleOverride,
+      bloodMoonOverride,
     ]
   );
+
+  const starWarsNightOverride = seasonalEnabled && resolvedSeasonal.starWarsDayActive;
+  const darkMode = starWarsNightOverride
+    ? true
+    : themePreference === 'auto'
+      ? skyCycleState.suggestedTheme === 'dark'
+      : themePreference === 'dark';
 
   // Live Spectator Mode States
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
@@ -8409,16 +8477,26 @@ const App: React.FC = () => {
         seasonSelection={seasonSelection}
         summerSolsticeActive={resolvedSeasonal.summerSolsticeActive && seasonalEnabled}
         winterSolsticeActive={resolvedSeasonal.winterSolsticeActive && seasonalEnabled}
+        shootingStarsActive={resolvedSeasonal.shootingStarsActive && seasonalEnabled}
+        shootingStarsForceVisible={
+          shootingStarsOverride === 'on' ||
+          (specialThemeOverrides.perseids === 'on' && shootingStarsOverride !== 'off')
+        }
+        shootingStarsIntensity={resolvedSeasonal.shootingStarsIntensity}
+        bloodMoonActive={resolvedSeasonal.bloodMoonActive && seasonalEnabled}
+        bloodMoonForceVisible={bloodMoonOverride === 'on'}
         forcedThemeMode={
-          simulatedSkyDate
-            ? null
-            : themePreference === 'auto'
+          starWarsNightOverride
+            ? 'dark'
+            : simulatedSkyDate
               ? null
-              : themePreference
+              : themePreference === 'auto'
+                ? null
+                : themePreference
         }
       />
       <OceanEdgeBackdrop
-        visible={resolvedSeasonal.oceanEdgeActive && seasonalEnabled}
+        visible={resolvedSeasonal.oceanEdgeActive && seasonalEnabled && !starWarsNightOverride}
         animateWaves={oceanWavesEnabled}
         isRaining={resolvedSeasonal.rainActive && seasonalEnabled}
         hasThunder={resolvedSeasonal.rainActive && seasonalEnabled && resolvedSeasonal.isStormDay}
@@ -8442,26 +8520,47 @@ const App: React.FC = () => {
           seasonalEnabled &&
           (resolvedSeasonal.seasonBase === 'autumn' ||
             resolvedSeasonal.primaryTheme === 'autumn');
-        const windIntensity =
+        const baseWindIntensity =
           resolvedSeasonal.rainActive && seasonalEnabled
             ? resolvedSeasonal.isStormDay
               ? 0.95
               : 0.62
             : 0.25;
+        const windIntensity =
+          resolvedSeasonal.autumnGaleActive && seasonalEnabled
+            ? Math.max(baseWindIntensity, 0.92)
+            : baseWindIntensity;
         return (
           <BranchOverlayBackdrop
             visible={autumnActive || cherryBlossomActive}
             variant={cherryBlossomActive ? 'cherry-blossom' : 'autumn'}
-            autumnWeight={autumnActive ? (cherryBlossomActive ? 0.5 : 1) : 0}
+            autumnWeight={
+              autumnActive
+                ? cherryBlossomActive
+                  ? 0.5
+                  : resolvedSeasonal.oktoberfestActive
+                    ? 0.55
+                    : 1
+                : 0
+            }
             cherryBlossomWeight={cherryBlossomActive ? 1 : 0}
             windIntensity={windIntensity}
           />
         );
       })()}
+      <OktoberfestBackdrop
+        visible={resolvedSeasonal.oktoberfestActive && seasonalEnabled}
+        isDarkMode={darkMode}
+      />
+      <StarWarsDayBackdrop
+        visible={starWarsNightOverride}
+        onModeChange={setStarWarsEffectMode}
+      />
       <SeasonalBackgroundCanvas
         theme={resolvedSeasonal.primaryTheme}
         auroraActive={resolvedSeasonal.auroraActive}
         rainActive={resolvedSeasonal.rainActive}
+        autumnGaleActive={resolvedSeasonal.autumnGaleActive}
         hasThunder={resolvedSeasonal.rainActive && resolvedSeasonal.isStormDay}
         snowGroundActive={resolvedSeasonal.snowGroundActive}
         snowDriftEnabled={snowDriftEnabled}
@@ -8471,7 +8570,7 @@ const App: React.FC = () => {
         enabled={seasonalEnabled}
         referenceDate={simulatedSkyDate ?? seasonalClock}
       />
-      <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} relative z-10 min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
+      <div className={`bw-app-shell ${darkMode ? 'bw-dark bg-transparent text-white' : 'bw-light bg-transparent text-gray-900'} ${starWarsNightOverride ? 'bw-star-wars-day' : ''} relative z-10 min-h-dvh flex flex-col p-4 md:p-8 pt-safe-top pb-52 md:pb-safe-bottom overflow-y-auto transition-colors duration-300`}>
       {!spectatingGame && (
       <>
       <header className="relative z-20 flex justify-between items-center mb-8 max-w-6xl mx-auto w-full flex-wrap gap-2">
@@ -16835,12 +16934,17 @@ const App: React.FC = () => {
                   oceanWavesEnabled={oceanWavesEnabled}
                   christmasTreesOverride={seasonalChristmasTreesOverride}
                   bonfireOverride={bonfireOverride}
+                  shootingStarsOverride={shootingStarsOverride}
+                  autumnGaleOverride={autumnGaleOverride}
+                  bloodMoonOverride={bloodMoonOverride}
+                  starWarsEffectMode={starWarsEffectMode}
                   enabled={seasonalEnabled}
                   resolved={resolvedSeasonal}
                   darkMode={darkMode}
                   themePreference={themePreference}
                   skyCycleState={skyCycleState}
                   simulatedSkyMinutes={simulatedSkyMinutes}
+                  simulatedSkyDateKey={simulatedSkyDateKey}
                   onChangeTheme={setSeasonalThemeOverride}
                   onChangeSeasonSelection={setSeasonSelection}
                   onChangeSpecialThemeOverride={handleSpecialThemeOverrideChange}
@@ -16853,8 +16957,12 @@ const App: React.FC = () => {
                   onToggleOceanWaves={setOceanWavesEnabled}
                   onChangeChristmasTreesOverride={setSeasonalChristmasTreesOverride}
                   onChangeBonfireOverride={setBonfireOverride}
+                  onChangeShootingStarsOverride={setShootingStarsOverride}
+                  onChangeAutumnGaleOverride={setAutumnGaleOverride}
+                  onChangeBloodMoonOverride={setBloodMoonOverride}
                   onChangeThemePreference={setThemePreference}
                   onChangeSimulatedSkyMinutes={setSimulatedSkyMinutes}
+                  onChangeSimulatedSkyDateKey={setSimulatedSkyDateKey}
                   onTriggerCloud={() => setCloudTriggerCount(c => c + 1)}
                   onTriggerLightning={() => setLightningTriggerCount(c => c + 1)}
                   onToggleEnabled={setSeasonalEnabled}

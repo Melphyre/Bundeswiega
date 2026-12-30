@@ -40,7 +40,160 @@ interface Props {
   seasonSelection?: SeasonSelection;
   summerSolsticeActive?: boolean;
   winterSolsticeActive?: boolean;
+  shootingStarsActive?: boolean;
+  shootingStarsForceVisible?: boolean;
+  shootingStarsIntensity?: 'normal' | 'elevated' | 'peak';
+  bloodMoonActive?: boolean;
+  bloodMoonForceVisible?: boolean;
   dailySkyModeOverride?: DailySkyMode | null;
+}
+
+export interface ShootingStar {
+  startX: number;
+  startY: number;
+  vx: number;
+  vy: number;
+  length: number;
+  ageSec: number;
+  flightDurationSec: number;
+  afterglowDurationSec: number;
+  maxAlpha: number;
+  width: number;
+  hueTint: string;
+}
+
+export function createShootingStar(
+  width: number,
+  height: number,
+  isMobile: boolean,
+  intensity: 'normal' | 'elevated' | 'peak' = 'normal'
+): ShootingStar {
+  // Links->rechts oder rechts->links leicht schräg nach unten
+  const goingRight = Math.random() < 0.58;
+  const angleDeg = 22 + Math.random() * (intensity === 'peak' ? 24 : 20);
+  const angleRad = (angleDeg * Math.PI) / 180;
+  const speedBoost = intensity === 'peak' ? 1.12 : intensity === 'elevated' ? 1.05 : 1;
+  const speedPxPerSec =
+    ((isMobile ? 420 : 620) + Math.random() * (isMobile ? 180 : 280)) * speedBoost;
+  const startX = goingRight
+    ? width * (0.04 + Math.random() * 0.58)
+    : width * (0.38 + Math.random() * 0.58);
+  const startY = height * (0.03 + Math.random() * (intensity === 'normal' ? 0.34 : 0.42));
+  const lengthBoost =
+    intensity === 'peak'
+      ? 1.12 + Math.random() * 0.25
+      : intensity === 'elevated'
+        ? 1.04 + Math.random() * 0.16
+        : 1;
+  const length =
+    ((isMobile ? 75 : 120) + Math.random() * (isMobile ? 55 : 105)) * lengthBoost;
+  const tintRoll = Math.random();
+  const hueTint =
+    intensity !== 'normal' && tintRoll < 0.32
+      ? '254, 240, 180' // zartes Goldweiß bei den Perseiden
+      : tintRoll < 0.25
+        ? '254, 243, 199' // leicht warmweiß
+        : tintRoll < 0.68
+          ? '186, 230, 253' // Eisblau
+          : '241, 245, 249'; // klares Weiß
+  const isBolide = intensity === 'peak' && Math.random() < 0.22;
+
+  return {
+    startX,
+    startY,
+    vx: (goingRight ? 1 : -1) * Math.cos(angleRad) * speedPxPerSec,
+    vy: Math.sin(angleRad) * speedPxPerSec,
+    length: isBolide ? length * 1.28 : length,
+    ageSec: 0,
+    flightDurationSec: 0.56 + Math.random() * (isBolide ? 0.46 : 0.38),
+    afterglowDurationSec:
+      (intensity === 'peak' ? 0.42 : intensity === 'elevated' ? 0.38 : 0.34) +
+      Math.random() * (isBolide ? 0.34 : 0.22),
+    maxAlpha: Math.min(0.95, (isBolide ? 0.78 : 0.62) + Math.random() * 0.26),
+    width: (isMobile ? 1.2 : 1.55) * (isBolide ? 1.25 : 1),
+    hueTint,
+  };
+}
+
+export function drawShootingStar(
+  ctx: CanvasRenderingContext2D,
+  star: ShootingStar,
+  visibilityAlpha: number
+) {
+  if (visibilityAlpha <= 0.01) return;
+  const totalLife = star.flightDurationSec + star.afterglowDurationSec;
+  if (star.ageSec >= totalLife) return;
+
+  const speed = Math.max(1, Math.hypot(star.vx, star.vy));
+  const dirX = star.vx / speed;
+  const dirY = star.vy / speed;
+
+  const isAfterglow = star.ageSec > star.flightDurationSec;
+  const flightT = Math.min(1, star.ageSec / star.flightDurationSec);
+  const afterT = isAfterglow
+    ? Math.min(1, (star.ageSec - star.flightDurationSec) / star.afterglowDurationSec)
+    : 0;
+
+  // Kopfposition friert beim Nachglühen am Endpunkt ein, während der Schweif weich verglimmt
+  const traveled = star.flightDurationSec * flightT * speed;
+  const headX = star.startX + dirX * traveled;
+  const headY = star.startY + dirY * traveled;
+  const activeTailLength = isAfterglow
+    ? star.length * (1 - afterT * 0.32)
+    : star.length * Math.min(1, flightT * 2.1);
+  const tailX = headX - dirX * activeTailLength;
+  const tailY = headY - dirY * activeTailLength;
+
+  const envelope = isAfterglow
+    ? Math.pow(1 - afterT, 1.8) * 0.68
+    : flightT < 0.16
+      ? flightT / 0.16
+      : flightT > 0.85
+        ? 0.68 + ((1 - flightT) / 0.15) * 0.32
+        : 1;
+  const alpha = Math.max(0, Math.min(1, star.maxAlpha * envelope * visibilityAlpha));
+  if (alpha <= 0.008) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.lineCap = 'round';
+
+  // Dünne Lichtspur mit weichem Schweif
+  const trailGrad = ctx.createLinearGradient(tailX, tailY, headX, headY);
+  trailGrad.addColorStop(0, `rgba(${star.hueTint}, 0)`);
+  trailGrad.addColorStop(0.55, `rgba(${star.hueTint}, ${(alpha * 0.38).toFixed(3)})`);
+  trailGrad.addColorStop(0.9, `rgba(255, 255, 255, ${(alpha * 0.82).toFixed(3)})`);
+  trailGrad.addColorStop(1, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+
+  ctx.strokeStyle = trailGrad;
+  ctx.lineWidth = star.width;
+  ctx.beginPath();
+  ctx.moveTo(tailX, tailY);
+  ctx.lineTo(headX, headY);
+  ctx.stroke();
+
+  // Zarter Nachglüh-Schleier (minimal breiter)
+  ctx.strokeStyle = `rgba(${star.hueTint}, ${(alpha * 0.22).toFixed(3)})`;
+  ctx.lineWidth = star.width * 2.6;
+  ctx.beginPath();
+  ctx.moveTo(tailX + dirX * activeTailLength * 0.22, tailY + dirY * activeTailLength * 0.22);
+  ctx.lineTo(headX, headY);
+  ctx.stroke();
+
+  // Feiner leuchtender Kopf während der Flugphase
+  if (!isAfterglow) {
+    const headRadius = star.width * 2.4;
+    const headGlow = ctx.createRadialGradient(headX, headY, 0, headX, headY, headRadius);
+    headGlow.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+    headGlow.addColorStop(0.45, `rgba(${star.hueTint}, ${(alpha * 0.55).toFixed(3)})`);
+    headGlow.addColorStop(1, `rgba(${star.hueTint}, 0)`);
+    ctx.fillStyle = headGlow;
+    ctx.beginPath();
+    ctx.arc(headX, headY, headRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 export interface BoltSegment {
@@ -236,6 +389,11 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   seasonSelection = 'auto',
   summerSolsticeActive = false,
   winterSolsticeActive = false,
+  shootingStarsActive = false,
+  shootingStarsForceVisible = false,
+  shootingStarsIntensity = 'normal',
+  bloodMoonActive = false,
+  bloodMoonForceVisible = false,
   dailySkyModeOverride = null,
 }) => {
   const effectiveRain = Boolean(rainActive || isRaining);
@@ -266,6 +424,11 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   const seasonSelectionRef = useRef<SeasonSelection>(seasonSelection);
   const summerSolsticeRef = useRef<boolean>(summerSolsticeActive);
   const winterSolsticeRef = useRef<boolean>(winterSolsticeActive);
+  const shootingStarsActiveRef = useRef<boolean>(shootingStarsActive);
+  const shootingStarsForceRef = useRef<boolean>(shootingStarsForceVisible);
+  const shootingStarsIntensityRef = useRef<'normal' | 'elevated' | 'peak'>(shootingStarsIntensity);
+  const bloodMoonActiveRef = useRef<boolean>(bloodMoonActive);
+  const bloodMoonForceRef = useRef<boolean>(bloodMoonForceVisible);
 
   simulatedDateRef.current = simulatedDate;
   forcedThemeModeRef.current = forcedThemeMode;
@@ -274,6 +437,11 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
   seasonSelectionRef.current = seasonSelection;
   summerSolsticeRef.current = summerSolsticeActive;
   winterSolsticeRef.current = winterSolsticeActive;
+  shootingStarsActiveRef.current = shootingStarsActive;
+  shootingStarsForceRef.current = shootingStarsForceVisible;
+  shootingStarsIntensityRef.current = shootingStarsIntensity;
+  bloodMoonActiveRef.current = bloodMoonActive;
+  bloodMoonForceRef.current = bloodMoonForceVisible;
 
   useEffect(() => {
     const cached = getCachedSkyTextures();
@@ -312,6 +480,11 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     seasonSelection,
     summerSolsticeActive,
     winterSolsticeActive,
+    shootingStarsActive,
+    shootingStarsForceVisible,
+    shootingStarsIntensity,
+    bloodMoonActive,
+    bloodMoonForceVisible,
     activeModeOverride,
   ]);
 
@@ -364,6 +537,15 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     // Mindestabstand 8–22 Sekunden zwischen automatischen Gewitter-Blitzen
     const rollNextLightningDelayMs = () => 8_000 + Math.random() * 14_000;
     let nextAutoLightningAtTs = performance.now() + rollNextLightningDelayMs();
+    const shootingStars: ShootingStar[] = [];
+    const rollNextShootingStarDelayMs = (intensity: 'normal' | 'elevated' | 'peak') => {
+      if (intensity === 'peak') return 650 + Math.random() * 1_050;
+      if (intensity === 'elevated') return 1_200 + Math.random() * 1_700;
+      return 3_500 + Math.random() * 5_000;
+    };
+    let nextShootingStarAtTs = performance.now() + 900;
+    let wasShootingStarsEnabled = false;
+    let prevShootingStarIntensity: 'normal' | 'elevated' | 'peak' = shootingStarsIntensityRef.current;
 
     const drawSkyAndHorizon = (
       skyTop: string,
@@ -814,7 +996,41 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       ctx.restore();
     };
 
-    const drawMoon = (progress: number) => {
+    const drawBloodMoonAtmosphere = (moonProgress: number, bloodBlend: number, t: number) => {
+      if (moonProgress <= 0.01 || bloodBlend <= 0.01) return;
+      const moonRadius = isMobile ? 145 : 220;
+      const targetX = width - moonRadius * 0.15;
+      const targetY = -moonRadius * 0.55;
+      const cx = targetX + (1 - moonProgress) * 140;
+      const cy = targetY - (1 - moonProgress) * 160;
+      const pulse = motionQuery?.matches ? 1 : 0.96 + 0.04 * Math.sin(t * 0.008);
+      const strength = Math.max(0, Math.min(1, moonProgress * bloodBlend)) * pulse;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Breiter, ruhiger tiefrot-kupferner Mond-Glow hinter Logo, Karten & Buttons
+      const outerR = Math.max(width, height) * (isMobile ? 0.85 : 0.72);
+      const crimsonHalo = ctx.createRadialGradient(cx, cy, moonRadius * 0.25, cx, cy, outerR);
+      crimsonHalo.addColorStop(0, `rgba(184, 62, 38, ${(0.34 * strength).toFixed(3)})`);
+      crimsonHalo.addColorStop(0.28, `rgba(146, 38, 28, ${(0.22 * strength).toFixed(3)})`);
+      crimsonHalo.addColorStop(0.62, `rgba(88, 22, 22, ${(0.1 * strength).toFixed(3)})`);
+      crimsonHalo.addColorStop(1, 'rgba(24, 6, 8, 0)');
+      ctx.fillStyle = crimsonHalo;
+      ctx.fillRect(0, 0, width, height);
+
+      // Dezenter kupferner Schimmer am oberen Himmel für stimmige Nacht-Atmosphäre
+      const washGrad = ctx.createLinearGradient(0, 0, 0, height * 0.82);
+      washGrad.addColorStop(0, `rgba(112, 24, 22, ${(0.16 * strength).toFixed(3)})`);
+      washGrad.addColorStop(0.45, `rgba(84, 20, 22, ${(0.08 * strength).toFixed(3)})`);
+      washGrad.addColorStop(1, 'rgba(12, 8, 14, 0)');
+      ctx.fillStyle = washGrad;
+      ctx.fillRect(0, 0, width, height * 0.82);
+
+      ctx.restore();
+    };
+
+    const drawMoon = (progress: number, bloodBlend = 0) => {
       if (progress <= 0.01) return;
       ctx.save();
       ctx.globalAlpha = progress;
@@ -825,22 +1041,29 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       // Wandert von oben/rechts außen in die Zielposition
       const cx = targetX + (1 - progress) * 140;
       const cy = targetY - (1 - progress) * 160;
+      const b = Math.max(0, Math.min(1, bloodBlend));
 
-      // Äußeres Mondlicht-Halo
+      // Äußeres Mondlicht-Halo (bei Blutmond ruhig kupfer-/tiefrot)
       const glowGrad = ctx.createRadialGradient(
         cx,
         cy,
         moonRadius * 0.55,
         cx,
         cy,
-        moonRadius * 1.9
+        moonRadius * (1.9 + b * 0.55)
       );
-      glowGrad.addColorStop(0, 'rgba(148, 197, 255, 0.32)');
-      glowGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
-      glowGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+      if (b > 0.01) {
+        glowGrad.addColorStop(0, `rgba(${Math.round(148 + b * 52)}, ${Math.round(197 - b * 130)}, ${Math.round(255 - b * 212)}, ${(0.32 + b * 0.14).toFixed(3)})`);
+        glowGrad.addColorStop(0.48, `rgba(${Math.round(56 + b * 98)}, ${Math.round(189 - b * 150)}, ${Math.round(248 - b * 220)}, ${(0.12 + b * 0.12).toFixed(3)})`);
+        glowGrad.addColorStop(1, 'rgba(64, 16, 14, 0)');
+      } else {
+        glowGrad.addColorStop(0, 'rgba(148, 197, 255, 0.32)');
+        glowGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
+        glowGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+      }
       ctx.fillStyle = glowGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, moonRadius * 1.9, 0, Math.PI * 2);
+      ctx.arc(cx, cy, moonRadius * (1.9 + b * 0.55), 0, Math.PI * 2);
       ctx.fill();
 
       // Mondkugel strikt clippen
@@ -900,13 +1123,54 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       ctx.fillStyle = limbShadow;
       ctx.fillRect(cx - moonRadius, cy - moonRadius, moonRadius * 2, moonRadius * 2);
 
+      // Subtile Blutmond-Färbung der Mondkugel (behält Krater-Textur & ruhigen Kupferton)
+      if (b > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        const eclipseTint = ctx.createRadialGradient(
+          cx - moonRadius * 0.2,
+          cy + moonRadius * 0.22,
+          moonRadius * 0.1,
+          cx,
+          cy,
+          moonRadius * 1.05
+        );
+        eclipseTint.addColorStop(0, `rgba(218, 112, 74, ${(0.88 * b).toFixed(3)})`);
+        eclipseTint.addColorStop(0.55, `rgba(164, 56, 40, ${(0.92 * b).toFixed(3)})`);
+        eclipseTint.addColorStop(1, `rgba(92, 24, 22, ${(0.95 * b).toFixed(3)})`);
+        ctx.fillStyle = eclipseTint;
+        ctx.fillRect(cx - moonRadius, cy - moonRadius, moonRadius * 2, moonRadius * 2);
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const innerCopper = ctx.createRadialGradient(
+          cx - moonRadius * 0.35,
+          cy + moonRadius * 0.35,
+          moonRadius * 0.06,
+          cx,
+          cy,
+          moonRadius
+        );
+        innerCopper.addColorStop(0, `rgba(210, 96, 56, ${(0.24 * b).toFixed(3)})`);
+        innerCopper.addColorStop(0.65, `rgba(148, 42, 30, ${(0.1 * b).toFixed(3)})`);
+        innerCopper.addColorStop(1, 'rgba(60, 12, 12, 0)');
+        ctx.fillStyle = innerCopper;
+        ctx.fillRect(cx - moonRadius, cy - moonRadius, moonRadius * 2, moonRadius * 2);
+        ctx.restore();
+      }
+
       ctx.restore();
 
-      // Subtiles silbernes Rim-Light entlang der beleuchteten unteren linken Mondkante
+      // Subtiles silbernes bzw. kupferrotes Rim-Light entlang der beleuchteten unteren linken Mondkante
       ctx.save();
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+      ctx.strokeStyle =
+        b > 0.01
+          ? `rgba(${Math.round(226 + b * 6)}, ${Math.round(232 - b * 92)}, ${Math.round(240 - b * 145)}, 0.44)`
+          : 'rgba(226, 232, 240, 0.42)';
       ctx.lineWidth = isMobile ? 1.4 : 2;
-      ctx.shadowColor = 'rgba(186, 230, 253, 0.65)';
+      ctx.shadowColor =
+        b > 0.01 ? 'rgba(214, 92, 58, 0.58)' : 'rgba(186, 230, 253, 0.65)';
       ctx.shadowBlur = isMobile ? 6 : 10;
       ctx.beginPath();
       ctx.arc(cx, cy, moonRadius - 0.5, Math.PI * 0.45, Math.PI * 1.18);
@@ -1055,25 +1319,24 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
     };
 
     const getEffectiveDate = (): Date => {
-      if (simulatedDateRef.current) return simulatedDateRef.current;
-      const now = new Date();
+      const base = simulatedDateRef.current ?? new Date();
       const forced = forcedThemeModeRef.current;
       if (forced === 'dark') {
-        const check = resolveSkyCycleState(now);
+        const check = resolveSkyCycleState(base);
         if (check.suggestedTheme !== 'dark') {
-          const d = new Date(now);
+          const d = new Date(base);
           d.setHours(22, 30, 0, 0);
           return d;
         }
       } else if (forced === 'light') {
-        const check = resolveSkyCycleState(now);
+        const check = resolveSkyCycleState(base);
         if (check.suggestedTheme !== 'light') {
-          const d = new Date(now);
+          const d = new Date(base);
           d.setHours(12, 0, 0, 0);
           return d;
         }
       }
-      return now;
+      return base;
     };
 
     let isDisposed = false;
@@ -1254,7 +1517,60 @@ export const SkyBackgroundCanvas: React.FC<Props> = ({
       );
       drawReadabilityVignette(Math.min(1, vignetteStrength));
       drawStars(sky.starAlpha * (1 - rainBlend * 0.88), tick);
-      drawMoon(sky.moonProgress * (1 - rainBlend * (effectiveThunder ? 0.78 : 0.58)));
+
+      // Sternschnuppen hinter Logo, Buttons & Karten (im AUTO-Modus nur nachts / tiefe Dämmerung; verstärkt bei Perseiden)
+      const allowShootingStars = shootingStarsActiveRef.current && !motionQuery?.matches;
+      const activeIntensity = shootingStarsIntensityRef.current;
+      const maxConcurrentStars =
+        activeIntensity === 'peak' ? 6 : activeIntensity === 'elevated' ? 4 : 2;
+      const shootingStarVisibility = shootingStarsForceRef.current
+        ? 0.92
+        : sky.starAlpha * (1 - rainBlend * 0.78);
+      if (allowShootingStars && shootingStarVisibility > 0.08) {
+        if (!wasShootingStarsEnabled || prevShootingStarIntensity !== activeIntensity) {
+          wasShootingStarsEnabled = true;
+          prevShootingStarIntensity = activeIntensity;
+          nextShootingStarAtTs =
+            nowTs + (activeIntensity === 'normal' ? 900 + Math.random() * 1_100 : 250 + Math.random() * 450);
+        }
+        if (nowTs >= nextShootingStarAtTs && shootingStars.length < maxConcurrentStars) {
+          shootingStars.push(createShootingStar(width, height, isMobile, activeIntensity));
+          nextShootingStarAtTs = nowTs + rollNextShootingStarDelayMs(activeIntensity);
+        }
+      } else {
+        wasShootingStarsEnabled = false;
+        prevShootingStarIntensity = activeIntensity;
+        if (!allowShootingStars && shootingStars.length > 0) {
+          shootingStars.length = 0;
+        }
+      }
+      for (let sIdx = shootingStars.length - 1; sIdx >= 0; sIdx--) {
+        const s = shootingStars[sIdx];
+        s.ageSec += deltaSec;
+        if (s.ageSec >= s.flightDurationSec + s.afterglowDurationSec) {
+          shootingStars.splice(sIdx, 1);
+          continue;
+        }
+        drawShootingStar(ctx, s, shootingStarVisibility);
+      }
+
+      const isBloodMoonOn = bloodMoonActiveRef.current;
+      const forceBloodMoon = bloodMoonForceRef.current;
+      const bloodMoonWeatherDim = forceBloodMoon
+        ? 1 - rainBlend * (effectiveThunder ? 0.35 : 0.25)
+        : 1 - rainBlend * (effectiveThunder ? 0.78 : 0.62);
+      const effectiveMoonProgress = isBloodMoonOn && forceBloodMoon
+        ? Math.max(sky.moonProgress, 0.9) * bloodMoonWeatherDim
+        : sky.moonProgress * (1 - rainBlend * (effectiveThunder ? 0.78 : 0.58));
+      const bloodMoonBlend = isBloodMoonOn
+        ? (forceBloodMoon ? 1 : Math.min(1, Math.max(sky.starAlpha, sky.moonProgress))) *
+          bloodMoonWeatherDim
+        : 0;
+
+      if (bloodMoonBlend > 0.01) {
+        drawBloodMoonAtmosphere(effectiveMoonProgress, bloodMoonBlend, tick);
+      }
+      drawMoon(effectiveMoonProgress, bloodMoonBlend);
       if (!isOvercastDay && sunVisibility > 0.01) {
         drawSun(sunVisibility, tick, false);
       }

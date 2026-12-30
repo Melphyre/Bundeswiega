@@ -1,6 +1,10 @@
 import {
   AURORA_CONFIG,
   AuroraOverride,
+  AUTUMN_GALE_CONFIG,
+  AutumnGaleOverride,
+  BLOOD_MOON_CONFIG,
+  BloodMoonOverride,
   BonfireOverride,
   CHRISTMAS_TREES_CONFIG,
   ChristmasTreesOverride,
@@ -12,6 +16,8 @@ import {
   SEASON_THEMES,
   SeasonalThemeOverride,
   SeasonThemeId,
+  SHOOTING_STARS_CONFIG,
+  ShootingStarsOverride,
   SNOW_GROUND_CONFIG,
   SnowGroundOverride,
   SOLSTICE_BONFIRE_CONFIG,
@@ -21,7 +27,12 @@ import {
   shouldShowOceanEdge,
 } from '../backdrop/seasonLayers';
 import {
+  applySpecialThemePriority,
+  getMonthlyBloodMoonDateKey,
+  getMonthlyBloodMoonDay,
+  isBloodMoonDate,
   isNightHour,
+  isPerseidsPeakDate,
   type OverrideMode,
   resolveSeasonBase,
   resolveSpecialThemes,
@@ -29,6 +40,8 @@ import {
   shouldShowSolsticeBonfire,
   type SpecialThemeId,
 } from '../backdrop/seasonAndSolstice';
+import type { PerseidsIntensity } from '../types/seasonal';
+import { resolveSkyCycleState } from './skyCycle';
 
 export { getStormDayState };
 
@@ -81,6 +94,9 @@ export function resolveSeasonalState(
     oceanEdgeOverride?: OceanEdgeOverride;
     christmasTreesOverride?: ChristmasTreesOverride;
     bonfireOverride?: BonfireOverride;
+    shootingStarsOverride?: ShootingStarsOverride;
+    autumnGaleOverride?: AutumnGaleOverride;
+    bloodMoonOverride?: BloodMoonOverride;
   }
 ): ResolvedSeasonalState {
   const md = toMonthDay(now);
@@ -90,10 +106,19 @@ export function resolveSeasonalState(
   const seasonSelection: SeasonSelection = override?.seasonSelection ?? 'auto';
   const seasonBase = resolveSeasonBase(seasonSelection, now);
   const specialOverrides = override?.specialThemeOverrides ?? {};
-  const activeSpecialThemes = resolveSpecialThemes(specialOverrides, now);
-  const summerSolsticeActive = activeSpecialThemes['summer-solstice'];
-  const winterSolsticeActive = activeSpecialThemes['winter-solstice'];
-  const isNightHourWindow = isNightHour(now);
+  const rawActiveSpecialThemes = resolveSpecialThemes(specialOverrides, now);
+  const {
+    effectiveActive: activeSpecialThemes,
+    activeDailySpecials,
+    activeDailySpecial,
+    overriddenSeasonalEvents,
+  } = applySpecialThemePriority(rawActiveSpecialThemes);
+  const pausedByDailySpecial = overriddenSeasonalEvents.length > 0;
+  const summerSolsticeActive = rawActiveSpecialThemes['summer-solstice'];
+  const winterSolsticeActive = rawActiveSpecialThemes['winter-solstice'];
+  const isNightHourWindowBase = isNightHour(now);
+  const skyCycle = resolveSkyCycleState(now, seasonBase);
+  const isShootingStarsNightWindowBase = isNightHourWindowBase || skyCycle.starAlpha >= 0.5;
 
   // Basis-Partikel aus Datum/Saison erkennen (ohne Event-Überschreibung)
   let detectedTheme: SeasonThemeId = 'none';
@@ -116,6 +141,9 @@ export function resolveSeasonalState(
   } else if (isInMonthDayRange(md, 301, 415)) {
     detectedTheme = 'sakura';
     matchedPeriods.push(SEASON_THEMES.sakura.periodLabel);
+  } else if (isInMonthDayRange(md, 416, 425)) {
+    detectedTheme = 'spring_equinox';
+    matchedPeriods.push(SEASON_THEMES.spring_equinox.periodLabel);
   } else if (isInMonthDayRange(md, 701, 830)) {
     const isNight = hour >= 20 || hour < 7;
     detectedTheme = isNight ? 'summer_night' : 'summer_day';
@@ -142,23 +170,54 @@ export function resolveSeasonalState(
     }
   } else {
     // Auto-Saison: OFF-Overrides einzelner Spezial-Themes ausblenden
-    if (baseSeasonalTheme === 'fireworks' && !activeSpecialThemes.fireworks) baseSeasonalTheme = 'none';
-    if (baseSeasonalTheme === 'christmas' && !activeSpecialThemes.christmas) {
+    if (baseSeasonalTheme === 'fireworks' && !rawActiveSpecialThemes.fireworks) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'christmas' && !rawActiveSpecialThemes.christmas) {
       baseSeasonalTheme = isInMonthDayRange(md, 1201, 131) ? 'snow' : 'none';
     }
-    if (baseSeasonalTheme === 'halloween' && !activeSpecialThemes.halloween) baseSeasonalTheme = 'none';
-    if (baseSeasonalTheme === 'carnival' && !activeSpecialThemes.carnival) baseSeasonalTheme = 'none';
-    if (baseSeasonalTheme === 'sakura' && !activeSpecialThemes['cherry-blossom']) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'halloween' && !rawActiveSpecialThemes.halloween) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'carnival' && !rawActiveSpecialThemes.carnival) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'sakura' && !rawActiveSpecialThemes['cherry-blossom']) baseSeasonalTheme = 'none';
+    if (baseSeasonalTheme === 'spring_equinox' && !rawActiveSpecialThemes['spring-equinox']) baseSeasonalTheme = 'none';
   }
 
-  // Primäres Partikel-Theme nach Priorität der aktiven Spezial-Themes bestimmen
-  // (Sommer-/Wintersonnenwende, Boden-Layer, Bäume & Feuer stapeln sich unabhängig darüber/darunter)
+  // Primäres Partikel-Theme nach Priorität der aktiven Spezial-Themes bestimmen:
+  // Tagesspecials (priority: 'daily_special') übersteuern breitere seasonal_event-Partikel-Overlays.
+  // Basis-Jahreszeit (Sektion A) sowie Wetter-/Boden-/Himmels-Layer (Sektion C) bleiben normal aktiv.
+  const preferManualSpringEquinox =
+    specialOverrides['spring-equinox'] === 'on' &&
+    specialOverrides['cherry-blossom'] !== 'on' &&
+    activeSpecialThemes['spring-equinox'];
   let stackedPrimaryTheme: SeasonThemeId = baseSeasonalTheme;
-  if (activeSpecialThemes.fireworks) stackedPrimaryTheme = 'fireworks';
-  else if (activeSpecialThemes.christmas) stackedPrimaryTheme = 'christmas';
-  else if (activeSpecialThemes.halloween) stackedPrimaryTheme = 'halloween';
-  else if (activeSpecialThemes.carnival) stackedPrimaryTheme = 'carnival';
-  else if (activeSpecialThemes['cherry-blossom']) stackedPrimaryTheme = 'sakura';
+  if (activeDailySpecial === 'valentines') {
+    stackedPrimaryTheme = 'valentines';
+    matchedPeriods.push(SEASON_THEMES.valentines.periodLabel);
+  } else if (activeDailySpecial === 'womens-day') {
+    stackedPrimaryTheme = 'womens_day';
+    matchedPeriods.push(SEASON_THEMES.womens_day.periodLabel);
+  } else if (activeDailySpecial === 'mens-day') {
+    stackedPrimaryTheme = 'mens_day';
+    matchedPeriods.push(SEASON_THEMES.mens_day.periodLabel);
+  } else if (activeDailySpecial === 'star-wars-day') {
+    stackedPrimaryTheme = 'star_wars_day';
+    matchedPeriods.push(SEASON_THEMES.star_wars_day.periodLabel);
+  } else if (activeSpecialThemes.fireworks) {
+    stackedPrimaryTheme = 'fireworks';
+  } else if (activeSpecialThemes.christmas) {
+    stackedPrimaryTheme = 'christmas';
+  } else if (activeSpecialThemes.halloween) {
+    stackedPrimaryTheme = 'halloween';
+  } else if (activeSpecialThemes.oktoberfest) {
+    stackedPrimaryTheme = 'oktoberfest';
+    matchedPeriods.push(SEASON_THEMES.oktoberfest.periodLabel);
+  } else if (activeSpecialThemes.carnival) {
+    stackedPrimaryTheme = 'carnival';
+  } else if (preferManualSpringEquinox) {
+    stackedPrimaryTheme = 'spring_equinox';
+  } else if (activeSpecialThemes['cherry-blossom']) {
+    stackedPrimaryTheme = 'sakura';
+  } else if (activeSpecialThemes['spring-equinox']) {
+    stackedPrimaryTheme = 'spring_equinox';
+  }
 
   const auroraRollValue = getDailyAuroraRoll(now);
   const isAuroraNightWindow = hour >= 20 || hour < 6;
@@ -204,6 +263,11 @@ export function resolveSeasonalState(
   const primaryTheme =
     override?.theme && override.theme !== 'auto' ? override.theme : stackedPrimaryTheme;
 
+  const starWarsDayActive =
+    primaryTheme === 'star_wars_day' || activeDailySpecial === 'star-wars-day';
+  const isNightHourWindow = starWarsDayActive ? true : isNightHourWindowBase;
+  const isShootingStarsNightWindow = starWarsDayActive ? true : isShootingStarsNightWindowBase;
+
   let auroraActive = naturalAurora;
   if (override?.auroraOverride === 'on') auroraActive = isAuroraNightWindow;
   if (override?.auroraOverride === 'off') auroraActive = false;
@@ -231,12 +295,12 @@ export function resolveSeasonalState(
   if (override?.snowGroundOverride === 'on') snowGroundActive = true;
   if (override?.snowGroundOverride === 'off') snowGroundActive = false;
 
-  const naturalChristmasTrees = activeSpecialThemes.christmas || primaryTheme === 'christmas';
+  const naturalChristmasTrees = rawActiveSpecialThemes.christmas || primaryTheme === 'christmas';
   let christmasTreesActive = naturalChristmasTrees;
   if (override?.christmasTreesOverride === 'on') christmasTreesActive = true;
   if (override?.christmasTreesOverride === 'off') christmasTreesActive = false;
 
-  const isDaytimeWindow = hour >= 8 && hour < 18;
+  const isDaytimeWindow = starWarsDayActive ? false : hour >= 8 && hour < 18;
   const naturalOceanEdge = shouldShowOceanEdge({
     mode: 'auto',
     date: now,
@@ -244,31 +308,90 @@ export function resolveSeasonalState(
     isDaytime: isDaytimeWindow,
     isRaining: rainActive,
   });
-  const oceanEdgeActive = shouldShowOceanEdge({
-    mode: override?.oceanEdgeOverride ?? 'auto',
-    date: now,
-    seasonBase,
-    isDaytime: isDaytimeWindow,
-    isRaining: rainActive,
-  });
+  const oceanEdgeActive =
+    starWarsDayActive && override?.oceanEdgeOverride !== 'on'
+      ? false
+      : shouldShowOceanEdge({
+          mode: override?.oceanEdgeOverride ?? 'auto',
+          date: now,
+          seasonBase,
+          isDaytime: isDaytimeWindow,
+          isRaining: rainActive,
+        });
   if (seasonBase === 'summer') {
     matchedPeriods.push(OCEAN_EDGE_CONFIG.periodLabel);
   }
 
   const naturalBonfire = shouldShowSolsticeBonfire({
     bonfireMode: 'auto',
-    activeThemes: activeSpecialThemes,
+    activeThemes: rawActiveSpecialThemes,
     date: now,
     isRaining: rainActive,
   });
   const bonfireActive = shouldShowSolsticeBonfire({
     bonfireMode: override?.bonfireOverride ?? 'auto',
-    activeThemes: activeSpecialThemes,
+    activeThemes: rawActiveSpecialThemes,
     date: now,
     isRaining: rainActive,
   });
   if (summerSolsticeActive || winterSolsticeActive) {
     matchedPeriods.push(SOLSTICE_BONFIRE_CONFIG.periodLabel);
+  }
+
+  const perseidsOverrideMode: OverrideMode = specialOverrides.perseids ?? 'auto';
+  const perseidsInWindow = rawActiveSpecialThemes.perseids;
+  const perseidsIsPeak = isPerseidsPeakDate(now);
+  let perseidsActive = false;
+  if (perseidsOverrideMode === 'on') {
+    perseidsActive = true;
+  } else if (perseidsOverrideMode === 'off') {
+    perseidsActive = false;
+  } else {
+    perseidsActive = perseidsInWindow && isShootingStarsNightWindow;
+  }
+  if (perseidsInWindow) {
+    matchedPeriods.push(
+      perseidsIsPeak
+        ? '09.08. – 14.08. (Perseiden Peak 12.08.)'
+        : '09.08. – 14.08. (Perseiden Nacht-Special)'
+    );
+  }
+
+  const naturalShootingStars = isShootingStarsNightWindow;
+  let shootingStarsActive = naturalShootingStars || perseidsActive;
+  if (override?.shootingStarsOverride === 'on') shootingStarsActive = true;
+  if (override?.shootingStarsOverride === 'off') shootingStarsActive = false;
+  const shootingStarsIntensity: PerseidsIntensity =
+    perseidsActive && shootingStarsActive
+      ? perseidsIsPeak
+        ? 'peak'
+        : 'elevated'
+      : 'normal';
+  if (isShootingStarsNightWindow) {
+    matchedPeriods.push(SHOOTING_STARS_CONFIG.periodLabel);
+  }
+
+  // Starke Herbstwinde (Sektion C – Wetter-Modifikator, koexistiert mit Herbst & Halloween)
+  const inAutumnGaleWindow = isInMonthDayRange(md, 1010, 1025);
+  const naturalAutumnGale = inAutumnGaleWindow;
+  let autumnGaleActive = naturalAutumnGale;
+  if (override?.autumnGaleOverride === 'on') autumnGaleActive = true;
+  if (override?.autumnGaleOverride === 'off') autumnGaleActive = false;
+  if (inAutumnGaleWindow) {
+    matchedPeriods.push(AUTUMN_GALE_CONFIG.periodLabel);
+  }
+
+  // Blutmond (Sektion C – genau einmal pro Kalendermonat, im AUTO-Modus nur nachts)
+  const bloodMoonDayOfMonth = getMonthlyBloodMoonDay(now.getFullYear(), now.getMonth());
+  const bloodMoonDateKey = getMonthlyBloodMoonDateKey(now);
+  const isBloodMoonNight = isBloodMoonDate(now);
+  const isBloodMoonNightWindow = isShootingStarsNightWindow;
+  const naturalBloodMoon = isBloodMoonNight && isBloodMoonNightWindow;
+  let bloodMoonActive = naturalBloodMoon;
+  if (override?.bloodMoonOverride === 'on') bloodMoonActive = true;
+  if (override?.bloodMoonOverride === 'off') bloodMoonActive = false;
+  if (isBloodMoonNight) {
+    matchedPeriods.push(`${BLOOD_MOON_CONFIG.periodLabel} (${bloodMoonDateKey})`);
   }
 
   const stormState = getStormDayState(now);
@@ -277,9 +400,32 @@ export function resolveSeasonalState(
     seasonSelection,
     seasonBase,
     activeSpecialThemes,
+    rawActiveSpecialThemes,
+    activeDailySpecials,
+    activeDailySpecial,
+    overriddenSeasonalEvents,
+    pausedByDailySpecial,
     summerSolsticeActive,
     winterSolsticeActive,
+    perseidsInWindow,
+    perseidsIsPeak,
+    perseidsActive,
     isNightHourWindow,
+    isShootingStarsNightWindow,
+    shootingStarsActive,
+    naturalShootingStars,
+    shootingStarsIntensity,
+    autumnGaleActive,
+    naturalAutumnGale,
+    inAutumnGaleWindow,
+    bloodMoonDateKey,
+    bloodMoonDayOfMonth,
+    isBloodMoonNight,
+    isBloodMoonNightWindow,
+    bloodMoonActive,
+    naturalBloodMoon,
+    oktoberfestActive: activeSpecialThemes.oktoberfest,
+    starWarsDayActive,
     bonfireActive,
     naturalBonfire,
     isDaytimeWindow,
